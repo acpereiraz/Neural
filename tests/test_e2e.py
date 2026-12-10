@@ -1,0 +1,185 @@
+import contextlib
+import copy
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import neural
+
+FAKE = str(Path(__file__).resolve().parent / "fake_cli.py")
+OK = "reply:feito"
+ESC = "reply:ESCALAR: motivo-xyz"
+
+
+def lvl(n):
+    return f'reply:{{"level": {n}}}'
+
+
+class E2E(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.tmp, True)
+        self.events, self.log, self.proj = self.tmp / "events.jsonl", self.tmp / "log.jsonl", self.tmp / "proj"
+        self.proj.mkdir()
+        self.cfg = copy.deepcopy(neural.CONFIG)
+        self.cfg["timeout_seconds"] = 20
+        for p in (mock.patch.object(neural, "CONFIG", self.cfg), mock.patch.object(neural, "EVENTS", self.events),
+                  mock.patch.dict(os.environ, {"FAKE_LOG": str(self.log)})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def setup_fakes(self, gemini=(OK, lvl(5)), chatgpt=(OK, OK), claude=(OK, OK)):
+        for name, (worker, classifier) in dict(gemini=gemini, chatgpt=chatgpt, claude=claude).items():
+            self.cfg["warriors"][name]["cmd"] = [sys.executable, FAKE, name, worker, classifier]
+
+    def run_solve(self, task="tarefa", level=None):
+        with contextlib.redirect_stderr(io.StringIO()):
+            return neural.solve(task, str(self.proj), level)
+
+    def evs(self, kind=None):
+        rows = [json.loads(l) for l in self.events.read_text(encoding="utf-8").splitlines()]
+        return [r for r in rows if kind is None or r["type"] == kind]
+
+    def calls(self, role=None):
+        rows = [json.loads(l) for l in self.log.read_text(encoding="utf-8").splitlines()]
+        return [r for r in rows if role is None or r["role"] == role]
+
+    def dispatched(self):
+        return [(e["level"], e["warrior"], e["agent"]) for e in self.evs("dispatch")]
+
+    def test_classification_routes(self):
+        for n, want in [(1, (1, "gemini", "Hydrogen")), (5, (5, "chatgpt", "GPT-Medium")), (8, (8, "claude", "Sonnet"))]:
+            with self.subTest(level=n):
+                self.events.unlink(missing_ok=True)
+                self.setup_fakes(gemini=(OK, lvl(n)))
+                self.assertEqual(self.run_solve(), (0, "feito"))
+                self.assertEqual(self.dispatched(), [want])
+
+    def test_unparseable_classification_falls_back_to_5(self):
+        self.setup_fakes(gemini=(OK, "reply:lixo sem json"))
+        self.assertEqual(self.run_solve()[0], 0)
+        self.assertEqual(self.dispatched(), [(5, "chatgpt", "GPT-Medium")])
+        self.assertEqual(len(self.evs("classify_failed")), 1)
+        self.assertEqual(self.evs("classified")[0]["level"], 5)
+
+    def test_success_first_try_is_one_dispatch(self):
+        self.setup_fakes(gemini=(OK, lvl(2)))
+        self.assertEqual(self.run_solve(), (0, "feito"))
+        self.assertEqual(len(self.evs("dispatch")), 1)
+        self.assertEqual(len(self.calls("worker")), 1)
+
+    def test_escalar_jumps_same_strength_2_to_5_to_8(self):
+        self.setup_fakes(gemini=(ESC, lvl(2)), chatgpt=(ESC, ESC))
+        self.assertEqual(self.run_solve(), (0, "feito"))
+        self.assertEqual([d[0] for d in self.dispatched()], [2, 5, 8])
+        self.assertEqual([e["ok"] for e in self.evs("result")], [False, False, True])
+
+    def test_all_fail_exit_1_last_chance_is_opus(self):
+        self.setup_fakes(gemini=("fail", lvl(1)), chatgpt=("fail", "fail"), claude=("fail", "fail"))
+        code, reason = self.run_solve()
+        self.assertEqual(code, 1)
+        self.assertEqual([d[0] for d in self.dispatched()], [1, 4, 7, 9])
+        self.assertEqual(len(self.calls("worker")), 4)
+        self.assertEqual(self.evs("run_end")[0]["attempts"], 4)
+        self.assertIn("boom", reason)
+
+    def test_handoff_reaches_next_ai(self):
+        self.setup_fakes(gemini=(ESC, lvl(2)), chatgpt=(ESC, ESC))
+        self.run_solve("minha-tarefa")
+        w = self.calls("worker")
+        self.assertNotIn("Motivo:", w[0]["stdin"])
+        self.assertIn("minha-tarefa", w[1]["stdin"])
+        self.assertIn("Motivo: ESCALAR: motivo-xyz", w[1]["stdin"])
+        self.assertIn("Motivo: ESCALAR: motivo-xyz", w[2]["stdin"])
+        self.assertIn("(Carbon)", w[1]["stdin"])
+        self.assertIn("(GPT-Medium)", w[2]["stdin"])
+
+    def test_classifier_cwd_is_root_worker_cwd_is_task_cwd(self):
+        self.setup_fakes(gemini=(OK, lvl(1)))
+        self.run_solve()
+        c, w = self.calls("classifier")[0], self.calls("worker")[0]
+        self.assertTrue(os.path.samefile(c["cwd"], neural.ROOT))
+        self.assertTrue(os.path.samefile(w["cwd"], self.proj))
+
+    def test_secret_env_stripped(self):
+        bad = {"ANTHROPIC_API_KEY": "x", "CLAUDE_CODE_SESSION": "x", "claudecode": "x", "OPENAI_API_KEY": "x",
+               "CODEX_API_KEY": "x", "GEMINI_API_KEY": "x", "GOOGLE_API_KEY": "x", "OPENAI_BASE_URL": "x",
+               "GOOGLE_GENAI_USE_VERTEXAI": "x", "KEEP_ME": "1", "CLAUDE_CODE_GIT_BASH_PATH": "x"}
+        keep = {"KEEP_ME", "CLAUDE_CODE_GIT_BASH_PATH"}
+        with mock.patch.dict(os.environ, bad):
+            self.setup_fakes(gemini=(ESC, lvl(1)), chatgpt=(ESC, ESC))
+            self.run_solve()
+        self.assertEqual(len(self.calls()), 4)
+        for call in self.calls():
+            env = {k.upper() for k in call["env"]}
+            self.assertFalse(env & {k.upper() for k in bad if k not in keep}, call["tag"])
+            self.assertTrue(keep <= env, call["tag"])
+
+    def test_timeout_is_failure_and_escalates(self):
+        self.cfg["timeout_seconds"] = 2
+        self.setup_fakes(gemini=("sleep", lvl(1)))
+        self.assertEqual(self.run_solve(), (0, "feito"))
+        self.assertEqual([d[0] for d in self.dispatched()], [1, 4])
+        first = self.evs("result")[0]
+        self.assertEqual((first["ok"], first["rc"], first["status"]), (False, -1, "timeout"))
+        self.assertIn("timed out", first["error"])
+
+    def test_classifier_timeout_falls_back_to_5(self):
+        self.cfg["classify_timeout_seconds"] = 2
+        self.setup_fakes(gemini=(OK, "sleep"))
+        self.assertEqual(self.run_solve()[0], 0)
+        self.assertEqual(self.dispatched()[0][0], 5)
+
+    def test_event_order(self):
+        self.setup_fakes(gemini=(ESC, lvl(2)))
+        self.run_solve()
+        self.assertEqual([e["type"] for e in self.evs()],
+                         ["task", "classify_start", "classified", "dispatch", "result", "dispatch", "result", "run_end"])
+        self.assertEqual(len({e["run"] for e in self.evs()}), 1)
+        self.assertEqual(self.evs("task")[0]["task"], "tarefa")
+
+    def test_explicit_level_skips_classifier(self):
+        self.setup_fakes()
+        self.run_solve(level=9)
+        self.assertEqual(self.calls("classifier"), [])
+        self.assertEqual([e["type"] for e in self.evs()], ["task", "dispatch", "result", "run_end"])
+
+    def test_classifier_missing_falls_back_to_5(self):
+        self.setup_fakes()
+        self.cfg["warriors"]["gemini"]["cmd"] = ["cli-que-nao-existe-xyz"]
+        self.assertEqual(self.run_solve(), (0, "feito"))
+        self.assertEqual(self.dispatched(), [(5, "chatgpt", "GPT-Medium")])
+
+    def test_quota_skips_ai_without_handoff(self):
+        self.setup_fakes(gemini=("fail:429 RESOURCE_EXHAUSTED", lvl(2)))
+        self.assertEqual(self.run_solve(), (0, "feito"))
+        self.assertEqual(self.evs("result")[0]["status"], "quota")
+        self.assertNotIn("Motivo:", self.calls("worker")[1]["stdin"])
+
+    def test_claude_quota_does_not_retry_opus(self):
+        self.setup_fakes(claude=("fail:usage limit reached", OK))
+        self.assertEqual(self.run_solve(level=7)[0], 1)
+        self.assertEqual([d[0] for d in self.dispatched()], [7])
+
+    def test_empty_output_escalates(self):
+        self.setup_fakes(gemini=("reply:", lvl(1)))
+        self.run_solve()
+        self.assertEqual([d[0] for d in self.dispatched()], [1, 4])
+
+    def test_timeout_kills_process_tree(self):
+        # Sem matar a árvore, o neto segura o pipe e o Windows trava 30s no communicate().
+        self.cfg["timeout_seconds"] = 2
+        self.setup_fakes(gemini=("spawn", lvl(1)))
+        t = __import__("time").time()
+        self.run_solve()
+        self.assertLess(__import__("time").time() - t, 15)
+
+
+if __name__ == "__main__":
+    unittest.main()

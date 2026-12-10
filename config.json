@@ -1,18 +1,19 @@
 {
   "warriors": {
-    "gemini": { "cmd": ["gemini", "--approval-mode", "auto_edit"] },
-    "chatgpt": { "cmd": ["codex", "exec", "--full-auto", "--skip-git-repo-check", "-"] },
-    "claude": { "cmd": ["claude", "-p", "--permission-mode", "acceptEdits"] }
+    "gemini": { "cmd": ["gemini", "-p", "Follow the instructions above.", "--approval-mode", "auto_edit", "-e", "none"] },
+    "chatgpt": { "cmd": ["codex", "exec", "-s", "workspace-write", "--skip-git-repo-check", "-"] },
+    "claude": { "cmd": ["claude", "-p", "--permission-mode", "acceptEdits", "--strict-mcp-config"] }
   },
-  "orchestrator": { "warrior": "gemini", "args": ["-m", "flash-lite"] },
+  "orchestrator": { "warrior": "gemini", "args": ["-m", "gemini-2.5-flash-lite"] },
   "timeout_seconds": 1800,
+  "classify_timeout_seconds": 120,
   "tiers": [
     {
       "name": "Anjo", "warrior": "gemini",
       "agents": [
-        { "name": "Hydrogen", "args": ["-m", "flash-lite"] },
-        { "name": "Carbon", "args": ["-m", "flash"] },
-        { "name": "Neon", "args": ["-m", "pro"] }
+        { "name": "Hydrogen", "args": ["-m", "gemini-2.5-flash-lite"] },
+        { "name": "Carbon", "args": ["-m", "gemini-2.5-flash"] },
+        { "name": "Neon", "args": ["-m", "gemini-3-pro-preview"] }
       ]
     },
     {

@@ -4,24 +4,31 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).parent
 CONFIG = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-EVENTS = ROOT / "events.jsonl"  # feed para a futura live view 3D
-# Com uma chave de API no ambiente os CLIs cobram por API em vez de usar o plano pago.
-# CLAUDE*/ANTHROPIC*: se rodar de dentro de uma sessão Claude Code, o filho herdaria a sessão/proxy dela.
-STRIP_PREFIX = ("CLAUDE", "ANTHROPIC", "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY")
+EVENTS = ROOT / "events.jsonl"  # feed da live view; contém o texto das tarefas, não publique
+# Variáveis que fariam um CLI cobrar por API/Vertex/proxy em vez do plano, ou herdar uma sessão Claude Code mãe.
+STRIP = re.compile(r"^(CLAUDE|ANTHROPIC_|OPENAI_|GOOGLE_GENAI_|GOOGLE_CLOUD_|"
+                   r"(CODEX_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_APPLICATION_CREDENTIALS)$)", re.I)
+KEEP = {"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_OAUTH_TOKEN"}  # o token OAuth é do plano
+# Falhas de infraestrutura: não são culpa da tarefa, então não viram "motivo" para a próxima IA.
+INFRA = [("quota", r"usage limit|rate.?limit|\b429\b|RESOURCE_EXHAUSTED|quota|credit balance"),
+         ("auth", r"auth method|not logged in|log ?in again|/login|\b401\b|unauthori[sz]ed")]
 WORKER_RULE = ("Você faz parte de uma equipe de IAs. Se a tarefa estiver além da sua capacidade, "
                "responda apenas com uma linha começando por 'ESCALAR:' seguida do motivo.\n\nTAREFA:\n")
+RUN = ""
 
 
 def emit(kind, **data):
     with EVENTS.open("a", encoding="utf-8") as f:
-        f.write(json.dumps({"ts": time.time(), "type": kind, **data}, ensure_ascii=False) + "\n")
+        f.write(json.dumps({"v": 1, "ts": time.time(), "run": RUN, "type": kind, **data}, ensure_ascii=False) + "\n")
 
 
 def agent_for(level):
@@ -30,73 +37,106 @@ def agent_for(level):
 
 
 def parse_level(text):
-    m = re.search(r'"level"\s*:\s*"?(\d)', text)
+    m = re.search(r'"level"\s*:\s*"?(\d+)', text)
     return int(m.group(1)) if m and 1 <= int(m.group(1)) <= 9 else None
 
 
-def next_level(level):
-    return (level - 1) // 3 * 3 + 4  # primeiro agente da próxima IA; >9 = acabou
+def next_level(level, infra=False):
+    """Próxima IA no mesmo subnível (Neon -> GPT-High -> Opus). No Claude, a última chance é o Opus."""
+    if level <= 6:
+        return level + 3
+    return 10 if infra or level == 9 else 9  # 10 = acabou
 
 
-def needs_escalation(rc, out):
-    return rc != 0 or out.lstrip().upper().startswith("ESCALAR")
+def status_of(rc, out, err):
+    if rc == 0:
+        return "escalate" if not out or re.match(r"\W*ESCALAR:", out, re.I) else "ok"
+    return next((kind for kind, pat in INFRA if re.search(pat, out + "\n" + err, re.I)), "error")
 
 
-def run_cli(warrior, args, prompt, cwd):
+def run_cli(warrior, args, prompt, cwd, timeout):
     cmd = CONFIG["warriors"][warrior]["cmd"]
     exe = shutil.which(cmd[0])
     if not exe:
         raise FileNotFoundError(f"CLI '{cmd[0]}' não está no PATH (instale e faça login, veja README.md)")
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(STRIP_PREFIX)}
-    # O prompt vai pelo stdin: nada de escaping de aspas no cmd.exe dos shims .cmd do npm.
-    p = subprocess.run([exe, *cmd[1:], *args], input=prompt, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", cwd=cwd, env=env, timeout=CONFIG["timeout_seconds"])
-    return p.returncode, p.stdout.strip(), p.stderr.strip()
+    env = {k: v for k, v in os.environ.items() if k.upper() in KEEP or not STRIP.match(k)}
+    # Prompt pelo stdin: nada de escaping de aspas no cmd.exe dos shims .cmd do npm.
+    p = subprocess.Popen([exe, *cmd[1:], *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                         cwd=cwd, env=env, start_new_session=True)
+    try:
+        out, err = p.communicate(prompt, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # Matar só o cmd.exe do shim deixaria o node vivo, editando arquivos e segurando o pipe.
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+        else:
+            os.killpg(p.pid, signal.SIGKILL)
+        p.communicate()
+        raise
+    return p.returncode, out.strip(), err.strip()
 
 
 def classify(task):
     orch = CONFIG["orchestrator"]
     rubric = (ROOT / "rubrica.md").read_text(encoding="utf-8")
-    # cwd=ROOT: fora do projeto o classificador não carrega GEMINI.md nem sai lendo arquivos (tokens à toa).
-    rc, out, err = run_cli(orch["warrior"], orch["args"], rubric + task, ROOT)
+    emit("classify_start")
+    t = time.time()
+    try:
+        # cwd=ROOT: fora do projeto o classificador não carrega GEMINI.md nem sai lendo arquivos (tokens à toa).
+        rc, out, err = run_cli(orch["warrior"], orch["args"], rubric + task, ROOT, CONFIG["classify_timeout_seconds"])
+    except (subprocess.TimeoutExpired, FileNotFoundError) as e:
+        rc, out, err = -1, "", str(e)
     level = parse_level(out)
     if level is None:
-        emit("classify_failed", rc=rc, output=out[-2000:], error=err[-2000:])
+        emit("classify_failed", rc=rc, output=out[-1000:], error=err[-1000:])
         level = 5  # na dúvida, meio da escala; o escalonamento sobe se precisar
-    emit("classified", level=level, raw=out[-2000:])
+    emit("classified", level=level, raw=out[-500:], ms=int((time.time() - t) * 1000))
     return level
 
 
 def solve(task, cwd, level=None):
-    emit("task", task=task, cwd=cwd)
-    level = level or classify(task)
-    handoff = ""
+    global RUN
+    RUN = uuid.uuid4().hex[:8]
+    emit("task", task=task[:2000], cwd=str(cwd))
+    if level is None:
+        level = classify(task)
+    handoff, attempt, t0 = "", 0, time.time()
     while True:
+        attempt += 1
         tier, agent = agent_for(level)
-        who = dict(level=level, tier=tier["name"], warrior=tier["warrior"], agent=agent["name"])
+        who = dict(attempt=attempt, level=level, tier=tier["name"], warrior=tier["warrior"], agent=agent["name"])
         emit("dispatch", **who)
         print(f"[{tier['name']} {level} / {agent['name']}] trabalhando...", file=sys.stderr)
+        t = time.time()
         try:
-            rc, out, err = run_cli(tier["warrior"], agent["args"], WORKER_RULE + task + handoff, cwd)
-        except (subprocess.TimeoutExpired, FileNotFoundError) as e:
-            rc, out, err = -1, "", str(e)
-        ok = not needs_escalation(rc, out)
-        emit("result", ok=ok, rc=rc, output=out[-4000:], error=err[-2000:], **who)
-        if ok:
-            return 0, out
+            rc, out, err = run_cli(tier["warrior"], agent["args"], WORKER_RULE + task + handoff, cwd,
+                                   CONFIG["timeout_seconds"])
+            status = status_of(rc, out, err)
+        except subprocess.TimeoutExpired as e:
+            rc, out, err, status = -1, "", str(e), "timeout"
+        except FileNotFoundError as e:
+            rc, out, err, status = -1, "", str(e), "missing"
+        emit("result", status=status, ok=status == "ok", rc=rc, ms=int((time.time() - t) * 1000),
+             output=out[-2000:], error=err[-1000:], **who)
+        infra = status in ("quota", "auth", "missing")
         reason = (out or err)[-500:]
-        if next_level(level) > 9:
-            return 1, reason
-        print(f"  escalando para a próxima IA ({reason[:200]})", file=sys.stderr)
-        # Só o motivo, não a saída inteira: a próxima IA não refaz o diagnóstico nem paga pelo texto todo.
-        handoff = f"\n\nA tentativa anterior ({agent['name']}) não resolveu. Motivo: {reason}"
-        level = next_level(level)
+        if status == "ok" or next_level(level, infra) > 9:
+            emit("run_end", status=status, attempts=attempt, final_level=level, ms=int((time.time() - t0) * 1000))
+            return (0, out) if status == "ok" else (1, reason)
+        print(f"  {status}: indo para a próxima IA ({reason[:200]})", file=sys.stderr)
+        if not infra:
+            # Só o motivo, não a saída inteira: a próxima IA não refaz o diagnóstico nem paga pelo texto todo.
+            handoff = f"\n\nA tentativa anterior ({agent['name']}) não resolveu. Motivo: {reason}"
+        level = next_level(level, infra)
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")  # cp1252 quebraria com emoji na resposta
     ap = argparse.ArgumentParser(description="Orquestrador Neural (Anjo/Arcanjo/Serafim)")
     ap.add_argument("task", help="a tarefa, em texto")
-    ap.add_argument("--cwd", default=os.getcwd(), help="projeto onde os agentes vão trabalhar")
+    ap.add_argument("--cwd", default=os.getcwd(), help="projeto onde os agentes vão trabalhar (padrão: pasta atual)")
     ap.add_argument("--level", type=int, choices=range(1, 10), help="pula a classificação")
     a = ap.parse_args()
     code, out = solve(a.task, a.cwd, a.level)
