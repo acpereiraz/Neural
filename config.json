@@ -1,0 +1,35 @@
+{
+  "warriors": {
+    "gemini": { "cmd": ["gemini", "--approval-mode", "auto_edit"] },
+    "chatgpt": { "cmd": ["codex", "exec", "--full-auto", "--skip-git-repo-check", "-"] },
+    "claude": { "cmd": ["claude", "-p", "--permission-mode", "acceptEdits"] }
+  },
+  "orchestrator": { "warrior": "gemini", "args": ["-m", "flash"] },
+  "timeout_seconds": 1800,
+  "tiers": [
+    {
+      "name": "Anjo", "warrior": "gemini",
+      "agents": [
+        { "name": "Hydrogen", "args": ["-m", "flash-lite"] },
+        { "name": "Carbon", "args": ["-m", "flash"] },
+        { "name": "Neon", "args": ["-m", "pro"] }
+      ]
+    },
+    {
+      "name": "Arcanjo", "warrior": "chatgpt",
+      "agents": [
+        { "name": "GPT-Low", "args": ["-c", "model_reasoning_effort=low"] },
+        { "name": "GPT-Medium", "args": ["-c", "model_reasoning_effort=medium"] },
+        { "name": "GPT-High", "args": ["-c", "model_reasoning_effort=high"] }
+      ]
+    },
+    {
+      "name": "Serafim", "warrior": "claude",
+      "agents": [
+        { "name": "Haiku", "args": ["--model", "haiku"] },
+        { "name": "Sonnet", "args": ["--model", "sonnet"] },
+        { "name": "Opus", "args": ["--model", "opus"] }
+      ]
+    }
+  ]
+}
