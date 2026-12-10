@@ -10,8 +10,11 @@ tarefa ─► Gemini (orquestrador) classifica 1..9
             ├─ 4-6  ARCANJO  → ChatGPT  (esforço low · medium · high)
             └─ 7-9  SERAFIM  → Claude   (Haiku · Sonnet · Opus)
 
-se o agente falhar ou responder "ESCALAR:", a tarefa sobe um nível
+se o agente falhar ou responder "ESCALAR:", a tarefa pula para o
+primeiro agente da próxima IA (ex.: Neon → GPT-Low → Haiku), levando só o motivo da falha
 ```
+
+**Economia:** no máximo 3 tentativas por tarefa (uma por IA). A classificação usa o modelo mais barato do Gemini e roda fora do seu projeto, então não lê arquivos. A rubrica manda subir de IA só quando a inferior provavelmente falharia.
 
 ## Requisitos
 

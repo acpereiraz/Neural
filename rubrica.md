@@ -15,7 +15,9 @@ SERAFIM (Claude) — complexidade altíssima
 8. Problemas abertos, bugs profundos, alto risco de erro sutil.
 9. Quase impossível: exige raciocínio longo, criatividade e rigor máximos.
 
-Na dúvida entre dois níveis, escolha o MAIOR.
-Responda SOMENTE com JSON em uma linha: {"level": <1-9>, "reason": "<motivo curto>"}
+Custo: cada IA acima é mais cara que a anterior, e o Claude é a cota mais escassa.
+- Na dúvida entre níveis da MESMA IA, escolha o maior.
+- Só mande para uma IA superior se a inferior provavelmente FALHARIA. Se ela falhar, a tarefa sobe sozinha.
+Responda SOMENTE com JSON em uma linha, sem texto extra: {"level": <1-9>, "reason": "<até 8 palavras>"}
 
 TAREFA:

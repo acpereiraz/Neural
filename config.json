@@ -4,7 +4,7 @@
     "chatgpt": { "cmd": ["codex", "exec", "--full-auto", "--skip-git-repo-check", "-"] },
     "claude": { "cmd": ["claude", "-p", "--permission-mode", "acceptEdits"] }
   },
-  "orchestrator": { "warrior": "gemini", "args": ["-m", "flash"] },
+  "orchestrator": { "warrior": "gemini", "args": ["-m", "flash-lite"] },
   "timeout_seconds": 1800,
   "tiers": [
     {

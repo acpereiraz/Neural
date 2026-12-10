@@ -1,4 +1,6 @@
-from neural import agent_for, needs_escalation, parse_level
+from neural import agent_for, needs_escalation, next_level, parse_level
+
+assert [next_level(n) for n in (1, 3, 4, 6, 7, 9)] == [4, 4, 7, 7, 10, 10]
 
 assert parse_level('{"level": 7, "reason": "x"}') == 7
 assert parse_level('```json\n{"level":"3"}\n```') == 3

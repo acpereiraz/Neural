@@ -34,6 +34,10 @@ def parse_level(text):
     return int(m.group(1)) if m and 1 <= int(m.group(1)) <= 9 else None
 
 
+def next_level(level):
+    return (level - 1) // 3 * 3 + 4  # primeiro agente da próxima IA; >9 = acabou
+
+
 def needs_escalation(rc, out):
     return rc != 0 or out.lstrip().upper().startswith("ESCALAR")
 
@@ -50,10 +54,11 @@ def run_cli(warrior, args, prompt, cwd):
     return p.returncode, p.stdout.strip(), p.stderr.strip()
 
 
-def classify(task, cwd):
+def classify(task):
     orch = CONFIG["orchestrator"]
     rubric = (ROOT / "rubrica.md").read_text(encoding="utf-8")
-    rc, out, err = run_cli(orch["warrior"], orch["args"], rubric + task, cwd)
+    # cwd=ROOT: fora do projeto o classificador não carrega GEMINI.md nem sai lendo arquivos (tokens à toa).
+    rc, out, err = run_cli(orch["warrior"], orch["args"], rubric + task, ROOT)
     level = parse_level(out)
     if level is None:
         emit("classify_failed", rc=rc, output=out[-2000:], error=err[-2000:])
@@ -64,24 +69,28 @@ def classify(task, cwd):
 
 def solve(task, cwd, level=None):
     emit("task", task=task, cwd=cwd)
-    level = level or classify(task, cwd)
+    level = level or classify(task)
+    handoff = ""
     while True:
         tier, agent = agent_for(level)
         who = dict(level=level, tier=tier["name"], warrior=tier["warrior"], agent=agent["name"])
         emit("dispatch", **who)
         print(f"[{tier['name']} {level} / {agent['name']}] trabalhando...", file=sys.stderr)
         try:
-            rc, out, err = run_cli(tier["warrior"], agent["args"], WORKER_RULE + task, cwd)
+            rc, out, err = run_cli(tier["warrior"], agent["args"], WORKER_RULE + task + handoff, cwd)
         except (subprocess.TimeoutExpired, FileNotFoundError) as e:
             rc, out, err = -1, "", str(e)
         ok = not needs_escalation(rc, out)
         emit("result", ok=ok, rc=rc, output=out[-4000:], error=err[-2000:], **who)
         if ok:
             return 0, out
-        if level == 9:
-            return 1, out or err
-        print(f"  escalando ({err[-300:] or out[:300]})", file=sys.stderr)
-        level += 1
+        reason = (out or err)[-500:]
+        if next_level(level) > 9:
+            return 1, reason
+        print(f"  escalando para a próxima IA ({reason[:200]})", file=sys.stderr)
+        # Só o motivo, não a saída inteira: a próxima IA não refaz o diagnóstico nem paga pelo texto todo.
+        handoff = f"\n\nA tentativa anterior ({agent['name']}) não resolveu. Motivo: {reason}"
+        level = next_level(level)
 
 
 def main():
