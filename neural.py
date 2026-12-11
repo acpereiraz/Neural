@@ -187,6 +187,8 @@ def tokens_of(spec, out, err):
                     if isinstance(ev, dict) and ev.get("event") == "result" and isinstance(ev.get("result"), dict):
                         data = ev["result"]
                         break
+        if isinstance(data, dict) and data.get("event") == "result" and isinstance(data.get("result"), dict):
+            data = data["result"]  # stream-json de uma linha só
         if not isinstance(data, dict):
             return out, err, tokens, 0  # o CLI caiu antes de emitir o JSON: fica o texto cru
         usage = data.get("usage") or {}
