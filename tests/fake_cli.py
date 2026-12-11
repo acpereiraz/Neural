@@ -13,7 +13,8 @@ tag, worker, classifier = sys.argv[1:4]
 prompt = sys.stdin.read() or (sys.argv[4] if len(sys.argv) > 4 else "")  # {prompt} via argumento
 role = "worker" if "Você faz parte" in prompt else "classifier"
 if os.environ.get("FAKE_LOG"):
-    with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as f:
+    # um arquivo por chamada: chamadas em paralelo não misturam linhas
+    with open(f"{os.environ['FAKE_LOG']}.{time.time_ns()}.{os.getpid()}", "w", encoding="utf-8") as f:
         f.write(json.dumps({"tag": tag, "role": role, "args": sys.argv[4:], "cwd": os.getcwd(),
                             "stdin": prompt, "env": dict(os.environ)}) + "\n")
 beh = worker if role == "worker" else classifier

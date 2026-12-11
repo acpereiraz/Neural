@@ -49,7 +49,8 @@ class E2E(unittest.TestCase):
         return [r for r in rows if kind is None or r["type"] == kind]
 
     def calls(self, role=None):
-        rows = [json.loads(l) for l in self.log.read_text(encoding="utf-8").splitlines()]
+        files = sorted(self.log.parent.glob(self.log.name + ".*"), key=lambda p: int(p.name.split(".")[-2]))
+        rows = [json.loads(p.read_text(encoding="utf-8")) for p in files]
         return [r for r in rows if role is None or r["role"] == role]
 
     def dispatched(self):
