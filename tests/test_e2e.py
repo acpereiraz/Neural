@@ -167,6 +167,27 @@ class E2E(unittest.TestCase):
         self.assertIn("JÁ FEITO ANTES", front)
         self.assertIn("[1] backend\nfeito", front)
 
+    def test_resume_plan_reruns_only_unfinished_parts(self):
+        plan = ('reply:{"subtasks": [{"task": "backend", "level": 1}, {"task": "frontend", "level": 9, "after": [1]},'
+                ' {"task": "docs", "level": 4}]}')
+        code, _ = self.plan_with(plan, claude=("fail", "fail"))  # o frontend (Claude) falha
+        self.assertEqual(code, 1)
+        old = self.evs("plan_start")[0]["run"]
+        self.assertIsNone(neural.resumable("nada"))
+        self.setup_fakes()  # agora o Claude funciona
+        before = len(self.calls("worker"))
+        with contextlib.redirect_stderr(io.StringIO()):
+            code, answer = neural.resume_plan(old)
+        self.assertEqual(code, 0)
+        redo = self.calls("worker")[before:]
+        self.assertEqual(len(redo), 1)  # só o frontend; backend e docs não gastam de novo
+        self.assertIn("frontend", redo[0]["stdin"])
+        self.assertIn("[1] backend\nfeito", redo[0]["stdin"])  # recebe o resultado guardado do backend
+        self.assertEqual(self.evs("plan_end")[-1]["status"], "ok")
+        self.assertIsNone(neural.resumable(old))  # já retomado
+        with self.assertRaises(ValueError):
+            neural.resume_plan(old)
+
     def test_plan_part_does_not_run_when_its_dependency_failed(self):
         plan = 'reply:{"subtasks": [{"task": "backend", "level": 9}, {"task": "frontend", "level": 1, "after": [1]}]}'
         code, answer = self.plan_with(plan, claude=("fail", "fail"))

@@ -127,6 +127,8 @@
   .msg.ask .reply { margin-top:8px; }
   .stop { margin-left:auto; font-size:11px; padding:1px 8px; border-radius:4px; background:none; border:1px solid #4d252b; color:#e0a3aa; cursor:pointer; }
   .stop:hover { background:#24141a; }
+  .stop.resume { border-color:#2b4a3a; color:#9fd7b5; }
+  .stop.resume:hover { background:#13221a; }
   /* boas-vindas */
   #welcome { width:min(720px, calc(100vw - 40px)); max-height:calc(100vh - 60px); overflow:auto; background:var(--surface);
              color:var(--ink); border:1px solid var(--line-2); border-radius:10px; padding:26px 28px; }
@@ -367,7 +369,7 @@ const I18N = {
     w_folder: "Escolher pasta", w_folder_none: "Nenhuma pasta escolhida ainda.", ai_chip: "{n}/{t} IAs",
     p_add: "Adicionar pasta…", p_remove: "Tirar esta pasta da lista", p_ask: "Caminho da pasta do projeto:", p_none: "Escolha a pasta do projeto.",
     copy: "Copiar", copied: "Copiado", md_more: "Mostrar tudo", md_less: "Mostrar menos",
-    stop: "Parar", stop_title: "Parar esta execução e as partes dela", st_blocked: "precisa de você", ask_h: "A IA precisa de uma resposta sua", reply: "Responder", reply_prefix: "Resposta:", notif_ask: "Precisa de você", st_cancelled: "cancelada",
+    stop: "Parar", stop_title: "Parar esta execução e as partes dela", resume: "Retomar", resume_title: "Roda de novo só as partes que não terminaram", ev_resumed: "Retomando: {n} parte(s) já pronta(s), não rodam de novo", st_blocked: "precisa de você", ask_h: "A IA precisa de uma resposta sua", reply: "Responder", reply_prefix: "Resposta:", notif_ask: "Precisa de você", st_cancelled: "cancelada",
     plan_after: "depois de {n}", notif_ok: "Tarefa concluída", notif_fail: "Tarefa não concluída", v_live: "Ao vivo", v_stats: "Estatísticas", v_config: "Configurações", v_skills: "Skills", lang: "Idioma",
     demo: "Demo", demo_title: "Simula duas execuções, sem gastar cota", focus: "Foco", focus_title: "Esconde os painéis (tecla H)",
     k_tokens: "tokens gastos", k_saved: "tokens economizados", k_runs: "execuções", k_ok: "sucesso", k_active: "agentes ativos",
@@ -428,7 +430,7 @@ const I18N = {
     w_folder: "Choose folder", w_folder_none: "No folder chosen yet.", ai_chip: "{n}/{t} AIs",
     p_add: "Add folder…", p_remove: "Remove this folder from the list", p_ask: "Project folder path:", p_none: "Choose the project folder.",
     copy: "Copy", copied: "Copied", md_more: "Show all", md_less: "Show less",
-    stop: "Stop", stop_title: "Stop this run and its parts", st_blocked: "needs you", ask_h: "The AI needs an answer from you", reply: "Reply", reply_prefix: "Answer:", notif_ask: "Needs you", st_cancelled: "cancelled",
+    stop: "Stop", stop_title: "Stop this run and its parts", resume: "Resume", resume_title: "Runs again only the parts that did not finish", ev_resumed: "Resuming: {n} part(s) already done, not run again", st_blocked: "needs you", ask_h: "The AI needs an answer from you", reply: "Reply", reply_prefix: "Answer:", notif_ask: "Needs you", st_cancelled: "cancelled",
     plan_after: "after {n}", notif_ok: "Task done", notif_fail: "Task not done", v_live: "Live", v_stats: "Stats", v_config: "Settings", v_skills: "Skills", lang: "Language",
     demo: "Demo", demo_title: "Simulates two runs without spending quota", focus: "Focus", focus_title: "Hides the panels (H key)",
     k_tokens: "tokens spent", k_saved: "tokens saved", k_runs: "runs", k_ok: "success", k_active: "active agents",
@@ -489,7 +491,7 @@ const I18N = {
     w_folder: "Elegir carpeta", w_folder_none: "Aún no hay carpeta elegida.", ai_chip: "{n}/{t} IAs",
     p_add: "Añadir carpeta…", p_remove: "Quitar esta carpeta de la lista", p_ask: "Ruta de la carpeta del proyecto:", p_none: "Elige la carpeta del proyecto.",
     copy: "Copiar", copied: "Copiado", md_more: "Mostrar todo", md_less: "Mostrar menos",
-    stop: "Parar", stop_title: "Parar esta ejecución y sus partes", st_blocked: "te necesita", ask_h: "La IA necesita una respuesta tuya", reply: "Responder", reply_prefix: "Respuesta:", notif_ask: "Te necesita", st_cancelled: "cancelada",
+    stop: "Parar", stop_title: "Parar esta ejecución y sus partes", resume: "Reanudar", resume_title: "Ejecuta de nuevo solo las partes que no terminaron", ev_resumed: "Reanudando: {n} parte(s) ya lista(s), no se repiten", st_blocked: "te necesita", ask_h: "La IA necesita una respuesta tuya", reply: "Responder", reply_prefix: "Respuesta:", notif_ask: "Te necesita", st_cancelled: "cancelada",
     plan_after: "después de {n}", notif_ok: "Tarea terminada", notif_fail: "Tarea no terminada", v_live: "En vivo", v_stats: "Estadísticas", v_config: "Configuración", v_skills: "Skills", lang: "Idioma",
     demo: "Demo", demo_title: "Simula dos ejecuciones sin gastar cuota", focus: "Enfoque", focus_title: "Oculta los paneles (tecla H)",
     k_tokens: "tokens gastados", k_saved: "tokens ahorrados", k_runs: "ejecuciones", k_ok: "éxito", k_active: "agentes activos",
@@ -820,6 +822,8 @@ function runRow(r) {
     + (r.strategy ? `<span>${esc(r.strategy)}</span>` : "") + (r.level ? `<span>${t("level")} ${r.level}</span>` : "") + steps
     + (r.tokens ? `<span class="num">${fmt(r.tokens)} tok</span>` : "")
     + (r.status === "run" && !r.parent && !r.demo ? `<button type="button" class="stop" data-run="${esc(r.id)}" title="${esc(t("stop_title"))}">${esc(t("stop"))}</button>` : "")
+    + (r.plan && !r.strategy && !r.parent && !r.demo && !r.resumedBy && (r.status === "fail" || NEUTRAL.has(r.status))
+      ? `<button type="button" class="stop resume" data-resume="${esc(r.id)}" title="${esc(t("resume_title"))}">${esc(t("resume"))}</button>` : "")
     + `</div>`
     + (kids.length ? `<div class="sub">${kids.map(runRow).join("")}</div>` : "") + `</div>`;
 }
@@ -1031,11 +1035,13 @@ function onEvent(e) {
   let r = runs.get(e.run);
   switch (e.type) {
     case "plan_start":
-      r = newRun(e.run, e); say("user", e.task); nodes.orch.work.set(e.run, e.task); focusNode = nodes.orch;
+      r = newRun(e.run, e); r.plan = true; say("user", e.task); nodes.orch.work.set(e.run, e.task); focusNode = nodes.orch;
+      if (e.resumed && runs.get(e.resumed)) runs.get(e.resumed).resumedBy = e.run;
       if (live) { shockwave(nodes.orch.g.position, new THREE.Color(ORCH), 3); cascade(nodes.orch.seeds, new THREE.Color(ORCH), 4); }
       log(t("ev_task", { t: e.task.slice(0, 140) }), e.ts); break;
     case "planned":
       nodes.orch.work.delete(e.run);
+      if (e.reused) log(t("ev_resumed", { n: Object.keys(e.reused).length }), e.ts);
       log(t("ev_plan", { n: e.subtasks.length }) + (e.strategy ? ` · ${e.strategy}: ${e.subtasks.join(" → ")}`
         : " · " + e.subtasks.map((s, i) => `${i + 1}. ${s}` + ((e.deps || [])[i]?.length
           ? ` (${t("plan_after", { n: e.deps[i].map(j => j + 1).join(", ") })})` : "")).join(" · ")), e.ts); break;
@@ -1137,7 +1143,7 @@ $("runs").addEventListener("click", async e => {
   const b = e.target.closest(".stop");
   if (!b) return;
   b.disabled = true;
-  try { await post("/cancel", { run: b.dataset.run }); } catch (err) { formMsg(err.message, false); b.disabled = false; }
+  try { await (b.dataset.resume ? post("/resume", { run: b.dataset.resume }) : post("/cancel", { run: b.dataset.run })); } catch (err) { formMsg(err.message, false); b.disabled = false; }
 });
 
 // ================= boas-vindas e conexão das IAs =================

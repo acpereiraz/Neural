@@ -130,6 +130,9 @@ class Http(Base):
         head, data = buf.split(b"\n\n")[0].split(b"\n")
         self.assertEqual((head, json.loads(data[6:])["type"]), (b"id: 2", "b"))
 
+    def test_post_resume_unknown_plan_is_400(self):
+        self.assertEqual(self.req("POST", "/resume", {"run": "nada"})[0], 400)
+
     def test_post_unknown_route_is_404(self):
         self.assertEqual(self.req("POST", "/nada", {})[0], 404)
 

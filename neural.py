@@ -608,9 +608,49 @@ def solve_plan(task, cwd):
     subs = [s for s, _, _ in parts]
     emit("planned", subtasks=subs, levels=[lv for _, lv, _ in parts], deps=[d for _, _, d in parts], tokens=tokens,
          ms=int((time.time() - t) * 1000))
+    return run_plan(cwd, parent, parts, {})
+
+
+def resumable(old):
+    """Plano que parou no meio (interrompido, cancelado, parcial): (tarefa, pasta, partes, {parte: resposta ok})."""
+    ev = read_events()  # shortcut: lê a tabela toda; com histórico enorme, trocar por consulta por run
+    mine = {e["type"]: e for e in ev if e["run"] == old and e["type"] in ("plan_start", "planned", "plan_end")}
+    start, planned, end = mine.get("plan_start"), mine.get("planned"), mine.get("plan_end")
+    if not (start and planned and end) or start.get("strategy") or end.get("status") == "ok" \
+            or any(e["type"] == "plan_start" and e.get("resumed") == old for e in ev):  # já retomado: retome o novo
+        return None
+    subs = planned["subtasks"]
+    parts = list(zip(subs, planned.get("levels") or [None] * len(subs), planned.get("deps") or [[]] * len(subs)))
+    done = {int(i): a for i, a in (planned.get("reused") or {}).items()}  # prontas numa retomada anterior
+    kids = {e["run"]: e["task"] for e in ev if e["type"] == "task" and e.get("parent") == old}
+    for e in ev:
+        if e["type"] == "run_end" and e["run"] in kids and e.get("status") == "ok":
+            for i, sub in enumerate(subs):  # a parte com dependência tem o "JÁ FEITO ANTES" no fim do texto
+                if kids[e["run"]].startswith(sub[:2000]):
+                    done[i] = e.get("answer", "")
+    return start["task"], start["cwd"], parts, done
+
+
+def resume_plan(old):
+    """M-03: roda de novo só as partes que não terminaram ok; as prontas entram como resultado já feito."""
+    task, cwd, parts, done = resumable(old) or (None, None, None, None)
+    if task is None:
+        raise ValueError("este plano não pode ser retomado")
+    _ctx.run = parent = uuid.uuid4().hex[:8]
+    emit("plan_start", task=task, cwd=cwd, resumed=old)
+    emit("planned", subtasks=[s for s, _, _ in parts], levels=[lv for _, lv, _ in parts],
+         deps=[d for _, _, d in parts], tokens=0, ms=0, reused={str(i): a for i, a in done.items()})
+    return run_plan(cwd, parent, parts, done)
+
+
+def run_plan(cwd, parent, parts, ready):
+    """Roda as partes respeitando as dependências; as de `ready` já estão prontas e não gastam nada."""
+    subs = [s for s, _, _ in parts]
     futs, writer = [], threading.Lock()
 
     def part(i):
+        if i in ready:
+            return 0, ready[i]
         sub, lv, deps = parts[i]
         done = [futs[j].result() for j in deps]  # j < i: já está rodando ou terminou, não trava a fila
         if any(code for code, _ in done):
@@ -923,6 +963,12 @@ class View(BaseHTTPRequestHandler):
                 if not data.get("run"):
                     raise ValueError("informe a execução")
                 return self.reply(200, {"ok": True, "killed": cancel(str(data["run"]))})
+            if self.path == "/resume":
+                info = resumable(str(data.get("run", "")))
+                if not info or not Path(info[1]).is_dir():
+                    raise ValueError("este plano não pode ser retomado")
+                threading.Thread(target=resume_plan, args=(str(data["run"]),), daemon=True).start()
+                return self.reply(202, {"ok": True})
             if self.path == "/config":
                 return self.reply(200, save_config(data))
             if self.path == "/skills/install":
