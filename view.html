@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neural · Mega Brain</title>
+<style>
+  :root { --bg:#03050b; --line:#1a2133; --ink:#e8ecf5; --dim:#7d879c; --gemini:#4f8cff; --chatgpt:#19d3a2; --claude:#ff8a3d;
+          --orch:#c9b6ff; --ok:#3ddc84; --bad:#ff4d5e; --warn:#ffc145;
+          --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", Consolas, monospace; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:13px/1.45 var(--mono); overflow:hidden; }
+  #scene { position:fixed; inset:0; }
+  #scene canvas { display:block; }
+  .panel { position:fixed; background:rgba(6,9,18,.62); border:1px solid rgba(80,100,160,.18); border-radius:12px;
+           backdrop-filter: blur(10px); box-shadow: 0 0 40px rgba(40,70,160,.12) inset; transition: opacity .35s, transform .35s; }
+  body.focus .panel { opacity:0; pointer-events:none; }
+  body.focus #run { transform: translateX(-30px); } body.focus #log { transform: translateX(30px); }
+  header { position:fixed; top:16px; left:20px; right:20px; display:flex; align-items:center; gap:16px; z-index:2; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.2em; font-size:15px; }
+  .mark { width:30px; height:30px; border-radius:9px; background: conic-gradient(from 0deg, var(--gemini), var(--chatgpt), var(--claude), var(--gemini));
+          box-shadow: 0 0 22px rgba(79,140,255,.55); animation: spin 8s linear infinite; }
+  @keyframes spin { to { filter: hue-rotate(360deg); } }
+  .sub { color:var(--dim); font-size:10px; letter-spacing:.22em; }
+  #phase { margin:0 auto; padding:6px 16px; border-radius:999px; border:1px solid rgba(201,182,255,.35); color:var(--orch);
+           font-size:11px; letter-spacing:.2em; background:rgba(10,12,26,.6); text-shadow:0 0 10px currentColor; transition: color .3s, border-color .3s; }
+  .tools { display:flex; gap:8px; }
+  .tools button { font:inherit; font-size:11px; letter-spacing:.1em; color:var(--ink); background:rgba(10,14,28,.7); border:1px solid var(--line);
+                  border-radius:8px; padding:6px 10px; cursor:pointer; }
+  .tools button:hover, .tools button:focus-visible { border-color:var(--gemini); outline:none; }
+  #run { top:68px; left:20px; width:310px; bottom:52px; padding:14px; display:flex; flex-direction:column; }
+  #log { top:68px; right:20px; width:290px; bottom:52px; padding:14px 14px 6px; display:flex; flex-direction:column; }
+  .k { color:var(--dim); font-size:10px; letter-spacing:.18em; margin:0 0 6px; }
+  #task { margin:2px 0 8px; font-size:12.5px; max-height:4.4em; overflow:hidden; }
+  #route { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px; }
+  .chip { padding:2px 8px; border-radius:999px; border:1px solid var(--line); font-size:10.5px; }
+  #status { font-size:11.5px; margin-bottom:10px; min-height:1.4em; }
+  .bar { margin:5px 0; }
+  .bar .row { display:flex; justify-content:space-between; font-size:10.5px; color:var(--dim); }
+  .bar .track { height:3px; background:#121827; border-radius:3px; overflow:hidden; margin-top:3px; }
+  .bar .fill { height:100%; width:0; border-radius:3px; transition: width .7s cubic-bezier(.2,.8,.2,1); box-shadow:0 0 8px currentColor; }
+  #chat { flex:1; overflow:auto; display:flex; flex-direction:column; gap:7px; margin:4px 0 8px; min-height:50px; }
+  .msg { padding:7px 9px; border-radius:8px; white-space:pre-wrap; word-break:break-word; font-size:11.5px; max-height:14em; overflow:auto;
+         animation: rise .35s ease; }
+  @keyframes rise { from { opacity:0; transform: translateY(6px); } }
+  .msg.user { align-self:flex-end; background:#141d36; border:1px solid #24345c; max-width:90%; }
+  .msg.brain { background:#0b1120; border:1px solid var(--line); }
+  .msg.brain.fail { border-color:#5a1f28; }
+  #composer textarea, #composer input, #composer select, #composer button { font:inherit; font-size:12px; color:var(--ink); background:#0a0f1e;
+    border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  #composer textarea { width:100%; resize:none; }
+  #composer .row2 { display:flex; gap:5px; margin-top:5px; }
+  #composer input { flex:1; min-width:0; }
+  #composer button { background:linear-gradient(90deg, var(--gemini), var(--chatgpt), var(--claude)); color:#04060c; font-weight:700; border:0; cursor:pointer; }
+  #composer button:disabled { opacity:.45; cursor:wait; }
+  :focus-visible { outline:2px solid var(--gemini); outline-offset:1px; }
+  #formerr { color:var(--bad); font-size:10.5px; min-height:1.1em; margin-top:3px; }
+  #events { list-style:none; margin:0; padding:0; overflow:auto; flex:1; font-size:11px; }
+  #events li { padding:5px 0; border-bottom:1px dashed #121827; color:#c3cadb; word-break:break-word; animation: rise .3s ease; }
+  #events time { color:var(--dim); margin-right:6px; }
+  footer { position:fixed; bottom:14px; left:0; right:0; text-align:center; color:var(--dim); font-size:10.5px; letter-spacing:.22em; }
+  .label { pointer-events:none; padding-left:16px; white-space:nowrap; transition: transform .3s; }
+  .label b { display:block; font-size:12px; color:var(--ink); text-shadow:0 0 6px #000, 0 0 2px #000; }
+  .label span { font-size:10px; text-shadow:0 0 6px #000, 0 0 2px #000; }
+  .label.hot b { font-size:14px; text-shadow:0 0 12px var(--glow), 0 0 2px #000; }
+  #fallback { position:fixed; inset:0; display:none; place-items:center; color:var(--dim); text-align:center; padding:40px; }
+  @media (max-width: 980px) { #log { display:none; } #run { width:auto; right:20px; top:auto; height:46vh; } #phase { display:none; } }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="scene" aria-label="Cérebro 3D com os agentes Gemini, ChatGPT e Claude"></div>
+<div id="fallback">Não foi possível carregar o three.js (a live view precisa de internet para baixá-lo uma vez).</div>
+
+<header>
+  <div class="brand"><div class="mark" aria-hidden="true"></div><div>NEURAL<div class="sub">MEGA BRAIN · GEMINI × CHATGPT × CLAUDE</div></div></div>
+  <div id="phase" aria-live="polite">◌ EM REPOUSO</div>
+  <div class="tools">
+    <button id="demo" title="Simula uma execução, sem gastar cota">▶ Demo</button>
+    <button id="focusBtn" title="Esconde os painéis (tecla H)">◐ Foco (H)</button>
+  </div>
+</header>
+
+<section id="run" class="panel" aria-live="polite">
+  <p class="k">EXECUÇÃO <span id="runid"></span></p>
+  <p id="task">Aguardando tarefa. Escreva abaixo ou rode <b>python neural.py "tarefa"</b>.</p>
+  <div id="route"></div>
+  <div id="status"></div>
+  <p class="k">TOKENS POR IA</p>
+  <div id="bars"></div>
+  <p class="k" style="margin-top:10px">CHAT</p>
+  <div id="chat"></div>
+  <form id="composer">
+    <label class="k" for="msg">NOVA TAREFA</label>
+    <textarea id="msg" rows="2" placeholder="Descreva a tarefa para o cérebro… (Enter envia)" required></textarea>
+    <div class="row2">
+      <input id="cwd" aria-label="Pasta do projeto">
+      <select id="lvl" aria-label="Nível">
+        <option value="">auto</option><option>1</option><option>2</option><option>3</option><option>4</option>
+        <option>5</option><option>6</option><option>7</option><option>8</option><option>9</option>
+      </select>
+      <button id="send">Enviar</button>
+    </div>
+    <div id="formerr" role="alert"></div>
+  </form>
+</section>
+
+<section id="log" class="panel">
+  <p class="k">EVENTOS</p>
+  <ol id="events"></ol>
+</section>
+
+<footer id="bar"></footer>
+
+<script>setTimeout(() => { if (!window.__neural) document.getElementById("fallback").style.display = "grid"; }, 6000);</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+window.__neural = true;
+
+// ================= dados =================
+const TIER_COLOR = { gemini: 0x4f8cff, chatgpt: 0x19d3a2, claude: 0xff8a3d };
+const AI = { gemini: "Gemini", chatgpt: "ChatGPT", claude: "Claude" };
+const ORCH = 0xc9b6ff;
+let tiers = [
+  { name: "Anjo", warrior: "gemini", agents: ["Hydrogen", "Carbon", "Neon"] },
+  { name: "Arcanjo", warrior: "chatgpt", agents: ["GPT-Low", "GPT-Medium", "GPT-High"] },
+  { name: "Serafim", warrior: "claude", agents: ["Haiku", "Sonnet", "Opus"] },
+];
+// Lobos: Gemini no frontal, ChatGPT no parietal, Claude no occipital; orquestrador no tálamo.
+const POS = { orch: [0, -0.3, 0.8],
+  1: [-2.7, -0.5, 4.7], 2: [0, 1.5, 5.5], 3: [2.7, -0.5, 4.7],
+  4: [-3.5, 1.7, -0.3], 5: [0, 3.5, -0.9], 6: [3.5, 1.7, -0.3],
+  7: [-2.6, 0.1, -5.0], 8: [0, 1.9, -5.7], 9: [2.6, 0.1, -5.0] };
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const tierOf = L => tiers[(L - 1) / 3 | 0];
+const agentName = L => tierOf(L).agents[(L - 1) % 3];
+const hexCss = h => "#" + new THREE.Color(h).getHexString();
+
+// ================= cena =================
+const host = document.getElementById("scene");
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+host.appendChild(renderer.domElement);
+const labels = new CSS2DRenderer();
+Object.assign(labels.domElement.style, { position: "absolute", top: 0, left: 0, pointerEvents: "none" });
+host.appendChild(labels.domElement);
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x03050b, 0.012);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
+camera.position.set(14, 6, 12);
+const controls = new OrbitControls(camera, renderer.domElement);
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.06, autoRotate: !reduce, autoRotateSpeed: 0.45, minDistance: 7, maxDistance: 45 });
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.95, 0.55, 0.14);
+composer.addPass(bloom);
+// lente: aberração cromática nas bordas, vinheta e grão de filme
+const lens = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, amount: { value: 0.0022 }, kick: { value: 0 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, amount, kick; varying vec2 vUv;
+    void main(){
+      vec2 d = vUv - 0.5; float r = dot(d, d);
+      vec2 off = d * (amount + kick * 0.012) * (1.0 + r * 5.0);
+      vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
+      c *= smoothstep(0.85, 0.12, r);
+      float n = fract(sin(dot(vUv * (time + 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+      c += (n - 0.5) * 0.03;
+      gl_FragColor = vec4(c, 1.0);
+    }` });
+composer.addPass(lens);
+composer.addPass(new OutputPass());
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h); labels.setSize(w, h); composer.setSize(w, h); bloom.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize); resize();
+
+function tex(draw) {
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  draw(c.getContext("2d")); return new THREE.CanvasTexture(c);
+}
+const GLOW = tex(g => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.2, "rgba(255,255,255,.6)"); r.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128); });
+const RING = tex(g => { g.strokeStyle = "white"; g.shadowColor = "white"; g.shadowBlur = 14; g.lineWidth = 5;
+  g.beginPath(); g.arc(64, 64, 50, 0, Math.PI * 2); g.stroke(); });
+const additive = (o = {}) => ({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, ...o });
+
+// ================= cosmos =================
+{ const n = 2600, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const r = 45 + Math.random() * 80, t = Math.random() * 6.283, p = Math.acos(2 * Math.random() - 1);
+    a.set([r * Math.sin(p) * Math.cos(t), r * Math.cos(p), r * Math.sin(p) * Math.sin(t)], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(a, 3));
+  var stars = new THREE.Points(g, new THREE.PointsMaterial(additive({ size: 0.5, map: GLOW, color: 0x8fa8ff, opacity: 0.55, fog: false })));
+  scene.add(stars); }
+// nebulosas coloridas atrás de cada lobo
+for (const [p, c, s] of [[[0, 0.5, 5], 0x2f6bff, 13], [[0, 2, -0.5], 0x0fb38a, 12], [[0, 0.5, -5.5], 0xff6a1a, 12], [[0, -0.5, 0.5], 0x7a4dff, 9]]) {
+  const n = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color: c, opacity: 0.11 })));
+  n.position.set(...p); n.scale.setScalar(s); scene.add(n);
+}
+
+// ================= neurônios em forma de cérebro =================
+function inBrain(x, y, z) {
+  const gyri = 1 + 0.07 * Math.sin(x * 2.3) * Math.sin(y * 2.9) * Math.sin(z * 1.7);
+  if (!(Math.abs(x) < 0.2 && y > 0.6)) {                 // fissura entre os hemisférios
+    for (const s of [-1, 1]) {
+      const d = ((x - s * 1.55) / 3.2) ** 2 + ((y - 0.5) / 3.5) ** 2 + (z / 7) ** 2;
+      if (y > -2.3 && d < gyri * gyri) return d;
+    }
+  }
+  const c = (x / 3) ** 2 + ((y + 2.7) / 1.3) ** 2 + ((z + 5) / 1.9) ** 2;   // cerebelo
+  if (c < 1) return c;
+  if ((x / 0.75) ** 2 + ((z + 2.4) / 0.75) ** 2 < 1 && y < -1.6 && y > -5.4) return 0.9;  // tronco
+  return -1;
+}
+const N = 1600, P = [];
+while (P.length < N) {
+  const x = (Math.random() - 0.5) * 10, y = Math.random() * 10 - 5.5, z = (Math.random() - 0.5) * 15;
+  const d = inBrain(x, y, z);
+  if (d >= 0 && (d > 0.6 || Math.random() < 0.15)) P.push(new THREE.Vector3(x, y, z));   // córtex mais denso
+}
+const BASE = new THREE.Color(0x2a3cff).multiplyScalar(0.5);
+const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), heat = new Float32Array(N), fireCol = new Float32Array(N * 3);
+P.forEach((p, i) => { pos.set([p.x, p.y, p.z], i * 3); col.set([BASE.r, BASE.g, BASE.b], i * 3); });
+const neuronGeo = new THREE.BufferGeometry();
+neuronGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+neuronGeo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+const neuronMat = new THREE.PointsMaterial(additive({ size: 0.17, map: GLOW, vertexColors: true }));
+scene.add(new THREE.Points(neuronGeo, neuronMat));
+
+// sinapses: 3 vizinhos mais próximos; acendem junto com os neurônios
+const adj = Array.from({ length: N }, () => []), pairs = [], seen = new Set();
+for (let i = 0; i < N; i++) {
+  const best = [];
+  for (let j = 0; j < N; j++) if (i !== j) {
+    const d = P[i].distanceToSquared(P[j]);
+    if (best.length < 3 || d < best[2][1]) { best.push([j, d]); best.sort((a, b) => a[1] - b[1]); best.length = Math.min(best.length, 3); }
+  }
+  for (const [j, d] of best) {
+    const key = i < j ? i + ":" + j : j + ":" + i;
+    if (d < 2.4 && !seen.has(key)) { seen.add(key); pairs.push(i, j); adj[i].push(j); adj[j].push(i); }
+  }
+}
+const synPos = new Float32Array(pairs.length * 3), synCol = new Float32Array(pairs.length * 3);
+pairs.forEach((n, k) => synPos.set([P[n].x, P[n].y, P[n].z], k * 3));
+const synGeo = new THREE.BufferGeometry();
+synGeo.setAttribute("position", new THREE.BufferAttribute(synPos, 3));
+synGeo.setAttribute("color", new THREE.BufferAttribute(synCol, 3));
+scene.add(new THREE.LineSegments(synGeo, new THREE.LineBasicMaterial(additive({ vertexColors: true, opacity: 0.55 }))));
+const SYN_BASE = new THREE.Color(0x1c2a8a).multiplyScalar(0.45);
+
+function fire(i, c, k = 1) { heat[i] = Math.min(1.5, heat[i] + k); fireCol.set([c.r, c.g, c.b], i * 3); }
+const cascades = [];
+function cascade(seeds, color, hops = 6, cap = 220) {
+  seeds = seeds.filter(i => i !== undefined);
+  cascades.push({ frontier: seeds, seen: new Set(seeds), color, hops, cap, t: 0 });
+}
+const nearest = (v, k) => P.map((p, i) => [p.distanceToSquared(v), i]).sort((a, b) => a[0] - b[0]).slice(0, k).map(([, i]) => i);
+
+// ================= agentes =================
+const v = a => new THREE.Vector3(...a);
+const nodes = {};
+function makeNode(id, hex) {
+  const color = new THREE.Color(hex), g = new THREE.Group();
+  g.position.copy(v(POS[id]));
+  const core = new THREE.Mesh(new THREE.SphereGeometry(id === "orch" ? 0.34 : 0.23, 32, 32), new THREE.MeshBasicMaterial({ color }));
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color })));
+  const el = document.createElement("div");
+  el.className = "label"; el.innerHTML = "<b></b><span></span>"; el.style.setProperty("--glow", hexCss(hex));
+  const lab = new CSS2DObject(el); lab.center.set(0, 0.5);
+  g.add(core, halo, lab); scene.add(g);
+  const near = P.map((p, i) => [p.distanceTo(g.position), i]).filter(([d]) => d < 3.2).map(([, i]) => i);
+  return nodes[id] = { id, g, core, halo, el, color, state: "idle", flash: 0, flashColor: new THREE.Color(), near,
+                       seeds: nearest(g.position, 14), tokens: 0, arcs: [] };
+}
+makeNode("orch", ORCH);
+for (let L = 1; L <= 9; L++) makeNode(L, TIER_COLOR[tierOf(L).warrior]);
+// anéis giratórios do orquestrador
+const rings = [0.62, 0.86, 1.12].map((r, k) => {
+  const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.012, 8, 96), new THREE.MeshBasicMaterial(additive({ color: ORCH, opacity: 0.7 })));
+  m.rotation.set(k * 1.1, k * 0.7, 0); nodes.orch.g.add(m); return m;
+});
+const busyState = s => s === "trabalhando" || s === "pensando";
+function setLabel(n, name, meta, metaColor) {
+  n.el.querySelector("b").textContent = name;
+  const s = n.el.querySelector("span"); s.textContent = meta; s.style.color = metaColor;
+  n.el.classList.toggle("hot", busyState(n.state));
+}
+function refreshLabels() {
+  setLabel(nodes.orch, "Orquestrador", "gemini · classifica 1–9 · " + nodes.orch.state, hexCss(ORCH));
+  for (let L = 1; L <= 9; L++) {
+    const t = tierOf(L), n = nodes[L], tok = n.tokens ? " · " + n.tokens.toLocaleString("pt-BR") + " tok" : "";
+    setLabel(n, agentName(L), `${AI[t.warrior].toLowerCase()} · ${t.name} ${L} · ${n.state}${tok}`, hexCss(n.color));
+  }
+}
+
+// ================= conexões, raios e pulsos =================
+const edges = {};
+function addEdge(a, b, hex, kind) {
+  const A = v(POS[a]), B = v(POS[b]), mid = A.clone().add(B).multiplyScalar(0.5);
+  mid.y += A.distanceTo(B) * (kind === "route" ? 0.22 : 0.08);
+  const curve = new THREE.QuadraticBezierCurve3(A, mid, B);
+  const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(64));
+  const base = kind === "route" ? 0.2 : kind === "escalate" ? 0.16 : 0.1;
+  const mat = kind === "escalate"
+    ? new THREE.LineDashedMaterial(additive({ color: hex, dashSize: 0.22, gapSize: 0.16, opacity: base }))
+    : new THREE.LineBasicMaterial(additive({ color: hex, opacity: base }));
+  const line = new THREE.Line(geo, mat);
+  if (kind === "escalate") line.computeLineDistances();
+  scene.add(line);
+  return edges[a + ">" + b] = { curve, line, base, glow: 0, color: new THREE.Color(hex) };
+}
+for (let L = 1; L <= 9; L++) addEdge("orch", L, nodes[L].color, "route");
+for (let L = 1; L <= 6; L++) addEdge(L, L + 3, 0xff4d5e, "escalate");      // próxima IA, mesma força
+addEdge(7, 9, 0xff4d5e, "escalate"); addEdge(8, 9, 0xff4d5e, "escalate");  // última chance: Opus
+for (const s of [1, 4, 7]) { addEdge(s, s + 1, nodes[s].color, "tier"); addEdge(s + 1, s + 2, nodes[s].color, "tier"); }
+
+// raios elétricos vivos entre a origem e o agente que está trabalhando
+const ARC_PTS = 48;
+function makeArc(color) {
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(ARC_PTS * 3), 3));
+  const l = new THREE.Line(g, new THREE.LineBasicMaterial(additive({ color: color.clone().lerp(new THREE.Color(0xffffff), 0.35) })));
+  l.visible = false; scene.add(l); return l;
+}
+for (const n of Object.values(nodes)) n.arcs = [makeArc(n.color), makeArc(n.color)];
+const up = new THREE.Vector3(0, 1, 0), tmpV = new THREE.Vector3(), side = new THREE.Vector3();
+function zap(arc, curve, amp) {
+  const a = arc.geometry.attributes.position;
+  for (let k = 0; k < ARC_PTS; k++) {
+    const u = k / (ARC_PTS - 1), p = curve.getPoint(u), t = curve.getTangent(u);
+    side.crossVectors(t, up).normalize();
+    const j = Math.sin(Math.PI * u) * amp;
+    tmpV.set((Math.random() - 0.5) * j, (Math.random() - 0.5) * j, 0);
+    p.addScaledVector(side, tmpV.x).y += tmpV.y;
+    a.setXYZ(k, p.x, p.y, p.z);
+  }
+  a.needsUpdate = true;
+  arc.material.opacity = 0.35 + Math.random() * 0.65;
+}
+
+const pulses = [], waves = [];
+function pulse(edge, color, onArrive) {
+  const mk = (s, o) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color, opacity: o })));
+    sp.scale.setScalar(s); scene.add(sp); return sp; };
+  const trail = Array.from({ length: 16 }, (_, k) => mk(0.8 * (1 - k / 18), 0.85 * (1 - k / 16)));
+  pulses.push({ edge, head: mk(1.3, 1), trail, t0: performance.now(), dur: reduce ? 350 : 1000, onArrive });
+}
+function shockwave(at, color, size = 6, dur = 1100) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: RING, color })));
+  s.position.copy(at); scene.add(s);
+  waves.push({ s, t0: performance.now(), dur, size });
+  lens.uniforms.kick.value = Math.min(1, lens.uniforms.kick.value + size / 18);
+}
+
+// ================= painel =================
+const $ = id => document.getElementById(id);
+const totals = { gemini: 0, chatgpt: 0, claude: 0 };
+let run = null, connected = false, focusNode = null;
+function bars() {
+  const max = Math.max(1, ...Object.values(totals));
+  $("bars").innerHTML = Object.keys(totals).map(w => `<div class="bar"><div class="row"><span>${AI[w]}</span>
+    <span>${totals[w].toLocaleString("pt-BR")}</span></div><div class="track"><div class="fill" style="width:${totals[w] / max * 100}%;
+    background:${hexCss(TIER_COLOR[w])}; color:${hexCss(TIER_COLOR[w])}"></div></div></div>`).join("");
+}
+function footer() {
+  const active = Object.values(nodes).filter(n => busyState(n.state)).length;
+  const total = Object.values(totals).reduce((a, b) => a + b, 0);
+  $("bar").innerHTML = `${Object.keys(nodes).length} AGENTES · ${N.toLocaleString("pt-BR")} NEURÔNIOS · ${(pairs.length / 2).toLocaleString("pt-BR")} SINAPSES · `
+    + `${active} ATIVOS · ${total.toLocaleString("pt-BR")} TOKENS · <span style="color:${connected ? "var(--ok)" : "var(--warn)"}">`
+    + `● ${connected ? "LIVE" : "OFFLINE"}</span>`;
+}
+function phase(text, color) { $("phase").textContent = text; $("phase").style.color = color; $("phase").style.borderColor = color + "66"; }
+function log(text, ts) {
+  const li = document.createElement("li"), t = document.createElement("time");
+  t.textContent = new Date(ts * 1000).toLocaleTimeString("pt-BR");
+  li.append(t, text); $("events").prepend(li);
+  while ($("events").children.length > 80) $("events").lastChild.remove();
+}
+function chip(text, color) {
+  const c = document.createElement("span"); c.className = "chip"; c.textContent = text;
+  c.style.color = color; c.style.borderColor = color + "66"; $("route").append(c); return c;
+}
+function say(kind, text) {
+  const m = document.createElement("div"); m.className = "msg " + kind; m.textContent = text;
+  $("chat").append(m); $("chat").scrollTop = $("chat").scrollHeight;
+  while ($("chat").children.length > 60) $("chat").firstChild.remove();
+}
+function busy(on) { $("send").disabled = on; $("send").textContent = on ? "Trabalhando…" : "Enviar"; }
+const STATUS_COLOR = { ok: 0x3ddc84, escalate: 0xff4d5e, error: 0xff4d5e, timeout: 0xff4d5e, quota: 0xffc145, auth: 0xffc145, missing: 0xffc145 };
+
+// ================= eventos do Neural =================
+function onEvent(e) {
+  const live = Date.now() / 1000 - e.ts < 15;   // histórico entra sem animação
+  if (e.type === "task") {
+    run = { id: e.run, last: null, chips: {} };
+    Object.values(nodes).forEach(n => { n.state = "idle"; });
+    $("runid").textContent = "· " + e.run; $("task").textContent = e.task; $("route").innerHTML = "";
+    $("status").textContent = ""; $("status").style.color = "";
+    chip("Orquestrador", hexCss(ORCH)); say("user", e.task); busy(true);
+    if (live) { shockwave(nodes.orch.g.position, new THREE.Color(ORCH), 5); cascade(nodes.orch.seeds, new THREE.Color(ORCH), 5); }
+    log("▶ tarefa: " + e.task.slice(0, 140), e.ts);
+  } else if (e.type === "classify_start") {
+    nodes.orch.state = "pensando"; focusNode = nodes.orch; phase("◉ ORQUESTRADOR ANALISANDO", hexCss(ORCH));
+  } else if (e.type === "classified") {
+    nodes.orch.state = "idle"; nodes.orch.flash = live ? 1 : 0; nodes.orch.flashColor.set(0xffffff);
+    totals.gemini += e.tokens || 0;
+    const reason = (e.raw.match(/"reason"\s*:\s*"([^"]*)/) || [])[1] || "";
+    $("status").textContent = `nível ${e.level} — ${reason}`;
+    log(`◆ orquestrador → nível ${e.level}${reason ? " (" + reason + ")" : ""}`, e.ts);
+  } else if (e.type === "dispatch") {
+    const from = run && run.last ? run.last : "orch", n = nodes[e.level], edge = edges[from + ">" + e.level];
+    n.state = "trabalhando"; n.arcEdge = edge; focusNode = n;
+    Object.values(nodes).forEach(o => { if (o !== n && o.state === "pensando") o.state = "idle"; });
+    if (edge) { edge.glow = 1; if (live) pulse(edge, n.color, () => { shockwave(n.g.position, n.color, 4); cascade(n.seeds, n.color, 6); }); }
+    if (run) { run.last = e.level; run.chips[e.attempt] = chip(e.agent, hexCss(n.color)); }
+    phase(`⚡ ${e.agent.toUpperCase()} TRABALHANDO · ${e.tier.toUpperCase()} ${e.level}`, hexCss(n.color));
+    log(`→ ${e.tier} ${e.level} · ${e.agent}`, e.ts);
+  } else if (e.type === "result") {
+    const n = nodes[e.level], c = new THREE.Color(STATUS_COLOR[e.status] || 0xff4d5e);
+    n.state = e.status; n.tokens += e.tokens || 0; n.arcEdge = null;
+    n.flash = live ? 1 : 0; n.flashColor.copy(c);
+    totals[e.warrior] += e.tokens || 0;
+    if (live) { shockwave(n.g.position, c, e.status === "ok" ? 7 : 4); cascade(n.seeds, c, e.status === "ok" ? 8 : 4); }
+    const ch = run && run.chips[e.attempt];
+    if (ch) ch.textContent = `${e.agent} ${e.status === "ok" ? "✓" : "✗ " + e.status}`;
+    log(`${e.status === "ok" ? "✓" : "✗"} ${e.agent} · ${e.status} · ${(e.ms / 1000).toFixed(1)}s`
+      + (e.tokens ? ` · ${e.tokens.toLocaleString("pt-BR")} tok` : ""), e.ts);
+  } else if (e.type === "run_end") {
+    const ok = e.status === "ok", n = nodes[e.final_level];
+    $("status").textContent = (ok ? "✓ resolvido" : "✗ sem solução") + ` em ${e.attempts} tentativa(s) · `
+      + `${(e.ms / 1000).toFixed(1)}s · ${(e.tokens || 0).toLocaleString("pt-BR")} tokens`;
+    $("status").style.color = ok ? "var(--ok)" : "var(--bad)";
+    phase(ok ? "✓ RESOLVIDO" : "✗ SEM SOLUÇÃO", ok ? "#3ddc84" : "#ff4d5e");
+    if (live && ok && n) {   // vitória: onda gigante e o cérebro inteiro acende
+      shockwave(n.g.position, new THREE.Color(0xffe08a), 18, 1800);
+      cascade(n.seeds, new THREE.Color(0xffe08a), 16, 400);
+    }
+    say(ok ? "brain" : "brain fail", (e.answer || (ok ? "feito" : "sem solução"))
+      + (e.final_level ? `\n\n— ${agentName(e.final_level)} · ${(e.tokens || 0).toLocaleString("pt-BR")} tokens` : ""));
+    busy(false); focusNode = null;
+    log(`■ fim · ${e.status} · ${e.attempts} tentativa(s)`, e.ts);
+  }
+  refreshLabels(); bars(); footer();
+}
+
+// ================= chat, foco, demo =================
+const TOKEN = "__NEURAL_TOKEN__";
+$("cwd").placeholder = "Pasta do projeto, ex.: C:\\meu\\projeto";
+$("cwd").value = localStorage.getItem("neural.cwd") || "";
+$("msg").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("composer").requestSubmit(); } });
+$("composer").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const task = $("msg").value.trim(), cwd = $("cwd").value.trim();
+  if (!task) return;
+  localStorage.setItem("neural.cwd", cwd);
+  $("formerr").textContent = ""; busy(true);
+  try {
+    const r = await fetch("/task", { method: "POST", headers: { "Content-Type": "application/json", "X-Neural-Token": TOKEN },
+      body: JSON.stringify({ task, cwd, level: $("lvl").value || null }) });
+    if (!r.ok) { $("formerr").textContent = (await r.json()).error || "erro " + r.status; busy(false); return; }
+    $("msg").value = "";
+  } catch { $("formerr").textContent = "servidor fora do ar: rode python neural.py --serve"; busy(false); }
+});
+const toggleFocus = () => document.body.classList.toggle("focus");
+$("focusBtn").onclick = toggleFocus;
+addEventListener("keydown", e => { if (e.key.toLowerCase() === "h" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) toggleFocus(); });
+// Demo local: simula uma execução com escalonamento, sem servidor e sem gastar cota.
+$("demo").onclick = () => {
+  const id = "demo" + (Math.random() * 1e4 | 0), now = () => Date.now() / 1000, ev = (type, d) => onEvent({ v: 1, ts: now(), run: id, type, ...d });
+  const steps = [
+    [0, () => ev("task", { task: "Crie uma API de pagamentos com testes e documentação", cwd: "." })],
+    [200, () => ev("classify_start", {})],
+    [2600, () => ev("classified", { level: 3, raw: '{"level": 3, "reason": "Módulo de escopo fechado"}', tokens: 10400 })],
+    [3000, () => ev("dispatch", { attempt: 1, level: 3, tier: "Anjo", warrior: "gemini", agent: agentName(3) })],
+    [7600, () => ev("result", { attempt: 1, level: 3, warrior: "gemini", agent: agentName(3), status: "escalate", ms: 4600, tokens: 14200 })],
+    [8200, () => ev("dispatch", { attempt: 2, level: 6, tier: "Arcanjo", warrior: "chatgpt", agent: agentName(6) })],
+    [13400, () => ev("result", { attempt: 2, level: 6, warrior: "chatgpt", agent: agentName(6), status: "error", ms: 5200, tokens: 38100 })],
+    [14000, () => ev("dispatch", { attempt: 3, level: 9, tier: "Serafim", warrior: "claude", agent: agentName(9) })],
+    [20500, () => ev("result", { attempt: 3, level: 9, warrior: "claude", agent: agentName(9), status: "ok", ms: 6500, tokens: 71300 })],
+    [20700, () => ev("run_end", { status: "ok", attempts: 3, final_level: 9, tokens: 134000, ms: 20700,
+      answer: "(demo) API criada: rotas /payments, validação, 14 testes passando e README atualizado." })],
+  ];
+  steps.forEach(([t, f]) => setTimeout(f, t));
+};
+
+fetch("/config.json").then(r => r.json()).then(cfg => {
+  tiers = cfg.tiers.map(t => ({ name: t.name, warrior: t.warrior, agents: t.agents.map(a => a.name) }));
+  refreshLabels();
+}).catch(() => {});
+if (location.protocol.startsWith("http")) {
+  const es = new EventSource("/events");
+  es.onopen = () => { connected = true; footer(); };
+  es.onerror = () => { connected = false; footer(); };
+  es.onmessage = m => { try { onEvent(JSON.parse(m.data)); } catch (err) { console.warn(err, m.data); } };
+}
+refreshLabels(); bars(); footer();
+
+// ================= animação =================
+const tmp = new THREE.Color(), spark = new THREE.Color(0x9fb4ff), target = new THREE.Vector3();
+const clock = new THREE.Clock();
+let lastZap = 0;
+function frame() {
+  const t = clock.getElapsedTime(), now = performance.now();
+  lens.uniforms.time.value = t; lens.uniforms.kick.value *= 0.93;
+  neuronMat.size = 0.16 + 0.02 * Math.sin(t * 1.4);     // o cérebro "respira"
+  stars.rotation.y = t * 0.004;
+  // atividade espontânea + regiões ativas disparando na cor da IA
+  for (let k = 0; k < 4; k++) fire(Math.random() * N | 0, spark, 0.8);
+  const doZap = now - lastZap > 60; if (doZap) lastZap = now;
+  for (const n of Object.values(nodes)) {
+    const busy = busyState(n.state);
+    if (busy) for (let k = 0; k < 10; k++) fire(n.near[Math.random() * n.near.length | 0], n.color, 0.9);
+    const s = busy ? 2.1 + 0.6 * Math.sin(t * 8) : n.state === "idle" ? 1.15 : 1.6;
+    n.halo.scale.setScalar(s + n.flash * 2);
+    n.halo.material.opacity = busy ? 1 : n.state === "idle" ? 0.4 : 0.75;
+    tmp.copy(n.color).multiplyScalar(n.state === "idle" ? 0.6 : 1.15).lerp(n.flashColor, n.flash);
+    n.core.material.color.copy(tmp); n.halo.material.color.copy(tmp);
+    n.flash *= 0.965;
+    const zapOn = busy && n.arcEdge && !reduce;
+    n.arcs.forEach((a, k) => { a.visible = zapOn && Math.random() > 0.08; if (zapOn && doZap) zap(a, n.arcEdge.curve, 0.5 + k * 0.25); });
+  }
+  const thinking = nodes.orch.state === "pensando";
+  rings.forEach((r, k) => { const sp = (thinking ? 2.6 : 0.5) * (k % 2 ? -1 : 1);
+    r.rotation.x += 0.004 * sp * (k + 1); r.rotation.y += 0.006 * sp; r.material.opacity = thinking ? 0.95 : 0.45; });
+  // ondas de disparo pelas sinapses
+  for (let i = cascades.length - 1; i >= 0; i--) {
+    const c = cascades[i];
+    if (now - c.t < 55) continue;
+    c.t = now;
+    const next = [];
+    for (const n of c.frontier) { fire(n, c.color, 1.1); for (const m of adj[n]) if (!c.seen.has(m) && next.length < c.cap) { c.seen.add(m); next.push(m); } }
+    c.frontier = next;
+    if (--c.hops <= 0 || !next.length) cascades.splice(i, 1);
+  }
+  for (let i = 0; i < N; i++) {
+    heat[i] *= 0.92;
+    const h = Math.min(heat[i], 1);
+    col[i * 3] = BASE.r + (fireCol[i * 3] - BASE.r) * h;
+    col[i * 3 + 1] = BASE.g + (fireCol[i * 3 + 1] - BASE.g) * h;
+    col[i * 3 + 2] = BASE.b + (fireCol[i * 3 + 2] - BASE.b) * h;
+  }
+  neuronGeo.attributes.color.needsUpdate = true;
+  for (let k = 0; k < pairs.length; k++) {
+    const n = pairs[k], h = Math.min(heat[n], 1);
+    synCol[k * 3] = SYN_BASE.r + fireCol[n * 3] * h; synCol[k * 3 + 1] = SYN_BASE.g + fireCol[n * 3 + 1] * h;
+    synCol[k * 3 + 2] = SYN_BASE.b + fireCol[n * 3 + 2] * h;
+  }
+  synGeo.attributes.color.needsUpdate = true;
+  for (const e of Object.values(edges)) { e.line.material.opacity = e.base + e.glow * 0.8; e.glow *= 0.99; }
+  for (let i = pulses.length - 1; i >= 0; i--) {   // cometas com rastro
+    const p = pulses[i], u = Math.min(1, (now - p.t0) / p.dur), ease = u * u * (3 - 2 * u);
+    p.head.position.copy(p.edge.curve.getPoint(ease));
+    p.trail.forEach((s, k) => s.position.copy(p.edge.curve.getPoint(Math.max(0, ease - (k + 1) * 0.012))));
+    if (u >= 1) { [p.head, ...p.trail].forEach(s => scene.remove(s)); pulses.splice(i, 1); p.onArrive && p.onArrive(); }
+  }
+  for (let i = waves.length - 1; i >= 0; i--) {    // ondas de choque
+    const w = waves[i], u = (now - w.t0) / w.dur;
+    w.s.scale.setScalar(0.3 + w.size * (1 - (1 - u) ** 3)); w.s.material.opacity = Math.max(0, 1 - u);
+    if (u >= 1) { scene.remove(w.s); waves.splice(i, 1); }
+  }
+  // a câmera se inclina suavemente para quem está trabalhando
+  target.copy(focusNode ? focusNode.g.position : new THREE.Vector3()).multiplyScalar(0.35);
+  controls.target.lerp(target, 0.02);
+  controls.update();
+  composer.render();
+  labels.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+frame();
+</script>
+</body>
+</html>

@@ -1,3 +1,5 @@
 events.jsonl
 __pycache__/
 .venv/
+config.local.json
+state.json

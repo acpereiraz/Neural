@@ -3,12 +3,15 @@ import argparse
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).parent
@@ -24,6 +27,13 @@ INFRA = [("quota", r"usage limit|rate.?limit|\b429\b|RESOURCE_EXHAUSTED|quota|cr
 WORKER_RULE = ("Você faz parte de uma equipe de IAs. Se a tarefa estiver além da sua capacidade, "
                "responda apenas com uma linha começando por 'ESCALAR:' seguida do motivo.\n\nTAREFA:\n")
 RUN = ""
+# A página do chat recebe este token; outro site aberto no navegador não consegue lê-lo para mandar tarefas.
+TOKEN = secrets.token_urlsafe(16)
+BUSY = threading.Lock()  # uma tarefa por vez
+
+
+def clean_env():
+    return {k: v for k, v in os.environ.items() if k.upper() in KEEP or not STRIP.match(k)}
 
 
 def emit(kind, **data):
@@ -76,7 +86,7 @@ def run_cli(warrior, args, prompt, cwd, timeout):
     exe = shutil.which(cmd[0])
     if not exe:
         raise FileNotFoundError(f"CLI '{cmd[0]}' não está no PATH (instale e faça login, veja README.md)")
-    env = {k: v for k, v in os.environ.items() if k.upper() in KEEP or not STRIP.match(k)}
+    env = clean_env()
     # Prompt pelo stdin, salvo se o CLI só aceita argumento ({prompt}): só para .exe nativo,
     # porque nos shims .cmd do npm o cmd.exe quebraria aspas.
     # shortcut: argumento é limitado a ~32k caracteres no Windows; trocar por --input-format stream-json se estourar.
@@ -147,6 +157,7 @@ def solve(task, cwd, level=None):
         reason = (out or err)[-500:]
         if status == "ok" or next_level(level, infra) > 9:
             emit("run_end", status=status, attempts=attempt, final_level=level, tokens=spent,
+                 answer=(out if status == "ok" else reason)[-4000:],
                  ms=int((time.time() - t0) * 1000))
             return (0, out) if status == "ok" else (1, reason)
         print(f"  {status}: indo para a próxima IA ({reason[:200]})", file=sys.stderr)
@@ -156,14 +167,130 @@ def solve(task, cwd, level=None):
         level = next_level(level, infra)
 
 
+def doctor():
+    """Diz o que falta instalar ou logar, IA por IA."""
+    ok = True
+    for name, spec in CONFIG["warriors"].items():
+        exe = shutil.which(spec["cmd"][0])
+        if not exe:
+            ok = False
+            print(f"[X] {name}: '{spec['cmd'][0]}' não encontrado. Instale: {spec['install']}")
+            continue
+        try:
+            p = subprocess.run([exe, *spec["check"][1:]], capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", env=clean_env(), timeout=60)
+            text, rc = " ".join((p.stdout + " " + p.stderr).split()), p.returncode
+        except subprocess.TimeoutExpired:
+            text, rc = "sem resposta em 60s", -1
+        bad = rc != 0 or re.search(spec.get("bad", r"$^"), text)
+        ok = ok and not bad
+        print(f"[{'X' if bad else 'OK'}] {name}: {text[:110]}")
+        if bad:
+            print(f"     faça login: {spec['login']}")
+    print("\nTudo pronto." if ok else "\nCorrija os itens [X] e rode de novo: python neural.py --doctor")
+    return 0 if ok else 1
+
+
+class View(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path != "/events":
+            name, kind = {"/": ("view.html", "text/html"), "/config.json": ("config.json", "application/json")
+                          }.get(self.path, (None, "text/plain"))
+            page = (ROOT / name).read_bytes().replace(b"__NEURAL_TOKEN__", TOKEN.encode()) if name else None
+            self.send_response(200 if page else 404)
+            self.send_header("Content-Type", kind + "; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(page or b"404")
+            return
+        # Server-Sent Events: manda o events.jsonl inteiro e depois segue o arquivo, como um tail -f.
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        pos = 0
+        try:
+            while True:
+                size = EVENTS.stat().st_size if EVENTS.exists() else 0
+                if size < pos:
+                    pos = 0  # arquivo apagado/recriado
+                if size > pos:
+                    with EVENTS.open("rb") as f:
+                        f.seek(pos)
+                        chunk = f.read()
+                    chunk = chunk[:chunk.rfind(b"\n") + 1]  # só linhas completas
+                    pos += len(chunk)
+                    for line in chunk.splitlines():
+                        self.wfile.write(b"data: " + line + b"\n\n")
+                else:
+                    self.wfile.write(b": ping\n\n")
+                self.wfile.flush()
+                time.sleep(0.3)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+
+
+    def reply(self, code, data):
+        body = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        host = self.headers.get("Host", "").rsplit(":", 1)[0]
+        if self.path != "/task" or self.headers.get("X-Neural-Token") != TOKEN or host not in ("127.0.0.1", "localhost"):
+            return self.reply(403, {"error": "proibido"})
+        try:
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            task, cwd, level = str(data.get("task", "")).strip(), str(data.get("cwd") or os.getcwd()), data.get("level")
+            level = int(level) if level else None
+        except (ValueError, TypeError):
+            return self.reply(400, {"error": "JSON inválido"})
+        if not task or not Path(cwd).is_dir() or (level is not None and not 1 <= level <= 9):
+            return self.reply(400, {"error": "informe a tarefa e uma pasta de projeto que exista"})
+        if not BUSY.acquire(blocking=False):
+            return self.reply(409, {"error": "o cérebro já está trabalhando em outra tarefa"})
+
+        def work():
+            try:
+                solve(task, cwd, level)
+            finally:
+                BUSY.release()
+        threading.Thread(target=work, daemon=True).start()
+        return self.reply(202, {"ok": True})
+
+
+def serve(port):
+    # Só localhost: o events.jsonl tem o texto das suas tarefas.
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), View)
+    httpd.daemon_threads = True
+    print(f"Live view em http://127.0.0.1:{port}  (Ctrl+C para sair)")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")  # cp1252 quebraria com emoji na resposta
     ap = argparse.ArgumentParser(description="Orquestrador Neural (Anjo/Arcanjo/Serafim)")
-    ap.add_argument("task", help="a tarefa, em texto")
+    ap.add_argument("task", nargs="?", help="a tarefa, em texto")
     ap.add_argument("--cwd", default=os.getcwd(), help="projeto onde os agentes vão trabalhar (padrão: pasta atual)")
     ap.add_argument("--level", type=int, choices=range(1, 10), help="pula a classificação")
+    ap.add_argument("--doctor", action="store_true", help="confere se as 3 IAs estão instaladas e logadas")
+    ap.add_argument("--serve", action="store_true", help="abre a live view 3D no navegador")
+    ap.add_argument("--port", type=int, default=8765)
     a = ap.parse_args()
+    if a.doctor:
+        sys.exit(doctor())
+    if a.serve:
+        return serve(a.port)
+    if not a.task:
+        ap.error("informe a tarefa, ou use --doctor / --serve")
     code, out = solve(a.task, a.cwd, a.level)
     print(out)
     sys.exit(code)

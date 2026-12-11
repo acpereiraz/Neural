@@ -11,7 +11,13 @@
         "accept-edits",
         "--disable-slash-commands"
       ],
-      "json": "response"
+      "json": "response",
+      "install": "irm https://antigravity.google/cli/install.ps1 | iex   (macOS/Linux: curl -fsSL https://antigravity.google/cli/install.sh | bash)",
+      "check": [
+        "agy",
+        "models"
+      ],
+      "login": "agy  (entre com sua conta Google)"
     },
     "chatgpt": {
       "cmd": [
@@ -21,7 +27,14 @@
         "workspace-write",
         "--skip-git-repo-check",
         "-"
-      ]
+      ],
+      "install": "npm install -g @openai/codex",
+      "check": [
+        "codex",
+        "login",
+        "status"
+      ],
+      "login": "codex login  (Sign in with ChatGPT)"
     },
     "claude": {
       "cmd": [
@@ -33,7 +46,15 @@
         "--output-format",
         "json"
       ],
-      "json": "result"
+      "json": "result",
+      "install": "irm https://claude.ai/install.ps1 | iex   (macOS/Linux: curl -fsSL https://claude.ai/install.sh | bash)",
+      "check": [
+        "claude",
+        "auth",
+        "status"
+      ],
+      "bad": "\"subscriptionType\": null",
+      "login": "claude auth login  (conta Pro/Max, não chave de API)"
     }
   },
   "orchestrator": {
