@@ -1,0 +1,397 @@
+<div align="center">
+
+# 🧠 Neural
+
+**Three AIs, one brain, no API keys.**
+
+Gemini, ChatGPT and Claude working as a team, paid for by the subscriptions you already have.
+
+[![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
+[![Zero dependencies](https://img.shields.io/badge/dependencies-zero%20(stdlib)-success)](neural.py)
+[![Gemini × ChatGPT × Claude](https://img.shields.io/badge/Gemini%20%C3%97%20ChatGPT%20%C3%97%20Claude-one%20brain-8A2BE2)](#how-it-works)
+[![Tests](https://img.shields.io/badge/tests-37%20passing-brightgreen)](tests/)
+
+[Português](README.md) · **English**
+
+[Numbers](#what-we-measured) · [How it works](#how-it-works) · [Install](#installation) · [Commands](#commands) · [FAQ](#faq) · [Limits](#honest-limits)
+
+</div>
+
+---
+
+## What we measured
+
+Before the feature list, the numbers. All of them were measured on a single machine with the real CLIs, and
+they are orders of magnitude, not a benchmark.
+
+**1. Every CLI call has a fixed toll.** Cost of just answering `pong`:
+
+| CLI / model | Tokens per call | Note |
+|---|---:|---|
+| Claude Haiku (`claude -p`) | 23,089 | 23,040 are Claude Code's system prompt (cached for 1 h) |
+| Gemini Hydrogen (`agy`) | 10,055 | |
+| ChatGPT Sol (`codex exec`, effort low) | 4,237 – 6,587 | measured with `gpt-6.2-sol` at effort low |
+
+The lesson that guided the whole project: **the savings come from making fewer calls**, not from squeezing
+the prompt.
+
+**2. Classifying is cheap, and sometimes free.** ~10.4k tokens and ~4.5 s per task on Hydrogen. The same task
+again hits the cache and costs **0**.
+
+**3. The rubric gets the size of the problem right.** Real classification of 6 tasks:
+
+| Task | Level | Who takes it |
+|---|:---:|---|
+| List the `.py` files | 1 | Gemini Hydrogen |
+| Rename variable `x` in `utils.py` | 1 | Gemini Hydrogen |
+| Script that turns a CSV into a bar chart | 2 | Gemini Carbon |
+| JWT auth on an existing Flask API, with tests | 5 | ChatGPT Sol |
+| Django monolith → microservices with queues and observability | 7 | Claude Haiku |
+| Compiler for a new language, with optimizer and GC | 9 | Claude Opus |
+
+**4. Without triage, the cost disappears.** A trivial task with `--strategy economia` went straight to Gemini
+Hydrogen, answered in ~5 s using 10,207 tokens and **no triage cost**. In another run, with `agy` missing from
+the PATH, Neural skipped Gemini (status `missing`) and ChatGPT Terra answered in ~4 s using 4,513 tokens.
+
+**5. Escalation with a ceiling.** At most **4 attempts** per task. An earlier design could reach 8.
+
+**6. A timeout that actually kills.** On Windows, killing only the npm `.cmd` shim left `node` alive, editing
+files and holding the pipe. The old code hung for **30 s**; now it kills the whole process tree in **~2 s**.
+
+> **What we have not measured yet:** end-to-end savings against a baseline (for example, "send everything to
+> Opus"). That number does not exist, so we won't invent a percentage.
+
+---
+
+## Why it exists
+
+You pay for Google, ChatGPT Plus and Claude Pro. In practice you use one at a time: open three terminals,
+paste the same task, and burn Opus to rename a variable because that was the tab you had open.
+
+Neural is the colleague who looks at the task, decides who should do it, and only calls the expensive one when
+the cheap one can't cope.
+
+| Before | With Neural |
+|---|---|
+| You pick the AI by gut feeling | The orchestrator scores the task from 1 to 9 with a rubric |
+| Opus to list files | Hydrogen to list files, Opus for the compiler |
+| Failed? You copy the error to another AI | The task climbs by itself, carrying only the failure reason |
+| Claude quota ran out mid-afternoon | The AI without quota is skipped and paused, no call wasted |
+| One task at a time | Several in parallel, or one big task split into parts |
+| API keys, credits, surprise bills | The official CLIs, logged into your subscription account |
+
+---
+
+## How it works
+
+```mermaid
+flowchart TD
+    T["Task"] --> C{"Classification cache?"}
+    C -- "yes (0 tokens)" --> L["Level 1-9"]
+    C -- "no" --> O["Orchestrator: Gemini Hydrogen + rubrica.md"]
+    O --> L
+    L -->|"1-3"| A["ANGEL · Gemini<br/>Hydrogen · Carbon · Neon"]
+    L -->|"4-6"| R["ARCHANGEL · ChatGPT<br/>Terra · Sol · Astra"]
+    L -->|"7-9"| S["SERAPH · Claude<br/>Haiku · Sonnet · Opus"]
+    A -- "failed, empty or ESCALAR:" --> R
+    R -- "failed, empty or ESCALAR:" --> S
+    S -- "Haiku or Sonnet failed" --> X["Opus: last chance"]
+    A & R & S & X --> OK["Answer"]
+```
+
+**Classification.** The orchestrator is the cheapest model (Gemini Hydrogen). It reads
+[`rubrica.md`](rubrica.md) and returns `{"level": N}`. It runs outside your project, so it doesn't go reading
+files for nothing. If it returns nothing usable, the task goes to level 5 and escalation fixes it if needed.
+
+**The nine agents.** Three tiers, three strengths each:
+
+| Level | Tier | AI | Agent | Model / setting |
+|:---:|---|---|---|---|
+| 1 | Angel | Gemini | Hydrogen | `gemini-4-hydrogen-low` |
+| 2 | Angel | Gemini | Carbon | `gemini-4-carbon-medium` |
+| 3 | Angel | Gemini | Neon | `gemini-4-neon-high` |
+| 4 | Archangel | ChatGPT | Terra | `gpt-6.1-terra`, effort low |
+| 5 | Archangel | ChatGPT | Sol | `gpt-6.2-sol`, effort medium |
+| 6 | Archangel | ChatGPT | Astra | `gpt-6.2-astra`, effort high |
+| 7 | Seraph | Claude | Haiku | `--model haiku` |
+| 8 | Seraph | Claude | Sonnet | `--model sonnet` |
+| 9 | Seraph | Claude | Opus | `--model opus` |
+
+**Escalation at the same strength.** If the agent fails, returns empty, or answers `ESCALAR: <reason>`, the
+task jumps to the **next AI at the same strength**: Carbon → Sol → Sonnet (and Neon → Astra → Opus). On Claude,
+the last chance is Opus. The next AI receives only the failure reason, not the whole output: it doesn't redo
+the diagnosis or pay for it.
+
+**Infrastructure failure is not the task's fault.** Quota exhausted, login missing or CLI absent: Neural skips
+that AI without passing the error along as a "reason". On quota errors the AI is paused for
+`quota_cooldown_minutes` (30 by default), and the next runs don't even try to call it.
+
+**Language.** Agents answer in the language the task was written in.
+
+**What goes in each agent's prompt,** in this order: the enabled skills, the relevant slice of the project map
+(if graphify is present), the team rule (`ESCALAR:`), the task and, if applicable, the previous failure reason.
+
+### Orchestration models
+
+The `strategy` defines *how* the team works on a task. Pick it in `config.json` (`strategy`), on the command
+line (`--strategy NAME`), in the chat selector or in the Settings tab. The models live in `strategies`:
+
+| Model | What it does |
+|---|---|
+| `hierarquia` (default) | The original: score 1 to 9, the right AI, climbs if it fails |
+| `economia` | Always starts at Hydrogen, no triage: doesn't pay for classification |
+| `dupla` | The executor does it, Claude Sonnet reviews, fixes and runs the tests |
+| `ataque-defesa` | The builder builds, the attacker (Sol) tries to break it, the defender (Sonnet) fixes it |
+| `conselho` | Carbon + Sol + Sonnet answer in parallel without editing; Opus judges. The most expensive |
+
+Each step receives the previous step's result, and the run stops at the first step that fails. To write your
+own, add it to `strategies` (or use the Settings tab; the JSON is validated before saving). Each step has
+`name`, `level` (1-9 or `"auto"`) or `levels` (a list, to run in parallel) and, optionally, `role`:
+
+```json
+"revisao-dupla": {
+  "description": "Gemini does it, Claude reviews.",
+  "steps": [
+    { "name": "Executor", "level": 2 },
+    { "name": "Revisor", "level": 8, "role": "REVISOR. Corrija bugs e rode os testes." }
+  ]
+}
+```
+
+```bash
+python neural.py "refactor utils.py" --strategy dupla
+```
+
+### Multitasking
+
+```bash
+# three tasks, each classified and routed to its own AI, at the same time
+python neural.py "document utils.py" "create tests for parser.py" "review the README"
+
+# one big task: the orchestrator splits it into independent subtasks and runs them in parallel
+python neural.py --plan "add login, password recovery and a profile page"
+```
+
+Up to `max_parallel` runs go together (3 by default); the rest wait in the queue. With `--plan`, the
+orchestrator generates at most `plan_max_subtasks` parts that don't touch the same files.
+
+### Skills
+
+`SKILL.md` files injected into all three AIs, so they all follow the same rules.
+
+- **`neural-core`** is on by default: straight to the point, smallest complete change, run the tests before
+  saying "done", close with one line about what was left out.
+- **The hub** ([`skills/hub.json`](skills/hub.json)) is a curated list: ponytail, ECC's rules and
+  verification-loop, mattpocock's skills (TDD, bug diagnosis, code review and others), `impeccable` (pbakaus,
+  Apache-2.0), `security-audit` (Cloudflare, MIT), `hallmark` (Nutlope, MIT) and `anatomy` (wheresryan22, MIT):
+  19 entries in total. **`security-audit`, `hallmark` and `anatomy` are large and cost many tokens per call**;
+  the page warns you before you turn them on.
+- In the live view's Skills tab you can install any `SKILL.md` by GitHub URL. It arrives **off**, and the page
+  shows how many tokens it costs per call before you turn it on.
+
+### graphify (optional)
+
+If the project has a `graphify-out/` folder, Neural queries the graph and injects **only the relevant slice**
+of the project map (up to `graphify_max_chars`). The agent explores less and spends less. Without graphify,
+nothing changes.
+
+```bash
+uv tool install graphifyy
+```
+
+### Live view
+
+```bash
+python neural.py --serve        # opens at http://127.0.0.1:8765
+```
+
+A control dashboard with the 3D brain in the background. The design follows the impeccable skill: restrained,
+no AI-template look, with subtle effects (and respect for `prefers-reduced-motion`).
+
+- **Top numbers:** tokens spent, tokens saved, runs, success and active agents. They come only from
+  `events.jsonl`: the Demo never counts.
+- **Teams:** one card per AI, showing the task each agent is working on right now.
+- **Runs:** the list of runs, with parallel and plan sub-runs.
+- **Chat:** send tasks choosing the mode (one task, plan or several), the orchestration model, the level and
+  the project folder.
+- **Tabs:** Live, Statistics, Settings and Skills.
+- **Languages:** Português, English and Español, auto-detected, with a selector in the header.
+- **Demo:** simulates a whole run without spending quota.
+- **H:** focus mode, hides the panels and leaves only the brain.
+
+three.js comes from a CDN: the page needs internet on first load.
+
+---
+
+## Installation
+
+Requirements: **Python 3.10+** and at least one of the subscriptions. Without Gemini, classification falls
+back to level 5 and everything else works.
+
+### 1. The three CLIs
+
+**Windows (PowerShell)**
+
+```powershell
+irm https://antigravity.google/cli/install.ps1 | iex   # Gemini (Antigravity CLI: agy)
+npm install -g @openai/codex                           # ChatGPT (needs Node.js)
+irm https://claude.ai/install.ps1 | iex                # Claude Code
+```
+
+**macOS / Linux**
+
+```bash
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+npm install -g @openai/codex
+curl -fsSL https://claude.ai/install.sh | bash
+```
+
+### 2. Log in with the subscription, not a key
+
+| AI | Command | Account |
+|---|---|---|
+| Gemini | `agy` | your Google account |
+| ChatGPT | `codex login` | "Sign in with ChatGPT" |
+| Claude | `claude auth login` | Pro or Max |
+
+> Gemini goes through the Antigravity CLI because the Gemini CLI no longer accepts individual accounts.
+
+### 3. Clone and check
+
+```bash
+git clone https://github.com/<your-user>/neural
+cd neural
+python neural.py --doctor
+```
+
+`--doctor` checks, AI by AI, whether the CLI is installed and logged in, and prints the login command for
+whatever is missing. Your e-mail is masked in its output.
+
+---
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `python neural.py "task"` | Classifies, routes and solves in the current folder |
+| `python neural.py "task" --cwd C:\project` | Agents read and edit files in that folder |
+| `python neural.py "task" --level 7` | Skips classification (one call less) |
+| `python neural.py "t1" "t2" "t3"` | Several tasks in parallel |
+| `python neural.py --plan "big task"` | Splits into independent subtasks and runs them in parallel |
+| `python neural.py "task" --strategy dupla` | Picks the orchestration model |
+| `python neural.py --serve [--port 8765]` | Live view with chat |
+| `python neural.py --doctor` | Install and login of the 3 CLIs (e-mail masked) |
+| `python neural.py --stats` | Tokens per AI, success rate, levels, savings, spend per day |
+| `python -m unittest discover -s tests` | 37 tests with a fake CLI, no quota spent |
+
+The exit code is `0` when it solves the task and `1` when all attempts fail.
+
+---
+
+## Configuration
+
+`config.json` holds the defaults. What you change in the page goes to `config.local.json` (outside git), and
+only keys that already exist in the defaults, with the same type, are accepted.
+
+| Key | Default | What for |
+|---|---|---|
+| `timeout_seconds` | `1800` | Maximum time per agent |
+| `classify_timeout_seconds` | `120` | Maximum time for classification and planning |
+| `max_parallel` | `3` | Simultaneous runs |
+| `plan_max_subtasks` | `4` | Maximum parts in `--plan` |
+| `cache_classification` | `true` | Reuses the score of repeated tasks |
+| `quota_cooldown_minutes` | `30` | Pause for an AI that hit its quota |
+| `graphify` / `graphify_max_chars` | `true` / `2000` | Project map in the prompt and its maximum size |
+| `skills` | `["neural-core"]` | Enabled skills |
+| `strategy` / `strategies` | `hierarquia` / see file | Active orchestration model and the available ones |
+| `tiers[].agents[].args` | see file | Model and flags of each of the 9 agents |
+
+Want a different scoring criterion? Edit [`rubrica.md`](rubrica.md). It is plain text.
+
+---
+
+## Security
+
+- **No API billing.** Before calling the CLIs, Neural removes from the environment the variables that would
+  make any of them bill by API, Vertex or proxy: `ANTHROPIC_*`, `OPENAI_*`, `GEMINI_API_KEY`,
+  `GOOGLE_API_KEY`, `GOOGLE_CLOUD_*` and the like.
+- **Local server only.** The live view listens on `127.0.0.1`. Every `POST` requires a per-session token
+  embedded in the page and a local `Host`: another site open in your browser can't send tasks.
+- **Skills from GitHub only.** Installation accepts only `github.com/.../blob/...` or
+  `raw.githubusercontent.com`, with a validated name and a size limit.
+- **Your text stays home.** `events.jsonl` contains the task text and is in `.gitignore`. Don't publish it.
+
+Agent permissions: Gemini and Claude edit files without asking for confirmation; Codex runs commands inside
+the `workspace-write` sandbox. Use `--cwd` on a clean git repository, so you can review and undo what they change.
+
+---
+
+## Honest limits
+
+- **Classification isn't free.** Without cache and without `--level`, each task pays ~10.4k extra tokens.
+  For a single trivial task, going straight to one CLI is cheaper.
+- **Escalating costs.** Each step is a new call, with the fixed toll from the table above.
+- **The score is a model's opinion.** Hydrogen can get the level wrong. Escalation fixes it upward; downward,
+  nobody fixes it, and you pay for a Claude where a Gemini would do.
+- **`--plan` doesn't merge the parts.** The answers come back side by side. If the orchestrator splits badly,
+  two parts may need each other.
+- **Model names and CLI flags change.** When they do, the fix is in `config.json`, not in the code.
+- **On Windows, `agy`'s prompt goes as an argument**, limited to ~32k characters.
+- **The live view needs internet** to download three.js once.
+- **Each plan's terms of use still apply.** Neural only calls the official CLIs; it doesn't extend anyone's
+  quota.
+
+---
+
+## FAQ
+
+**`agy` not found right after installing?**
+Open a new terminal: PATH only updates in new sessions. Check with `python neural.py --doctor`.
+
+**Do I need all three subscriptions?**
+No. With just one, Neural routes, escalates as far as it can and skips the rest. It's less "team" and more "one
+employee with a manager", but it works.
+
+**Why is the orchestrator the weakest Gemini?**
+Because it only needs to give a score from 1 to 9. Paying for Opus for that would be hiring a surgeon to take
+a temperature.
+
+**Isn't Claude offended to be last?**
+It's last because it's the most expensive and its quota the scarcest, not for lack of talent. Think of it as the
+specialist who only sees patients with a referral.
+
+**What if all three AIs are out of quota?**
+Neural answers "all remaining AIs are out of quota right now" and exits with code 1. It organizes the work;
+miracles aren't on the roadmap yet.
+
+**Do the tests spend my quota?**
+No. The 37 tests use `tests/fake_cli.py`, a fake CLI that pretends to be each AI, including when it hangs,
+runs out of quota or leaves a grandchild process holding the pipe.
+
+**Can I swap the models?**
+Yes: `tiers[].agents[].args` in `config.json`. Just don't call Haiku "Opus"; the live view won't notice, but
+your quota bill will.
+
+**Why not use the APIs, which are simpler?**
+Because APIs charge per token, and you already pay a monthly fee. Neural exists to use what's already paid for.
+
+---
+
+## Anatomy
+
+```
+neural.py          orchestrator, CLI, live view server (one file, stdlib only)
+view.html          the live dashboard, the 3D brain and the chat (three.js via CDN)
+rubrica.md         the orchestrator's 1-9 scoring criterion
+config.json        CLIs, 9 agents, orchestration models, timeouts and defaults
+skills/            neural-core + hub.json with the curated list
+tests/             37 tests and the fake CLI
+```
+
+Each step becomes a line in `events.jsonl` (`task` → `classified` → `dispatch` → `result` … → `run_end`),
+which feeds the live view and `--stats`.
+
+## License
+
+[MIT](LICENSE).
