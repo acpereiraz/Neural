@@ -30,7 +30,7 @@ class E2E(unittest.TestCase):
         self.cfg = copy.deepcopy(neural.CONFIG)
         self.cfg["timeout_seconds"] = 20
         self.cfg.update(graphify=False, skills=[])
-        for p in (mock.patch.object(neural, "CONFIG", self.cfg), mock.patch.object(neural, "EVENTS", self.events),
+        for p in (mock.patch.object(neural, "CONFIG", self.cfg), mock.patch.object(neural, "EVENTS", self.events), mock.patch.object(neural, "DB", self.tmp / "neural.db"),
                   mock.patch.object(neural, "STATE", self.tmp / "state.json"),
                   mock.patch.dict(os.environ, {"FAKE_LOG": str(self.log)})):
             p.start()
@@ -45,7 +45,7 @@ class E2E(unittest.TestCase):
             return neural.solve(task, str(self.proj), level)
 
     def evs(self, kind=None):
-        rows = [json.loads(l) for l in self.events.read_text(encoding="utf-8").splitlines()]
+        rows = neural.read_events()
         return [r for r in rows if kind is None or r["type"] == kind]
 
     def calls(self, role=None):
@@ -59,7 +59,8 @@ class E2E(unittest.TestCase):
     def test_classification_routes(self):
         for n, want in [(1, (1, "gemini", "Hydrogen")), (5, (5, "chatgpt", "Sol")), (8, (8, "claude", "Sonnet"))]:
             with self.subTest(level=n):
-                self.events.unlink(missing_ok=True)
+                with neural.db() as c:
+                    c.execute("DELETE FROM events")
                 self.setup_fakes(gemini=(OK, lvl(n)))
                 self.assertEqual(self.run_solve(f"tarefa {n}"), (0, "feito"))
                 self.assertEqual(self.dispatched(), [want])
@@ -379,7 +380,7 @@ class E2E(unittest.TestCase):
     def wait_for(self, kind, n=1):
         import time
         for _ in range(200):
-            if self.events.exists() and len(self.evs(kind)) >= n:
+            if len(self.evs(kind)) >= n:
                 return self.evs(kind)
             time.sleep(0.05)
         self.fail(f"evento {kind} não chegou")

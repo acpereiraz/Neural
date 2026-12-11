@@ -208,7 +208,7 @@ Um painel de controle com o cérebro 3D ao fundo. O design segue a skill impecca
 template de IA, com efeitos sutis (e respeito a `prefers-reduced-motion`).
 
 - **Números no topo:** tokens gastos, tokens economizados, execuções, sucesso e agentes ativos. Vêm só do
-  `events.jsonl`: a Demo nunca entra na conta.
+  `neural.db`: a Demo nunca entra na conta.
 - **Equipes:** um cartão por IA, com a tarefa que cada agente está fazendo agora.
 - **Execuções:** a lista de runs, com sub-runs paralelos e de plano.
 - **Chat:** mande tarefas escolhendo o modo (uma tarefa, plano ou várias), o modelo de orquestração, o nível
@@ -317,7 +317,7 @@ Quer outro critério de nota? Edite [`rubrica.md`](rubrica.md). Ela é texto pur
   página e um `Host` local: outro site aberto no seu navegador não consegue mandar tarefas.
 - **Skills só do GitHub.** A instalação aceita apenas `github.com/.../blob/...` ou `raw.githubusercontent.com`,
   com nome validado e limite de tamanho.
-- **Seu texto fica em casa.** `events.jsonl` contém o texto das tarefas e está no `.gitignore`. Não publique.
+- **Seu texto fica em casa.** `neural.db` contém o texto das tarefas e está no `.gitignore`. Não publique.
 
 Permissões dos agentes: Gemini e Claude editam arquivos sem pedir confirmação; o Codex roda comandos dentro
 do sandbox `workspace-write`. Use `--cwd` num repositório git limpo, para revisar e desfazer o que mudarem.
@@ -386,7 +386,7 @@ skills/            neural-core + hub.json com a curadoria
 tests/             37 testes e o CLI falso
 ```
 
-Cada passo vira uma linha em `events.jsonl` (`task` → `classified` → `dispatch` → `result` … → `run_end`), que
+Cada passo vira uma linha na tabela `events` do `neural.db` (`task` → `classified` → `dispatch` → `result` … → `run_end`), que
 alimenta a live view e o `--stats`.
 
 ## Roteiro

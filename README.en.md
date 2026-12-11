@@ -210,7 +210,7 @@ A control dashboard with the 3D brain in the background. The design follows the 
 no AI-template look, with subtle effects (and respect for `prefers-reduced-motion`).
 
 - **Top numbers:** tokens spent, tokens saved, runs, success and active agents. They come only from
-  `events.jsonl`: the Demo never counts.
+  `neural.db`: the Demo never counts.
 - **Teams:** one card per AI, showing the task each agent is working on right now.
 - **Runs:** the list of runs, with parallel and plan sub-runs.
 - **Chat:** send tasks choosing the mode (one task, plan or several), the orchestration model, the level and
@@ -320,7 +320,7 @@ Want a different scoring criterion? Edit [`rubrica.md`](rubrica.md). It is plain
   embedded in the page and a local `Host`: another site open in your browser can't send tasks.
 - **Skills from GitHub only.** Installation accepts only `github.com/.../blob/...` or
   `raw.githubusercontent.com`, with a validated name and a size limit.
-- **Your text stays home.** `events.jsonl` contains the task text and is in `.gitignore`. Don't publish it.
+- **Your text stays home.** `neural.db` contains the task text and is in `.gitignore`. Don't publish it.
 
 Agent permissions: Gemini and Claude edit files without asking for confirmation; Codex runs commands inside
 the `workspace-write` sandbox. Use `--cwd` on a clean git repository, so you can review and undo what they change.
@@ -389,7 +389,7 @@ skills/            neural-core + hub.json with the curated list
 tests/             37 tests and the fake CLI
 ```
 
-Each step becomes a line in `events.jsonl` (`task` → `classified` → `dispatch` → `result` … → `run_end`),
+Each step becomes a row in the `events` table of `neural.db` (`task` → `classified` → `dispatch` → `result` … → `run_end`),
 which feeds the live view and `--stats`.
 
 ## Roadmap

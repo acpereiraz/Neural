@@ -34,7 +34,7 @@ class Base(unittest.TestCase):
         self.cfg = copy.deepcopy(neural.CONFIG)
         self.cfg["timeout_seconds"] = 20
         self.cfg.update(graphify=False, skills=[])
-        for p in (mock.patch.object(neural, "CONFIG", self.cfg), mock.patch.object(neural, "EVENTS", self.events),
+        for p in (mock.patch.object(neural, "CONFIG", self.cfg), mock.patch.object(neural, "EVENTS", self.events), mock.patch.object(neural, "DB", self.tmp / "neural.db"),
                   mock.patch.object(neural, "STATE", self.tmp / "state.json"),
                   mock.patch.object(neural, "LOCAL", self.tmp / "config.local.json"),
                   mock.patch.dict(os.environ, {"FAKE_LOG": str(self.log)})):
@@ -118,16 +118,17 @@ class Http(Base):
         self.assertEqual(self.mocks["solve_strategy"].call_count, 2)
 
     def test_events_resume_after_last_event_id(self):
-        first = b'{"type":"a"}\n'
-        neural.EVENTS.write_bytes(first + b'{"type":"b"}\n')
+        neural.emit("a")
+        neural.emit("b")
         c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=10)
         c.request("GET", "/events", headers={"Host": f"127.0.0.1:{self.srv.server_port}",
-                                             "Last-Event-ID": str(len(first))})
+                                             "Last-Event-ID": "1"})
         r, buf = c.getresponse(), b""
         while b"\n\n" not in buf:
             buf += r.read1(1024)
         c.close()
-        self.assertEqual(buf.split(b"\n\n")[0], b'id: %d\ndata: {"type":"b"}' % (len(first) + 13))
+        head, data = buf.split(b"\n\n")[0].split(b"\n")
+        self.assertEqual((head, json.loads(data[6:])["type"]), (b"id: 2", "b"))
 
     def test_post_unknown_route_is_404(self):
         self.assertEqual(self.req("POST", "/nada", {})[0], 404)
@@ -229,10 +230,13 @@ class Edge(Base):
             self.assertEqual(s["saved"]["tokens"], 0)
             self.assertEqual(s["days"], {})
 
-    def test_stats_ignores_truncated_line(self):
+    def test_legacy_jsonl_is_imported_once_and_kept(self):  # P-07; a linha cortada fica de fora
         self.events.write_text('{"type": "run_end", "status": "ok", "attempts": 2}\n{"type": "run_en', encoding="utf-8")
         s = neural.stats()
         self.assertEqual((s["runs"], s["ok"], s["avg_attempts"]), (1, 1, 2))
+        self.assertTrue(self.events.with_name("events.jsonl.imported").exists())
+        self.assertFalse(self.events.exists())
+        self.assertEqual(len(neural.read_events()), 1)
 
     def test_save_config_rejects_bool_for_int(self):
         with self.assertRaises(ValueError):
@@ -278,7 +282,7 @@ class Edge(Base):
         code, _ = self.guarded(lambda: neural.solve_strategy("t", str(self.proj), None, "dupla"))
         self.assertEqual(code, 0)
         self.assertEqual([c["role"] for c in self.calls()], ["classifier", "worker"])  # sem o Sonnet revisor
-        self.assertIn('"step_skipped"', self.events.read_text(encoding="utf-8"))
+        self.assertIn("step_skipped", [e["type"] for e in neural.read_events()])
         self.assertEqual([p["what"] for p in neural.estimate("t", "dupla", 2)["parts"]], ["Executor · Carbon"])
 
     def test_dupla_keeps_reviewer_without_verify(self):
@@ -305,9 +309,9 @@ class Edge(Base):
 class OrphanRuns(unittest.TestCase):
     def test_server_start_closes_runs_left_open(self):
         import tempfile
-        old = neural.EVENTS
+        old = neural.EVENTS, neural.DB
         with tempfile.TemporaryDirectory() as d:
-            neural.EVENTS = Path(d) / "events.jsonl"
+            neural.EVENTS, neural.DB = Path(d) / "events.jsonl", Path(d) / "neural.db"
             try:
                 for run, kind in (("a", "task"), ("a", "run_end"), ("b", "task"), ("p", "plan_start")):
                     neural._ctx.run = run
@@ -316,7 +320,7 @@ class OrphanRuns(unittest.TestCase):
                 ends = [(e["run"], e["type"], e.get("status")) for e in neural.read_events()[4:]]
                 self.assertEqual(ends, [("b", "run_end", "interrupted"), ("p", "plan_end", "interrupted")])
             finally:
-                neural.EVENTS = old
+                neural.EVENTS, neural.DB = old
 
 
 if __name__ == "__main__":

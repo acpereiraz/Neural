@@ -5,3 +5,6 @@ config.local.json
 state.json
 node_modules/
 dist/
+neural.db
+neural.db-*
+events.jsonl.imported

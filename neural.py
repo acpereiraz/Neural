@@ -8,6 +8,7 @@ import re
 import secrets
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -25,7 +26,8 @@ DATA = Path(os.environ.get("NEURAL_HOME") or ROOT)
 LOCAL = DATA / "config.local.json"  # o que você muda pela página; fica fora do git
 STATE = DATA / "state.json"  # cache de classificação e IAs pausadas por cota
 SKILLS = ROOT / "skills"  # shortcut: skills instaladas pela página ficam na pasta do app; mover para DATA no instalador com atualização
-EVENTS = DATA / "events.jsonl"  # feed da live view; contém o texto das tarefas, não publique
+DB = DATA / "neural.db"  # eventos e chaves de envio (ADR-3); contém o texto das tarefas, não publique
+EVENTS = DATA / "events.jsonl"  # formato antigo: importado para o DB na primeira abertura
 
 
 def load_config():
@@ -56,7 +58,6 @@ _ctx = threading.local()  # cada thread tem a própria execução (multitarefa)
 LOCK = threading.Lock()  # protege events.jsonl e state.json entre execuções paralelas
 # A página do chat recebe este token; outro site aberto no navegador não consegue lê-lo para mandar tarefas.
 TOKEN = secrets.token_urlsafe(16)
-SUBMITS = {}  # shortcut: chaves de envio só na memória (somem ao reiniciar), vão para o SQLite do ADR-3
 SLOTS = threading.BoundedSemaphore(CONFIG.get("max_parallel", 3))  # execuções simultâneas
 
 
@@ -64,11 +65,51 @@ def clean_env():
     return {k: v for k, v in os.environ.items() if k.upper() in KEEP or not STRIP.match(k)}
 
 
+_READY, _INIT = set(), threading.Lock()
+
+
+@contextlib.contextmanager
+def db():
+    """Uma conexão por uso (sqlite3 não divide conexão entre threads); commit ao sair sem erro."""
+    c = sqlite3.connect(DB, timeout=30)
+    try:
+        if str(DB) not in _READY:
+            with _INIT:
+                if str(DB) not in _READY:
+                    init_db(c)
+                    _READY.add(str(DB))
+        with c:
+            yield c
+    finally:
+        c.close()
+
+
+def init_db(c):
+    c.execute("PRAGMA journal_mode=WAL")  # a SSE lê enquanto as execuções escrevem
+    c.executescript("""
+        CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT, type TEXT, body TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS events_run ON events(run);
+        CREATE TABLE IF NOT EXISTS submits (key TEXT PRIMARY KEY, digest TEXT NOT NULL, ts REAL NOT NULL);""")
+    if EVENTS.exists() and not c.execute("SELECT 1 FROM events LIMIT 1").fetchone():
+        rows = []
+        with EVENTS.open(encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue  # linha cortada por uma escrita interrompida
+                if isinstance(e, dict):
+                    rows.append((e.get("run", ""), e.get("type", ""), json.dumps(e, ensure_ascii=False)))
+        with c:
+            c.executemany("INSERT INTO events(run, type, body) VALUES (?, ?, ?)", rows)
+        EVENTS.replace(EVENTS.with_name(EVENTS.name + ".imported"))  # guarda o original, não apaga
+
+
 def emit(kind, **data):
-    line = json.dumps({"v": 1, "ts": time.time(), "run": getattr(_ctx, "run", ""), "type": kind, **data},
-                      ensure_ascii=False) + "\n"
-    with LOCK, EVENTS.open("a", encoding="utf-8") as f:
-        f.write(line)
+    e = {"v": 1, "ts": time.time(), "run": getattr(_ctx, "run", ""), "type": kind, **data}
+    with LOCK, db() as c:
+        c.execute("INSERT INTO events(run, type, body) VALUES (?, ?, ?)",
+                  (e["run"], kind, json.dumps(e, ensure_ascii=False)))
 
 
 def load_state():
@@ -633,16 +674,8 @@ def doctor():
 
 
 def read_events():
-    if not EVENTS.exists():
-        return []
-    out = []
-    with EVENTS.open(encoding="utf-8", errors="replace") as f:
-        for line in f:
-            try:
-                out.append(json.loads(line))
-            except ValueError:
-                pass  # linha cortada por uma escrita em andamento
-    return out
+    with db() as c:
+        return [json.loads(b) for (b,) in c.execute("SELECT body FROM events ORDER BY seq")]
 
 
 def stats():
@@ -837,28 +870,23 @@ class View(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(page or b"404")
             return
-        # Server-Sent Events: manda o events.jsonl inteiro e depois segue o arquivo, como um tail -f.
+        # Server-Sent Events: manda os eventos depois do último que o navegador já tem e segue a tabela.
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
-        try:  # H-05: o EventSource reconecta mandando o último id (posição no arquivo) e não recebe tudo de novo
+        try:  # H-05: o EventSource reconecta mandando o último id (seq) e não recebe tudo de novo
             pos = max(0, int(self.headers.get("Last-Event-ID") or 0))
         except ValueError:
             pos = 0
         try:
             while True:
-                size = EVENTS.stat().st_size if EVENTS.exists() else 0
-                if size < pos:
-                    pos = 0  # arquivo apagado/recriado
-                if size > pos:
-                    with EVENTS.open("rb") as f:
-                        f.seek(pos)
-                        chunk = f.read()
-                    chunk = chunk[:chunk.rfind(b"\n") + 1]  # só linhas completas
-                    for line in chunk.split(b"\n")[:-1]:
-                        pos += len(line) + 1
-                        self.wfile.write(b"id: %d\ndata: " % pos + line.rstrip(b"\r") + b"\n\n")
+                with db() as c:
+                    rows = c.execute("SELECT seq, body FROM events WHERE seq > ? ORDER BY seq LIMIT 1000",
+                                     (pos,)).fetchall()
+                if rows:
+                    for pos, body in rows:
+                        self.wfile.write(f"id: {pos}\ndata: {body}\n\n".encode())
                 else:
                     self.wfile.write(b": ping\n\n")
                 self.wfile.flush()
@@ -917,9 +945,11 @@ class View(BaseHTTPRequestHandler):
         key = str(data.get("key") or "")[:64]
         if key:  # M-07: duplo clique ou retry com a mesma chave não gasta duas vezes
             digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
-            with LOCK:
-                seen = SUBMITS.get(key)
-                SUBMITS.setdefault(key, digest)
+            with LOCK, db() as c:
+                row = c.execute("SELECT digest FROM submits WHERE key = ?", (key,)).fetchone()
+                if not row:
+                    c.execute("INSERT INTO submits VALUES (?, ?, ?)", (key, digest, time.time()))
+            seen = row and row[0]
             if seen and seen != digest:
                 return self.reply(409, {"error": "chave de envio já usada com outro pedido"})
             if seen:
@@ -954,7 +984,7 @@ def close_orphans():
 
 
 def serve(port):
-    # Só localhost: o events.jsonl tem o texto das suas tarefas.
+    # Só localhost: o neural.db tem o texto das suas tarefas.
     close_orphans()
     httpd = Server(("127.0.0.1", port), View)
     port = httpd.server_port  # --port 0: o sistema escolhe uma porta livre (o app usa assim)
