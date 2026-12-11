@@ -75,6 +75,79 @@
   "skills": [
     "neural-core"
   ],
+  "strategy": "hierarquia",
+  "strategies": {
+    "hierarquia": {
+      "description": "O modelo original: o orquestrador dá a nota de 1 a 9 e a tarefa vai direto para a IA certa; se falhar, sobe para a próxima.",
+      "steps": [
+        {
+          "name": "Executor",
+          "level": "auto"
+        }
+      ]
+    },
+    "economia": {
+      "description": "Sem triagem: começa sempre no Hydrogen e só sobe se falhar. Não paga a classificação.",
+      "steps": [
+        {
+          "name": "Executor",
+          "level": 1
+        }
+      ]
+    },
+    "dupla": {
+      "description": "Executor e revisor: a IA escolhida faz, o Claude Sonnet revisa, corrige e roda os testes.",
+      "steps": [
+        {
+          "name": "Executor",
+          "level": "auto"
+        },
+        {
+          "name": "Revisor",
+          "level": 8,
+          "role": "REVISOR. Revise no projeto o que a etapa anterior fez: corrija bugs e lacunas, rode os testes e diga em poucas linhas o que mudou."
+        }
+      ]
+    },
+    "ataque-defesa": {
+      "description": "Um faz, outro tenta derrubar, um terceiro corrige. Bom para segurança e código crítico.",
+      "steps": [
+        {
+          "name": "Construtor",
+          "level": "auto"
+        },
+        {
+          "name": "Atacante",
+          "level": 5,
+          "role": "ATACANTE. Tente quebrar o que a etapa anterior fez: entradas inválidas, segurança, casos de borda. Não corrija nada: liste só as falhas que você provou, com como reproduzir."
+        },
+        {
+          "name": "Defensor",
+          "level": 8,
+          "role": "DEFENSOR. Corrija no projeto as falhas apontadas pela etapa anterior e rode os testes. Ignore o que não foi provado."
+        }
+      ]
+    },
+    "conselho": {
+      "description": "As 3 IAs opinam em paralelo sem editar nada e o Opus decide. Para perguntas e decisões de arquitetura; é o mais caro.",
+      "steps": [
+        {
+          "name": "Conselho",
+          "levels": [
+            2,
+            5,
+            8
+          ],
+          "role": "CONSELHEIRO. Não edite arquivos. Responda com a sua proposta em no máximo 15 linhas."
+        },
+        {
+          "name": "Juiz",
+          "level": 9,
+          "role": "JUIZ. Compare as propostas da etapa anterior e entregue a melhor resposta final, juntando o que cada uma tem de certo. Não edite arquivos."
+        }
+      ]
+    }
+  },
   "tiers": [
     {
       "name": "Anjo",
@@ -108,22 +181,28 @@
       "warrior": "chatgpt",
       "agents": [
         {
-          "name": "GPT-Low",
+          "name": "Terra",
           "args": [
+            "-m",
+            "gpt-6.1-terra",
             "-c",
             "model_reasoning_effort=low"
           ]
         },
         {
-          "name": "GPT-Medium",
+          "name": "Sol",
           "args": [
+            "-m",
+            "gpt-6.2-sol",
             "-c",
             "model_reasoning_effort=medium"
           ]
         },
         {
-          "name": "GPT-High",
+          "name": "Astra",
           "args": [
+            "-m",
+            "gpt-6.2-astra",
             "-c",
             "model_reasoning_effort=high"
           ]

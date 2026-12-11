@@ -56,7 +56,7 @@ class E2E(unittest.TestCase):
         return [(e["level"], e["warrior"], e["agent"]) for e in self.evs("dispatch")]
 
     def test_classification_routes(self):
-        for n, want in [(1, (1, "gemini", "Hydrogen")), (5, (5, "chatgpt", "GPT-Medium")), (8, (8, "claude", "Sonnet"))]:
+        for n, want in [(1, (1, "gemini", "Hydrogen")), (5, (5, "chatgpt", "Sol")), (8, (8, "claude", "Sonnet"))]:
             with self.subTest(level=n):
                 self.events.unlink(missing_ok=True)
                 self.setup_fakes(gemini=(OK, lvl(n)))
@@ -93,6 +93,46 @@ class E2E(unittest.TestCase):
         self.assertLess(__import__("time").time() - t, 2.6)  # 3 tarefas de ~1s em paralelo
         self.assertEqual(len({e["run"] for e in self.evs("task")}), 3)
 
+    def strategy(self, name, task="t"):
+        with contextlib.redirect_stderr(io.StringIO()):
+            return neural.solve_strategy(task, str(self.proj), None, name)
+
+    def test_strategy_economia_skips_classification(self):
+        self.setup_fakes()
+        self.assertEqual(self.strategy("economia"), (0, "feito"))
+        self.assertEqual(self.dispatched(), [(1, "gemini", "Hydrogen")])
+        self.assertEqual(self.calls("classifier"), [])
+
+    def test_strategy_dupla_passes_result_to_reviewer(self):
+        self.setup_fakes(gemini=(OK, lvl(2)))
+        self.assertEqual(self.strategy("dupla")[0], 0)
+        self.assertEqual(self.dispatched(), [(2, "gemini", "Carbon"), (8, "claude", "Sonnet")])
+        review = self.calls("worker")[1]["stdin"]
+        self.assertIn("REVISOR.", review)
+        self.assertIn("RESULTADO DA ETAPA ANTERIOR:\nfeito", review)
+        self.assertEqual(self.evs("planned")[0]["subtasks"], ["Executor", "Revisor"])
+
+    def test_strategy_stops_when_a_step_fails(self):
+        self.setup_fakes(gemini=("fail", lvl(2)), chatgpt=("fail", OK), claude=("fail", OK))
+        self.assertEqual(self.strategy("dupla")[0], 1)
+        self.assertNotIn("REVISOR.", " ".join(c["stdin"] for c in self.calls("worker")))
+
+    def test_strategy_conselho_runs_three_ais_then_judge(self):
+        self.setup_fakes()
+        self.assertEqual(self.strategy("conselho")[0], 0)
+        got = self.dispatched()
+        self.assertEqual(sorted(got[:3]), [(2, "gemini", "Carbon"), (5, "chatgpt", "Sol"), (8, "claude", "Sonnet")])
+        self.assertEqual(got[3], (9, "claude", "Opus"))
+        self.assertIn("[Proposta 3]", self.calls("worker")[3]["stdin"])
+
+    def test_check_strategies_rejects_bad_custom_model(self):
+        for bad in ({"x": {"steps": []}}, {"x": {"steps": [{"level": 10}]}}, {"x": {"steps": [{"levels": "2"}]}}):
+            with self.assertRaises(ValueError):
+                neural.check_strategies(bad, "x")
+        neural.check_strategies({"x": {"steps": [{"level": "auto"}, {"levels": [1, 9], "role": "r"}]}}, "x")
+        with self.assertRaises(ValueError):
+            neural.check_strategies({"x": {"steps": [{}]}}, "y")
+
     def test_plan_splits_and_links_subtasks(self):
         plan = 'reply:{"subtasks": ["parte A", "parte B"]}'
         self.setup_fakes(gemini=(OK, plan))
@@ -108,7 +148,7 @@ class E2E(unittest.TestCase):
     def test_unparseable_classification_falls_back_to_5(self):
         self.setup_fakes(gemini=(OK, "reply:lixo sem json"))
         self.assertEqual(self.run_solve()[0], 0)
-        self.assertEqual(self.dispatched(), [(5, "chatgpt", "GPT-Medium")])
+        self.assertEqual(self.dispatched(), [(5, "chatgpt", "Sol")])
         self.assertEqual(len(self.evs("classify_failed")), 1)
         self.assertEqual(self.evs("classified")[0]["level"], 5)
 
@@ -142,7 +182,7 @@ class E2E(unittest.TestCase):
         self.assertIn("Motivo: ESCALAR: motivo-xyz", w[1]["stdin"])
         self.assertIn("Motivo: ESCALAR: motivo-xyz", w[2]["stdin"])
         self.assertIn("(Carbon)", w[1]["stdin"])
-        self.assertIn("(GPT-Medium)", w[2]["stdin"])
+        self.assertIn("(Sol)", w[2]["stdin"])
 
     def test_classifier_cwd_is_root_worker_cwd_is_task_cwd(self):
         self.setup_fakes(gemini=(OK, lvl(1)))
@@ -208,7 +248,7 @@ class E2E(unittest.TestCase):
         self.setup_fakes()
         self.cfg["warriors"]["gemini"]["cmd"] = ["cli-que-nao-existe-xyz"]
         self.assertEqual(self.run_solve(), (0, "feito"))
-        self.assertEqual(self.dispatched(), [(5, "chatgpt", "GPT-Medium")])
+        self.assertEqual(self.dispatched(), [(5, "chatgpt", "Sol")])
 
     def test_quota_skips_ai_without_handoff(self):
         self.setup_fakes(gemini=("fail:429 RESOURCE_EXHAUSTED", lvl(2)))

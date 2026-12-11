@@ -41,7 +41,8 @@ KEEP = {"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_OAUTH_TOK
 INFRA = [("quota", r"usage limit|rate.?limit|\b429\b|RESOURCE_EXHAUSTED|quota|credit balance"),
          ("auth", r"auth method|not logged in|log ?in again|/login|\b401\b|unauthori[sz]ed")]
 WORKER_RULE = ("Você faz parte de uma equipe de IAs. Se a tarefa estiver além da sua capacidade, "
-               "responda apenas com uma linha começando por 'ESCALAR:' seguida do motivo.\n\nTAREFA:\n")
+               "responda apenas com uma linha começando por 'ESCALAR:' seguida do motivo. "
+               "Responda no idioma em que a tarefa foi escrita.\n\nTAREFA:\n")
 _ctx = threading.local()  # cada thread tem a própria execução (multitarefa)
 LOCK = threading.Lock()  # protege events.jsonl e state.json entre execuções paralelas
 # A página do chat recebe este token; outro site aberto no navegador não consegue lê-lo para mandar tarefas.
@@ -119,7 +120,7 @@ def parse_level(text):
 
 
 def next_level(level, infra=False):
-    """Próxima IA no mesmo subnível (Neon -> GPT-High -> Opus). No Claude, a última chance é o Opus."""
+    """Próxima IA no mesmo subnível (Neon -> Astra -> Opus). No Claude, a última chance é o Opus."""
     if level <= 6:
         return level + 3
     return 10 if infra or level == 9 else 9  # 10 = acabou
@@ -280,10 +281,53 @@ def parse_subtasks(text, n):
     return [str(t).strip() for t in subs if str(t).strip()][:n] if isinstance(subs, list) else []
 
 
-def solve_many(tasks, cwd, parent=None):
-    """Várias tarefas ao mesmo tempo, cada uma classificada e roteada para a sua IA."""
+def solve_many(tasks, cwd, parent=None, levels=None):
+    """Várias tarefas ao mesmo tempo, cada uma classificada (ou no nível dado) e roteada para a sua IA."""
     with ThreadPoolExecutor(max(1, len(tasks))) as ex:
-        return list(ex.map(lambda t: solve(t, cwd, None, parent), tasks))
+        return list(ex.map(lambda t, lv: solve(t, cwd, lv, parent), tasks, levels or [None] * len(tasks)))
+
+
+def check_strategies(strategies, chosen):
+    """Valida modelos de orquestração customizados antes de gravar: um erro aqui quebraria a execução depois."""
+    ok_level = lambda v: v == "auto" or (type(v) is int and 1 <= v <= 9)  # noqa: E731
+    for name, s in strategies.items():
+        steps = s.get("steps") if isinstance(s, dict) else None
+        if not (isinstance(steps, list) and steps and all(
+                isinstance(st, dict) and ok_level(st.get("level", "auto")) and isinstance(st.get("role", ""), str)
+                and ("levels" not in st or (isinstance(st["levels"], list) and st["levels"]
+                                            and all(ok_level(v) for v in st["levels"]))) for st in steps)):
+            raise ValueError(f"modelo de orquestração inválido: {name}")
+    if chosen not in strategies:
+        raise ValueError(f"modelo de orquestração não existe: {chosen}")
+
+
+def solve_strategy(task, cwd, level=None, name=None):
+    """Roda um modelo de orquestração do config: etapas em sequência, cada uma recebe o resultado da anterior."""
+    name = name or CONFIG.get("strategy") or "hierarquia"
+    steps = CONFIG.get("strategies", {}).get(name, {}).get("steps") or [{}]
+    lv_of = lambda v: v if type(v) is int else None  # noqa: E731  ("auto" = o orquestrador classifica)
+    first = steps[0]
+    if len(steps) == 1 and not first.get("role") and "levels" not in first:
+        return solve(task, cwd, level or lv_of(first.get("level")))
+    _ctx.run = parent = uuid.uuid4().hex[:8]
+    emit("plan_start", task=task[:2000], cwd=str(cwd), strategy=name)
+    emit("planned", subtasks=[s.get("name") or f"Etapa {i}" for i, s in enumerate(steps, 1)], strategy=name, tokens=0)
+    prev, code = "", 0
+    for i, s in enumerate(steps):
+        prompt = task if not (s.get("role") or prev) else (
+            (s.get("role", "") + "\n\n") + "TAREFA ORIGINAL:\n" + task
+            + (f"\n\nRESULTADO DA ETAPA ANTERIOR:\n{prev[-3000:]}" if prev else ""))
+        if "levels" in s:  # várias IAs na mesma etapa, em paralelo; basta uma dar certo
+            results = solve_many([prompt] * len(s["levels"]), cwd, parent, [lv_of(v) for v in s["levels"]])
+            code = min(c for c, _ in results)
+            prev = "\n\n".join(f"[Proposta {j}]\n{o}" for j, (_, o) in enumerate(results, 1))
+        else:
+            code, prev = solve(prompt, cwd, lv_of(s.get("level")) or (level if i == 0 else None), parent)
+        _ctx.run = parent
+        if code:
+            break
+    emit("plan_end", status="ok" if code == 0 else "partial", subtasks=len(steps), answer=prev[-6000:])
+    return code, prev
 
 
 def solve_plan(task, cwd):
@@ -324,7 +368,8 @@ def doctor():
             text, rc = "sem resposta em 60s", -1
         bad = rc != 0 or re.search(spec.get("bad", r"$^"), text)
         ok = ok and not bad
-        print(f"[{'X' if bad else 'OK'}] {name}: {text[:110]}")
+        shown = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<e-mail>", text)  # não vaza a conta em print de tela ou issue
+        print(f"[{'X' if bad else 'OK'}] {name}: {shown[:110]}")
         if bad:
             print(f"     faça login: {spec['login']}")
     print("\nTudo pronto." if ok else "\nCorrija os itens [X] e rode de novo: python neural.py --doctor")
@@ -400,6 +445,8 @@ def save_config(data):
     for k, v in data.items():
         if k not in base or type(v) is not type(base[k]):
             raise ValueError(f"configuração inválida: {k}")
+    if "strategies" in data or "strategy" in data:
+        check_strategies(data.get("strategies", CONFIG.get("strategies", {})), data.get("strategy", CONFIG.get("strategy")))
     local.update(data)
     LOCAL.write_text(json.dumps(local, ensure_ascii=False, indent=2), encoding="utf-8")
     CONFIG.clear()
@@ -494,6 +541,9 @@ class View(BaseHTTPRequestHandler):
             level = int(level) if level else None
         except (ValueError, TypeError):
             return self.reply(400, {"error": "JSON inválido"})
+        strategy = data.get("strategy") or None
+        if strategy is not None and strategy not in CONFIG.get("strategies", {}):
+            return self.reply(400, {"error": "modelo de orquestração desconhecido"})
         if not task or not Path(cwd).is_dir() or (level is not None and not 1 <= level <= 9):
             return self.reply(400, {"error": "informe a tarefa e uma pasta de projeto que exista"})
         mode = data.get("mode", "single")
@@ -503,7 +553,7 @@ class View(BaseHTTPRequestHandler):
             tasks = [t.strip() for t in task.splitlines() if t.strip()]
             work = lambda: solve_many(tasks, cwd)  # noqa: E731
         else:
-            work = lambda: solve(task, cwd, level)  # noqa: E731
+            work = lambda: solve_strategy(task, cwd, level, strategy)  # noqa: E731
         # Várias tarefas podem chegar ao mesmo tempo: o SLOTS limita quantas rodam juntas, o resto espera na fila.
         threading.Thread(target=work, daemon=True).start()
         return self.reply(202, {"ok": True, "mode": mode})
@@ -527,6 +577,8 @@ def main():
     ap.add_argument("tasks", nargs="*", help="a tarefa; várias tarefas rodam em paralelo")
     ap.add_argument("--cwd", default=os.getcwd(), help="projeto onde os agentes vão trabalhar (padrão: pasta atual)")
     ap.add_argument("--level", type=int, choices=range(1, 10), help="pula a classificação")
+    ap.add_argument("--strategy", choices=sorted(CONFIG.get("strategies", {})),
+                    help="modelo de orquestração (padrão: o do config)")
     ap.add_argument("--plan", action="store_true", help="o orquestrador divide a tarefa e roda as partes em paralelo")
     ap.add_argument("--doctor", action="store_true", help="confere se as 3 IAs estão instaladas e logadas")
     ap.add_argument("--stats", action="store_true", help="uso, gasto e economia de tokens")
@@ -547,7 +599,7 @@ def main():
         results = solve_many(a.tasks, a.cwd)
         code, out = max(c for c, _ in results), "\n\n".join(f"[{i}] {o}" for i, (_, o) in enumerate(results, 1))
     else:
-        code, out = solve(a.tasks[0], a.cwd, a.level)
+        code, out = solve_strategy(a.tasks[0], a.cwd, a.level, a.strategy)
     print(out)
     sys.exit(code)
 

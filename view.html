@@ -3,117 +3,236 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Neural · Mega Brain</title>
+<title>Neural</title>
 <style>
-  :root { --bg:#03050b; --line:#1a2133; --ink:#e8ecf5; --dim:#7d879c; --gemini:#4f8cff; --chatgpt:#19d3a2; --claude:#ff8a3d;
-          --orch:#c9b6ff; --ok:#3ddc84; --bad:#ff4d5e; --warn:#ffc145;
-          --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", Consolas, monospace; }
-  * { box-sizing: border-box; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:13px/1.45 var(--mono); overflow:hidden; }
-  #scene { position:fixed; inset:0; }
+  :root { color-scheme: dark;
+    --bg:#05070c; --surface:#0a0e16; --surface-2:#0e131d; --line:#1a2030; --line-2:#262d3e;
+    --ink:#e1e5ec; --dim:#8d96a8; --faint:#5f677a;
+    --gemini:#7397dc; --chatgpt:#4fb39a; --claude:#d38b60; --orch:#a99fd4;
+    --ok:#62bf8c; --bad:#db6b75; --warn:#d2ae60;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #262d3e transparent; }
+  [hidden] { display: none !important; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:13px/1.5 var(--sans); overflow:hidden; }
+  ::selection { background:#2c3a5c; }
+  button, select, input, textarea { font:inherit; color:var(--ink); }
+  :focus-visible { outline:2px solid #8fa6d8; outline-offset:2px; }
+  .num { font-variant-numeric: tabular-nums; }
+  #scene { position:fixed; inset:0; transition: opacity .25s ease-out; }
   #scene canvas { display:block; }
-  .panel { position:fixed; background:rgba(6,9,18,.62); border:1px solid rgba(80,100,160,.18); border-radius:12px;
-           backdrop-filter: blur(10px); box-shadow: 0 0 40px rgba(40,70,160,.12) inset; transition: opacity .35s, transform .35s; }
-  body.focus .panel { opacity:0; pointer-events:none; }
-  body.focus #run { transform: translateX(-30px); } body.focus #log { transform: translateX(30px); }
-  header { position:fixed; top:16px; left:20px; right:20px; display:flex; align-items:center; gap:16px; z-index:2; }
-  .brand { display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.2em; font-size:15px; }
-  .mark { width:30px; height:30px; border-radius:9px; background: conic-gradient(from 0deg, var(--gemini), var(--chatgpt), var(--claude), var(--gemini));
-          box-shadow: 0 0 22px rgba(79,140,255,.55); animation: spin 8s linear infinite; }
-  @keyframes spin { to { filter: hue-rotate(360deg); } }
-  .sub { color:var(--dim); font-size:10px; letter-spacing:.22em; }
-  #phase { margin:0 auto; padding:6px 16px; border-radius:999px; border:1px solid rgba(201,182,255,.35); color:var(--orch);
-           font-size:11px; letter-spacing:.2em; background:rgba(10,12,26,.6); text-shadow:0 0 10px currentColor; transition: color .3s, border-color .3s; }
-  .tools { display:flex; gap:8px; }
-  .tools button { font:inherit; font-size:11px; letter-spacing:.1em; color:var(--ink); background:rgba(10,14,28,.7); border:1px solid var(--line);
-                  border-radius:8px; padding:6px 10px; cursor:pointer; }
-  .tools button:hover, .tools button:focus-visible { border-color:var(--gemini); outline:none; }
-  #run { top:68px; left:20px; width:310px; bottom:52px; padding:14px; display:flex; flex-direction:column; }
-  #log { top:68px; right:20px; width:290px; bottom:52px; padding:14px 14px 6px; display:flex; flex-direction:column; }
-  .k { color:var(--dim); font-size:10px; letter-spacing:.18em; margin:0 0 6px; }
-  #task { margin:2px 0 8px; font-size:12.5px; max-height:4.4em; overflow:hidden; }
-  #route { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px; }
-  .chip { padding:2px 8px; border-radius:999px; border:1px solid var(--line); font-size:10.5px; }
-  #status { font-size:11.5px; margin-bottom:10px; min-height:1.4em; }
-  .bar { margin:5px 0; }
-  .bar .row { display:flex; justify-content:space-between; font-size:10.5px; color:var(--dim); }
-  .bar .track { height:3px; background:#121827; border-radius:3px; overflow:hidden; margin-top:3px; }
-  .bar .fill { height:100%; width:0; border-radius:3px; transition: width .7s cubic-bezier(.2,.8,.2,1); box-shadow:0 0 8px currentColor; }
-  #chat { flex:1; overflow:auto; display:flex; flex-direction:column; gap:7px; margin:4px 0 8px; min-height:50px; }
-  .msg { padding:7px 9px; border-radius:8px; white-space:pre-wrap; word-break:break-word; font-size:11.5px; max-height:14em; overflow:auto;
-         animation: rise .35s ease; }
-  @keyframes rise { from { opacity:0; transform: translateY(6px); } }
-  .msg.user { align-self:flex-end; background:#141d36; border:1px solid #24345c; max-width:90%; }
-  .msg.brain { background:#0b1120; border:1px solid var(--line); }
-  .msg.brain.fail { border-color:#5a1f28; }
-  #composer textarea, #composer input, #composer select, #composer button { font:inherit; font-size:12px; color:var(--ink); background:#0a0f1e;
-    border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
-  #composer textarea { width:100%; resize:none; }
-  #composer .row2 { display:flex; gap:5px; margin-top:5px; }
-  #composer input { flex:1; min-width:0; }
-  #composer button { background:linear-gradient(90deg, var(--gemini), var(--chatgpt), var(--claude)); color:#04060c; font-weight:700; border:0; cursor:pointer; }
-  #composer button:disabled { opacity:.45; cursor:wait; }
-  :focus-visible { outline:2px solid var(--gemini); outline-offset:1px; }
-  #formerr { color:var(--bad); font-size:10.5px; min-height:1.1em; margin-top:3px; }
-  #events { list-style:none; margin:0; padding:0; overflow:auto; flex:1; font-size:11px; }
-  #events li { padding:5px 0; border-bottom:1px dashed #121827; color:#c3cadb; word-break:break-word; animation: rise .3s ease; }
-  #events time { color:var(--dim); margin-right:6px; }
-  footer { position:fixed; bottom:14px; left:0; right:0; text-align:center; color:var(--dim); font-size:10.5px; letter-spacing:.22em; }
-  .label { pointer-events:none; padding-left:16px; white-space:nowrap; transition: transform .3s; }
-  .label b { display:block; font-size:12px; color:var(--ink); text-shadow:0 0 6px #000, 0 0 2px #000; }
-  .label span { font-size:10px; text-shadow:0 0 6px #000, 0 0 2px #000; }
-  .label.hot b { font-size:14px; text-shadow:0 0 12px var(--glow), 0 0 2px #000; }
+  body:not([data-view="live"]) #scene { opacity:.2; }
+  .panel { position:fixed; background:rgba(10,14,22,.92); border:1px solid var(--line); border-radius:8px;
+           transition: opacity .2s ease-out, transform .2s ease-out; }
+  body.focus .panel, body.focus #kpis { opacity:0; pointer-events:none; }
+
+  header { position:fixed; top:0; left:0; right:0; height:52px; display:flex; align-items:center; gap:18px; padding:0 18px;
+           z-index:3; border-bottom:1px solid var(--line); background:rgba(5,7,12,.88); }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:600; font-size:15px; }
+  .brand small { color:var(--dim); font-weight:400; font-size:12px; }
+  #views { display:flex; gap:2px; margin-left:10px; }
+  #views button { background:none; border:0; color:var(--dim); padding:7px 12px; border-radius:6px; cursor:pointer; }
+  #views button:hover { color:var(--ink); }
+  #views button[aria-selected="true"] { color:var(--ink); background:var(--surface-2); }
+  .tools { margin-left:auto; display:flex; gap:8px; align-items:center; }
+  .btn { background:var(--surface-2); border:1px solid var(--line-2); border-radius:6px; padding:6px 12px; cursor:pointer; font-size:12.5px; }
+  .btn:hover { border-color:#3b4459; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .btn.primary { background:var(--ink); color:#0a0d14; border-color:var(--ink); font-weight:600; }
+  .btn.primary:hover { background:#fff; }
+  select, input[type=text], input[type=number], textarea { background:var(--surface-2); border:1px solid var(--line-2);
+           border-radius:6px; padding:6px 8px; font-size:12.5px; }
+
+  #kpis { position:fixed; top:64px; left:332px; right:372px; margin:0 auto; width:fit-content; display:flex; z-index:2;
+          background:rgba(10,14,22,.92); border:1px solid var(--line); border-radius:8px; transition: opacity .2s ease-out; }
+  .kpi { padding:8px 16px; border-right:1px solid var(--line); min-width:104px; }
+  .kpi:last-child { border-right:0; }
+  .kpi b { display:block; font-size:16px; font-weight:600; font-variant-numeric: tabular-nums; }
+  .kpi span { color:var(--dim); font-size:11.5px; }
+
+  h2 { font-size:12.5px; font-weight:600; margin:0 0 8px; }
+  .help { color:var(--dim); font-size:12px; margin:-4px 0 10px; max-width:70ch; }
+  #teams { top:64px; left:16px; width:300px; bottom:44px; padding:14px; overflow:auto; }
+  #teams h2:not(:first-child) { margin-top:18px; }
+  #side { top:64px; right:16px; width:340px; bottom:44px; padding:14px; display:flex; flex-direction:column; }
+  .card { border:1px solid var(--line); border-radius:8px; padding:9px 12px; margin-bottom:8px;
+          background: color-mix(in srgb, var(--c) 6%, transparent); }
+  .card .head { display:flex; align-items:center; gap:8px; margin-bottom:4px; }
+  .card .head b { font-weight:600; }
+  .card .head span { color:var(--dim); font-size:12px; margin-left:auto; }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--c); flex:none; display:inline-block; }
+  .agent { display:grid; grid-template-columns:7px 78px 1fr; gap:8px; align-items:center; font-size:12px; padding:2px 0; }
+  .agent .dot { opacity:.3; }
+  .agent.on .dot { opacity:1; animation: beat 1.2s ease-in-out infinite; }
+  .agent .what { color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .agent.on .what { color:var(--ink); }
+  @keyframes beat { 50% { opacity:.35; } }
+  .run { padding:8px 0; border-top:1px solid var(--line); font-size:12px; }
+  .run:first-child { border-top:0; padding-top:0; }
+  .run .t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .run .meta { color:var(--dim); margin-top:2px; display:flex; flex-wrap:wrap; gap:2px 8px; }
+  .run .sub { margin:4px 0 0 14px; }
+  .run .sub .run { border-top:0; padding:4px 0 0; }
+  .st-ok { color:var(--ok); } .st-fail { color:var(--bad); } .st-run { color:var(--ink); }
+  .empty { color:var(--dim); font-size:12px; margin:0; max-width:60ch; }
+  #logbox summary { cursor:pointer; font-weight:600; font-size:12.5px; margin-top:18px; }
+  #events { list-style:none; margin:8px 0 0; padding:0; font-size:11.5px; max-height:260px; overflow:auto; }
+  #events li { padding:4px 0; border-bottom:1px solid #121724; color:#c2c8d4; word-break:break-word; }
+  #events time { color:var(--faint); margin-right:6px; font:10.5px var(--mono); }
+
+  #chat { flex:1; overflow:auto; display:flex; flex-direction:column; gap:8px; margin:0 0 10px; min-height:60px; }
+  .msg { padding:8px 10px; border-radius:8px; white-space:pre-wrap; word-break:break-word; font-size:12.5px; max-height:16em; overflow:auto; }
+  .msg.user { align-self:flex-end; background:#151b2a; max-width:88%; }
+  .msg.brain { background:var(--surface-2); border:1px solid var(--line); }
+  .msg.brain.fail { border-color:#4d252b; }
+  .msg .by { display:block; color:var(--dim); font-size:11.5px; margin-top:6px; }
+  #composer { display:flex; flex-direction:column; gap:6px; }
+  #composer textarea { width:100%; resize:vertical; min-height:62px; }
+  .row { display:flex; gap:6px; }
+  .row > * { min-width:0; flex:1; }
+  .row .btn { flex:none; }
+  #cwd { font-family:var(--mono); font-size:12px; }
+  #formmsg { font-size:12px; min-height:1.2em; }
+
+  footer { position:fixed; bottom:0; left:0; right:0; height:32px; display:flex; align-items:center; gap:14px; padding:0 18px;
+           color:var(--dim); font-size:11.5px; border-top:1px solid var(--line); background:rgba(5,7,12,.88); z-index:2; }
+  footer .ph { color:var(--ink); }
+  footer .conn::before { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:currentColor; margin-right:6px; vertical-align:1px; }
+  footer .right { margin-left:auto; }
+
+  #page { top:64px; left:50%; transform:translateX(-50%); width:min(1040px, calc(100vw - 32px)); bottom:44px; padding:22px 26px; overflow:auto; }
+  body:not([data-view="live"]) #teams, body:not([data-view="live"]) #side, body:not([data-view="live"]) #kpis { display:none; }
+  #page h2 { font-size:13.5px; margin-top:4px; }
+  .figs { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:1px; background:var(--line);
+          border:1px solid var(--line); border-radius:8px; overflow:hidden; margin-bottom:26px; }
+  .figs div { background:var(--surface); padding:12px 14px; }
+  .figs b { display:block; font-size:18px; font-weight:600; font-variant-numeric: tabular-nums; }
+  .figs span { color:var(--dim); font-size:12px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; margin-bottom:26px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--dim); font-weight:500; font-size:12px; }
+  td.n, th.n { text-align:right; font-variant-numeric: tabular-nums; }
+  td.bar { width:28%; }
+  .share { height:6px; border-radius:3px; background:var(--c); min-width:2px; }
+  .cols { display:flex; align-items:flex-end; gap:6px; height:140px; border-bottom:1px solid var(--line-2); }
+  .cols .c { flex:1; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; height:100%; }
+  .cols .c i { display:block; width:100%; max-width:40px; border-radius:3px 3px 0 0; background:var(--c); min-height:2px; }
+  .cols .c em { font-style:normal; font-size:11px; color:var(--dim); margin-bottom:4px; font-variant-numeric: tabular-nums; }
+  .axis { display:flex; gap:6px; font-size:11px; color:var(--dim); margin:6px 0 26px; }
+  .axis span { flex:1; text-align:center; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:32px; }
+  .lines { margin:0 0 26px; padding:0; list-style:none; } .lines li { padding:4px 0; }
+  .opts { display:grid; gap:8px; margin-bottom:10px; }
+  .opt { display:grid; grid-template-columns:18px 1fr; gap:3px 10px; border:1px solid var(--line); border-radius:8px; padding:10px 12px; cursor:pointer; }
+  .opt:hover { border-color:var(--line-2); }
+  .opt:has(input:checked) { border-color:#3e4a68; background:var(--surface-2); }
+  .opt input { margin:3px 0 0; }
+  .opt b { font-weight:600; }
+  .opt p, .opt .flow { grid-column:2; margin:0; font-size:12px; }
+  .opt p { color:var(--dim); } .opt .flow { color:#bac1cf; }
+  .form { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px 20px; margin-bottom:10px; }
+  .form label { display:flex; flex-direction:column; gap:5px; font-size:12px; color:var(--dim); }
+  .form label.chk, label.chk { flex-direction:row; align-items:center; gap:8px; color:var(--ink); font-size:12.5px; display:flex; }
+  textarea.code { width:100%; min-height:220px; font:12px/1.45 var(--mono); resize:vertical; }
+  .actions { display:flex; align-items:center; gap:10px; margin:8px 0 30px; }
+  .okmsg { color:var(--ok); font-size:12px; } .errmsg { color:var(--bad); font-size:12px; }
+  .skill { display:grid; grid-template-columns:1fr auto; gap:2px 16px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .skill .name { font-weight:600; }
+  .skill .meta { color:var(--dim); font-size:12px; }
+  .skill p { margin:2px 0 0; font-size:12.5px; color:#c2c8d4; grid-column:1; }
+  .skill .side { grid-row:1 / span 2; grid-column:2; align-self:center; }
+  .skill details { grid-column:1 / -1; font-size:12px; color:var(--dim); }
+  .skill pre { white-space:pre-wrap; color:#bac1cf; background:var(--surface-2); padding:8px; border-radius:6px; max-height:200px; overflow:auto; font:11.5px/1.45 var(--mono); }
+  .tag { font-size:11px; color:var(--dim); border:1px solid var(--line-2); border-radius:4px; padding:0 5px; margin-left:6px; }
+  .label { pointer-events:none; padding-left:14px; white-space:nowrap; }
+  .label b { display:block; font-size:12px; font-weight:600; color:var(--ink); text-shadow:0 1px 3px #000, 0 0 2px #000; }
+  .label span { font-size:11px; text-shadow:0 1px 3px #000, 0 0 2px #000; }
   #fallback { position:fixed; inset:0; display:none; place-items:center; color:var(--dim); text-align:center; padding:40px; }
-  @media (max-width: 980px) { #log { display:none; } #run { width:auto; right:20px; top:auto; height:46vh; } #phase { display:none; } }
+  @media (max-width: 1450px) { .kpi:nth-child(n+5) { display:none; } }
+  @media (max-width: 1300px) { .kpi:nth-child(n+4) { display:none; } }
+  @media (max-width: 1150px) { .kpi:nth-child(n+3) { display:none; } }
+  @media (max-width: 980px) { #teams, #kpis, .brand small { display:none; } #side { left:16px; width:auto; top:auto; height:55vh; }
+                              .grid2 { grid-template-columns:1fr; } }
+  @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
 </script>
 </head>
-<body>
-<div id="scene" aria-label="Cérebro 3D com os agentes Gemini, ChatGPT e Claude"></div>
-<div id="fallback">Não foi possível carregar o three.js (a live view precisa de internet para baixá-lo uma vez).</div>
+<body data-view="live">
+<div id="scene" aria-hidden="true"></div>
+<div id="fallback">Não foi possível carregar o three.js (a live view precisa de internet para baixá-lo uma vez).<br>
+Could not load three.js (the live view needs internet once to download it).</div>
 
 <header>
-  <div class="brand"><div class="mark" aria-hidden="true"></div><div>NEURAL<div class="sub">MEGA BRAIN · GEMINI × CHATGPT × CLAUDE</div></div></div>
-  <div id="phase" aria-live="polite">◌ EM REPOUSO</div>
+  <div class="brand">
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><g stroke="#3a4257" stroke-width="1.2">
+      <line x1="11" y1="4" x2="4" y2="17"/><line x1="11" y1="4" x2="18" y2="17"/><line x1="4" y1="17" x2="18" y2="17"/>
+      <line x1="11" y1="12" x2="11" y2="4"/><line x1="11" y1="12" x2="4" y2="17"/><line x1="11" y1="12" x2="18" y2="17"/></g>
+      <circle cx="11" cy="4" r="2.6" fill="#7397dc"/><circle cx="4" cy="17" r="2.6" fill="#4fb39a"/>
+      <circle cx="18" cy="17" r="2.6" fill="#d38b60"/><circle cx="11" cy="12" r="1.9" fill="#a99fd4"/></svg>
+    <span>Neural</span><small>Gemini × ChatGPT × Claude</small>
+  </div>
+  <nav id="views" role="tablist">
+    <button role="tab" data-view="live" aria-selected="true" data-i18n="v_live"></button>
+    <button role="tab" data-view="stats" aria-selected="false" data-i18n="v_stats"></button>
+    <button role="tab" data-view="config" aria-selected="false" data-i18n="v_config"></button>
+    <button role="tab" data-view="skills" aria-selected="false" data-i18n="v_skills"></button>
+  </nav>
   <div class="tools">
-    <button id="demo" title="Simula uma execução, sem gastar cota">▶ Demo</button>
-    <button id="focusBtn" title="Esconde os painéis (tecla H)">◐ Foco (H)</button>
+    <select id="lang" data-i18n-title="lang">
+      <option value="pt">Português</option><option value="en">English</option><option value="es">Español</option>
+    </select>
+    <button class="btn" id="demo" data-i18n="demo" data-i18n-title="demo_title"></button>
+    <button class="btn" id="focusBtn" data-i18n="focus" data-i18n-title="focus_title"></button>
   </div>
 </header>
 
-<section id="run" class="panel" aria-live="polite">
-  <p class="k">EXECUÇÃO <span id="runid"></span></p>
-  <p id="task">Aguardando tarefa. Escreva abaixo ou rode <b>python neural.py "tarefa"</b>.</p>
-  <div id="route"></div>
-  <div id="status"></div>
-  <p class="k">TOKENS POR IA</p>
-  <div id="bars"></div>
-  <p class="k" style="margin-top:10px">CHAT</p>
-  <div id="chat"></div>
+<div id="kpis" aria-live="polite">
+  <div class="kpi"><b id="kTok">0</b><span data-i18n="k_tokens"></span></div>
+  <div class="kpi"><b id="kSaved">0</b><span data-i18n="k_saved"></span></div>
+  <div class="kpi"><b id="kRuns">0</b><span data-i18n="k_runs"></span></div>
+  <div class="kpi"><b id="kOk">–</b><span data-i18n="k_ok"></span></div>
+  <div class="kpi"><b id="kActive">0</b><span data-i18n="k_active"></span></div>
+</div>
+
+<section id="teams" class="panel">
+  <h2 data-i18n="h_teams"></h2>
+  <div id="cards"></div>
+  <h2 data-i18n="h_runs"></h2>
+  <div id="runs"></div>
+  <details id="logbox"><summary data-i18n="h_events"></summary><ol id="events"></ol></details>
+</section>
+
+<section id="side" class="panel">
+  <h2 data-i18n="h_chat"></h2>
+  <div id="chat" aria-live="polite"></div>
   <form id="composer">
-    <label class="k" for="msg">NOVA TAREFA</label>
-    <textarea id="msg" rows="2" placeholder="Descreva a tarefa para o cérebro… (Enter envia)" required></textarea>
-    <div class="row2">
-      <input id="cwd" aria-label="Pasta do projeto">
-      <select id="lvl" aria-label="Nível">
-        <option value="">auto</option><option>1</option><option>2</option><option>3</option><option>4</option>
+    <textarea id="msg" rows="3" data-i18n-ph="msg_ph" required></textarea>
+    <div class="row">
+      <select id="mode" data-i18n-title="mode">
+        <option value="single" data-i18n="mode_single"></option>
+        <option value="plan" data-i18n="mode_plan"></option>
+        <option value="multi" data-i18n="mode_multi"></option>
+      </select>
+      <select id="strat" data-i18n-title="strategy"></select>
+      <select id="lvl" data-i18n-title="level_pick">
+        <option value="" data-i18n="lvl_auto"></option><option>1</option><option>2</option><option>3</option><option>4</option>
         <option>5</option><option>6</option><option>7</option><option>8</option><option>9</option>
       </select>
-      <button id="send">Enviar</button>
     </div>
-    <div id="formerr" role="alert"></div>
+    <div class="row">
+      <input id="cwd" type="text" data-i18n-ph="cwd_ph" data-i18n-title="cwd">
+      <button class="btn primary" id="send" data-i18n="send"></button>
+    </div>
+    <div id="formmsg" role="status"></div>
   </form>
 </section>
 
-<section id="log" class="panel">
-  <p class="k">EVENTOS</p>
-  <ol id="events"></ol>
-</section>
+<main id="page" class="panel" hidden></main>
 
-<footer id="bar"></footer>
+<footer><span id="conn" class="conn"></span><span id="phase" class="ph" aria-live="polite"></span><span id="foot" class="right num"></span></footer>
 
 <script>setTimeout(() => { if (!window.__neural) document.getElementById("fallback").style.display = "grid"; }, 6000);</script>
 <script type="module">
@@ -127,15 +246,169 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 window.__neural = true;
 
+// ================= idiomas =================
+const I18N = {
+  pt: {
+    v_live: "Ao vivo", v_stats: "Estatísticas", v_config: "Configurações", v_skills: "Skills", lang: "Idioma",
+    demo: "Demo", demo_title: "Simula duas execuções, sem gastar cota", focus: "Foco", focus_title: "Esconde os painéis (tecla H)",
+    k_tokens: "tokens gastos", k_saved: "tokens economizados", k_runs: "execuções", k_ok: "sucesso", k_active: "agentes ativos",
+    h_teams: "Equipes", h_runs: "Execuções", h_events: "Eventos", h_chat: "Chat com o cérebro",
+    runs_empty: "Nada rodando. Envie uma tarefa pelo chat ou clique em Demo.",
+    chat_empty: "Escreva uma tarefa e informe a pasta do projeto. O orquestrador decide qual IA pega.",
+    msg_ph: "Descreva a tarefa… (Enter envia, Shift+Enter quebra linha)", cwd_ph: "Pasta do projeto, ex.: C:\\meu\\projeto",
+    cwd: "Pasta do projeto", mode: "Modo", strategy: "Modelo de orquestração", level_pick: "Nível",
+    mode_single: "Uma tarefa", mode_plan: "Plano: dividir em partes", mode_multi: "Várias: uma por linha",
+    lvl_auto: "nível auto", send: "Enviar", queued: "Na fila. Acompanhe no cérebro.",
+    offline: "Servidor fora do ar: rode python neural.py --serve",
+    st_idle: "livre", st_thinking: "pensando", st_working: "trabalhando", st_ok: "ok", st_fail: "falhou", st_escalate: "escalou",
+    st_error: "erro", st_timeout: "tempo esgotado", st_quota: "sem cota", st_auth: "sem login", st_missing: "não instalada", st_partial: "parcial",
+    orch: "Orquestrador", orch_meta: "classifica de 1 a 9", level: "nível", auto: "auto", step: "Etapa",
+    ph_idle: "Em repouso", ph_thinking: "Orquestrador analisando", ph_working: "{agents} trabalhando",
+    live: "ao vivo", offline_s: "offline", f_line: "{r} em andamento · até {p} ao mesmo tempo · {e} eventos recebidos",
+    ev_task: "Tarefa: {t}", ev_classified: "Orquestrador → nível {l}", ev_cached: " (cache, 0 tokens)",
+    ev_dispatch: "{tier} {l} · {agent} começou", ev_result: "{agent}: {status} em {s}s", ev_end: "Fim: {status}, {n} tentativa(s)",
+    ev_plan: "Plano em {n} partes", ev_plan_end: "Plano concluído: {status}", ev_skip: "{agent} pulado: sem cota",
+    ev_context: "Mapa do projeto: {n} caracteres", ev_classify_failed: "Triagem falhou, indo para o nível 5",
+    s_total: "Tokens no total", s_orch: "Gastos na triagem", s_runs: "Execuções", s_success: "Taxa de sucesso",
+    s_attempts: "Tentativas por execução", s_saved: "Tokens economizados", s_by_ai: "Por IA", s_ai: "IA", s_calls: "Chamadas",
+    s_okrate: "Acertos", s_avg: "Tempo médio", s_share: "Parcela dos tokens", s_levels: "Tarefas por nível",
+    s_days: "Tokens por dia (últimos 14 dias)", s_savings: "De onde veio a economia",
+    s_cache: "{n} classificações reaproveitadas do cache: ~{t} tokens", s_skips: "{n} chamadas evitadas a IAs sem cota: ~{t} tokens",
+    s_empty: "Ainda não há execuções. As estatísticas aparecem depois da primeira tarefa.", refresh: "Atualizar",
+    c_strategy: "Modelo de orquestração",
+    c_strategy_help: "Como as 3 IAs se organizam em cada tarefa. Vale para as próximas tarefas no modo Uma tarefa; o chat também deixa escolher por tarefa.",
+    c_custom: "Criar ou editar modelos",
+    c_custom_help: "Cada modelo é uma sequência de etapas; cada etapa recebe o resultado da anterior. level: 1 a 9 ou \"auto\" (o orquestrador decide). levels: [2, 5, 8] roda várias IAs em paralelo. role: a instrução da etapa. name: o nome que aparece no cérebro.",
+    c_general: "Execução", c_tiers: "Agentes e modelos (avançado)",
+    c_tiers_help: "Os argumentos que cada agente passa ao CLI. Para trocar o modelo de um nível, edite aqui.",
+    f_timeout_seconds: "Tempo máximo por agente (s)", f_classify_timeout_seconds: "Tempo máximo da triagem (s)",
+    f_max_parallel: "Tarefas ao mesmo tempo (vale ao reiniciar)", f_plan_max_subtasks: "Partes por plano, no máximo",
+    f_quota_cooldown_minutes: "Pausa da IA sem cota (min)", f_graphify_max_chars: "Tamanho do mapa graphify (caracteres)",
+    f_cache_classification: "Reaproveitar classificações (cache)", f_graphify: "Usar o mapa do graphify quando existir",
+    save: "Salvar", saved: "Salvo.", bad_json: "JSON inválido: {e}",
+    k_installed: "Instaladas", k_installed_help: "As ligadas entram no prompt das 3 IAs e custam os tokens mostrados em toda chamada.",
+    k_per_call: "~{n} tokens por chamada", k_enabled: "Ligada", k_hub: "Hub",
+    k_hub_help: "Skills públicas do GitHub, escolhidas a dedo. Instalam desligadas: ligue só as que fazem sentido para o projeto.",
+    k_install: "Instalar", k_installing: "Instalando…", k_is_installed: "Instalada", k_heavy: "grande", k_custom: "Instalar de uma URL",
+    k_name: "Nome", k_url: "URL do SKILL.md no GitHub", k_preview: "Ver conteúdo", loading: "Carregando…",
+    err_server: "Não deu para falar com o servidor.",
+    demo_task: "(demo) Crie uma API de pagamentos com testes e documentação", demo_task2: "(demo) Liste os arquivos .py do projeto",
+    demo_answer: "(demo) API criada: rotas /payments, validação, 14 testes passando e README atualizado.", demo_answer2: "(demo) 7 arquivos .py encontrados.",
+  },
+  en: {
+    v_live: "Live", v_stats: "Stats", v_config: "Settings", v_skills: "Skills", lang: "Language",
+    demo: "Demo", demo_title: "Simulates two runs without spending quota", focus: "Focus", focus_title: "Hides the panels (H key)",
+    k_tokens: "tokens spent", k_saved: "tokens saved", k_runs: "runs", k_ok: "success", k_active: "active agents",
+    h_teams: "Teams", h_runs: "Runs", h_events: "Events", h_chat: "Chat with the brain",
+    runs_empty: "Nothing running. Send a task from the chat or click Demo.",
+    chat_empty: "Write a task and give the project folder. The orchestrator decides which AI takes it.",
+    msg_ph: "Describe the task… (Enter sends, Shift+Enter for a new line)", cwd_ph: "Project folder, e.g. C:\\my\\project",
+    cwd: "Project folder", mode: "Mode", strategy: "Orchestration model", level_pick: "Level",
+    mode_single: "One task", mode_plan: "Plan: split into parts", mode_multi: "Several: one per line",
+    lvl_auto: "auto level", send: "Send", queued: "Queued. Watch it in the brain.",
+    offline: "Server is down: run python neural.py --serve",
+    st_idle: "idle", st_thinking: "thinking", st_working: "working", st_ok: "ok", st_fail: "failed", st_escalate: "escalated",
+    st_error: "error", st_timeout: "timed out", st_quota: "out of quota", st_auth: "not logged in", st_missing: "not installed", st_partial: "partial",
+    orch: "Orchestrator", orch_meta: "grades 1 to 9", level: "level", auto: "auto", step: "Step",
+    ph_idle: "At rest", ph_thinking: "Orchestrator analyzing", ph_working: "{agents} working",
+    live: "live", offline_s: "offline", f_line: "{r} running · up to {p} at once · {e} events received",
+    ev_task: "Task: {t}", ev_classified: "Orchestrator → level {l}", ev_cached: " (cache, 0 tokens)",
+    ev_dispatch: "{tier} {l} · {agent} started", ev_result: "{agent}: {status} in {s}s", ev_end: "Done: {status}, {n} attempt(s)",
+    ev_plan: "Plan in {n} parts", ev_plan_end: "Plan finished: {status}", ev_skip: "{agent} skipped: out of quota",
+    ev_context: "Project map: {n} characters", ev_classify_failed: "Triage failed, going to level 5",
+    s_total: "Total tokens", s_orch: "Spent on triage", s_runs: "Runs", s_success: "Success rate",
+    s_attempts: "Attempts per run", s_saved: "Tokens saved", s_by_ai: "By AI", s_ai: "AI", s_calls: "Calls",
+    s_okrate: "Success", s_avg: "Avg time", s_share: "Share of tokens", s_levels: "Tasks by level",
+    s_days: "Tokens per day (last 14 days)", s_savings: "Where the savings came from",
+    s_cache: "{n} classifications reused from cache: ~{t} tokens", s_skips: "{n} calls avoided to AIs out of quota: ~{t} tokens",
+    s_empty: "No runs yet. Stats show up after the first task.", refresh: "Refresh",
+    c_strategy: "Orchestration model",
+    c_strategy_help: "How the 3 AIs organize on each task. Applies to new tasks in One task mode; the chat also lets you pick per task.",
+    c_custom: "Create or edit models",
+    c_custom_help: "Each model is a sequence of steps; each step receives the previous one's result. level: 1 to 9 or \"auto\" (the orchestrator decides). levels: [2, 5, 8] runs several AIs in parallel. role: the step's instruction. name: the label shown in the brain.",
+    c_general: "Execution", c_tiers: "Agents and models (advanced)",
+    c_tiers_help: "The arguments each agent passes to its CLI. To change a level's model, edit it here.",
+    f_timeout_seconds: "Max time per agent (s)", f_classify_timeout_seconds: "Max triage time (s)",
+    f_max_parallel: "Tasks at once (applies after restart)", f_plan_max_subtasks: "Max parts per plan",
+    f_quota_cooldown_minutes: "Pause for an AI out of quota (min)", f_graphify_max_chars: "graphify map size (characters)",
+    f_cache_classification: "Reuse classifications (cache)", f_graphify: "Use the graphify map when present",
+    save: "Save", saved: "Saved.", bad_json: "Invalid JSON: {e}",
+    k_installed: "Installed", k_installed_help: "Enabled skills go into the prompt of all 3 AIs and cost the tokens shown on every call.",
+    k_per_call: "~{n} tokens per call", k_enabled: "On", k_hub: "Hub",
+    k_hub_help: "Hand-picked public skills from GitHub. They install switched off: turn on only what fits the project.",
+    k_install: "Install", k_installing: "Installing…", k_is_installed: "Installed", k_heavy: "large", k_custom: "Install from a URL",
+    k_name: "Name", k_url: "GitHub URL of the SKILL.md", k_preview: "View content", loading: "Loading…",
+    err_server: "Could not reach the server.",
+    demo_task: "(demo) Build a payments API with tests and docs", demo_task2: "(demo) List the project's .py files",
+    demo_answer: "(demo) API built: /payments routes, validation, 14 tests passing and README updated.", demo_answer2: "(demo) 7 .py files found.",
+  },
+  es: {
+    v_live: "En vivo", v_stats: "Estadísticas", v_config: "Configuración", v_skills: "Skills", lang: "Idioma",
+    demo: "Demo", demo_title: "Simula dos ejecuciones sin gastar cuota", focus: "Enfoque", focus_title: "Oculta los paneles (tecla H)",
+    k_tokens: "tokens gastados", k_saved: "tokens ahorrados", k_runs: "ejecuciones", k_ok: "éxito", k_active: "agentes activos",
+    h_teams: "Equipos", h_runs: "Ejecuciones", h_events: "Eventos", h_chat: "Chat con el cerebro",
+    runs_empty: "Nada en ejecución. Envía una tarea desde el chat o haz clic en Demo.",
+    chat_empty: "Escribe una tarea e indica la carpeta del proyecto. El orquestador decide qué IA la toma.",
+    msg_ph: "Describe la tarea… (Enter envía, Shift+Enter nueva línea)", cwd_ph: "Carpeta del proyecto, p. ej. C:\\mi\\proyecto",
+    cwd: "Carpeta del proyecto", mode: "Modo", strategy: "Modelo de orquestación", level_pick: "Nivel",
+    mode_single: "Una tarea", mode_plan: "Plan: dividir en partes", mode_multi: "Varias: una por línea",
+    lvl_auto: "nivel auto", send: "Enviar", queued: "En cola. Síguelo en el cerebro.",
+    offline: "Servidor caído: ejecuta python neural.py --serve",
+    st_idle: "libre", st_thinking: "pensando", st_working: "trabajando", st_ok: "ok", st_fail: "falló", st_escalate: "escaló",
+    st_error: "error", st_timeout: "tiempo agotado", st_quota: "sin cuota", st_auth: "sin sesión", st_missing: "no instalada", st_partial: "parcial",
+    orch: "Orquestador", orch_meta: "clasifica de 1 a 9", level: "nivel", auto: "auto", step: "Etapa",
+    ph_idle: "En reposo", ph_thinking: "Orquestador analizando", ph_working: "{agents} trabajando",
+    live: "en vivo", offline_s: "sin conexión", f_line: "{r} en curso · hasta {p} a la vez · {e} eventos recibidos",
+    ev_task: "Tarea: {t}", ev_classified: "Orquestador → nivel {l}", ev_cached: " (caché, 0 tokens)",
+    ev_dispatch: "{tier} {l} · {agent} empezó", ev_result: "{agent}: {status} en {s}s", ev_end: "Fin: {status}, {n} intento(s)",
+    ev_plan: "Plan en {n} partes", ev_plan_end: "Plan terminado: {status}", ev_skip: "{agent} omitido: sin cuota",
+    ev_context: "Mapa del proyecto: {n} caracteres", ev_classify_failed: "La clasificación falló, va al nivel 5",
+    s_total: "Tokens en total", s_orch: "Gastados en la clasificación", s_runs: "Ejecuciones", s_success: "Tasa de éxito",
+    s_attempts: "Intentos por ejecución", s_saved: "Tokens ahorrados", s_by_ai: "Por IA", s_ai: "IA", s_calls: "Llamadas",
+    s_okrate: "Aciertos", s_avg: "Tiempo medio", s_share: "Parte de los tokens", s_levels: "Tareas por nivel",
+    s_days: "Tokens por día (últimos 14 días)", s_savings: "De dónde vino el ahorro",
+    s_cache: "{n} clasificaciones reutilizadas de la caché: ~{t} tokens", s_skips: "{n} llamadas evitadas a IAs sin cuota: ~{t} tokens",
+    s_empty: "Aún no hay ejecuciones. Las estadísticas aparecen tras la primera tarea.", refresh: "Actualizar",
+    c_strategy: "Modelo de orquestación",
+    c_strategy_help: "Cómo se organizan las 3 IAs en cada tarea. Aplica a las nuevas tareas en modo Una tarea; el chat también permite elegir por tarea.",
+    c_custom: "Crear o editar modelos",
+    c_custom_help: "Cada modelo es una secuencia de etapas; cada etapa recibe el resultado de la anterior. level: 1 a 9 o \"auto\" (decide el orquestador). levels: [2, 5, 8] ejecuta varias IAs en paralelo. role: la instrucción de la etapa. name: el nombre que se ve en el cerebro.",
+    c_general: "Ejecución", c_tiers: "Agentes y modelos (avanzado)",
+    c_tiers_help: "Los argumentos que cada agente pasa a su CLI. Para cambiar el modelo de un nivel, edítalo aquí.",
+    f_timeout_seconds: "Tiempo máximo por agente (s)", f_classify_timeout_seconds: "Tiempo máximo de clasificación (s)",
+    f_max_parallel: "Tareas a la vez (aplica al reiniciar)", f_plan_max_subtasks: "Partes máximas por plan",
+    f_quota_cooldown_minutes: "Pausa de una IA sin cuota (min)", f_graphify_max_chars: "Tamaño del mapa graphify (caracteres)",
+    f_cache_classification: "Reutilizar clasificaciones (caché)", f_graphify: "Usar el mapa de graphify si existe",
+    save: "Guardar", saved: "Guardado.", bad_json: "JSON inválido: {e}",
+    k_installed: "Instaladas", k_installed_help: "Las activadas van al prompt de las 3 IAs y cuestan los tokens mostrados en cada llamada.",
+    k_per_call: "~{n} tokens por llamada", k_enabled: "Activa", k_hub: "Hub",
+    k_hub_help: "Skills públicas de GitHub, elegidas a mano. Se instalan desactivadas: activa solo las que sirvan al proyecto.",
+    k_install: "Instalar", k_installing: "Instalando…", k_is_installed: "Instalada", k_heavy: "grande", k_custom: "Instalar desde una URL",
+    k_name: "Nombre", k_url: "URL del SKILL.md en GitHub", k_preview: "Ver contenido", loading: "Cargando…",
+    err_server: "No se pudo contactar el servidor.",
+    demo_task: "(demo) Crea una API de pagos con pruebas y documentación", demo_task2: "(demo) Lista los archivos .py del proyecto",
+    demo_answer: "(demo) API creada: rutas /payments, validación, 14 pruebas pasando y README actualizado.", demo_answer2: "(demo) 7 archivos .py encontrados.",
+  },
+};
+const LOCALE = { pt: "pt-BR", en: "en-US", es: "es-ES" };
+let lang = localStorage.getItem("neural.lang") || (navigator.language || "").slice(0, 2);
+if (!I18N[lang]) lang = "en";
+const t = (k, p = {}) => String(I18N[lang][k] ?? I18N.pt[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => p[x] ?? "");
+const fmt = n => (n || 0).toLocaleString(LOCALE[lang]);
+const compact = n => new Intl.NumberFormat(LOCALE[lang], { notation: "compact", maximumFractionDigits: 1 }).format(n || 0);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const stName = s => t("st_" + s) === "st_" + s ? s : t("st_" + s);
+
 // ================= dados =================
-const TIER_COLOR = { gemini: 0x4f8cff, chatgpt: 0x19d3a2, claude: 0xff8a3d };
+const TIER_COLOR = { gemini: 0x7397dc, chatgpt: 0x4fb39a, claude: 0xd38b60 };
 const AI = { gemini: "Gemini", chatgpt: "ChatGPT", claude: "Claude" };
-const ORCH = 0xc9b6ff;
+const ORCH = 0xa99fd4;
 let tiers = [
   { name: "Anjo", warrior: "gemini", agents: ["Hydrogen", "Carbon", "Neon"] },
-  { name: "Arcanjo", warrior: "chatgpt", agents: ["GPT-Low", "GPT-Medium", "GPT-High"] },
+  { name: "Arcanjo", warrior: "chatgpt", agents: ["Terra", "Sol", "Astra"] },
   { name: "Serafim", warrior: "claude", agents: ["Haiku", "Sonnet", "Opus"] },
 ];
+let cfg = null, stats = null;
 // Lobos: Gemini no frontal, ChatGPT no parietal, Claude no occipital; orquestrador no tálamo.
 const POS = { orch: [0, -0.3, 0.8],
   1: [-2.7, -0.5, 4.7], 2: [0, 1.5, 5.5], 3: [2.7, -0.5, 4.7],
@@ -155,28 +428,28 @@ const labels = new CSS2DRenderer();
 Object.assign(labels.domElement.style, { position: "absolute", top: 0, left: 0, pointerEvents: "none" });
 host.appendChild(labels.domElement);
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x03050b, 0.012);
+scene.fog = new THREE.FogExp2(0x05070c, 0.012);
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
 camera.position.set(14, 6, 12);
 const controls = new OrbitControls(camera, renderer.domElement);
-Object.assign(controls, { enableDamping: true, dampingFactor: 0.06, autoRotate: !reduce, autoRotateSpeed: 0.45, minDistance: 7, maxDistance: 45 });
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.06, autoRotate: !reduce, autoRotateSpeed: 0.3, minDistance: 7, maxDistance: 45 });
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.95, 0.55, 0.14);
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.4, 0.2);
 composer.addPass(bloom);
-// lente: aberração cromática nas bordas, vinheta e grão de filme
+// lente discreta: vinheta e um leve deslocamento de cor nas bordas
 const lens = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, amount: { value: 0.0022 }, kick: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, amount: { value: 0.0008 }, kick: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `uniform sampler2D tDiffuse; uniform float time, amount, kick; varying vec2 vUv;
     void main(){
       vec2 d = vUv - 0.5; float r = dot(d, d);
-      vec2 off = d * (amount + kick * 0.012) * (1.0 + r * 5.0);
+      vec2 off = d * (amount + kick * 0.003) * (1.0 + r * 4.0);
       vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
-      c *= smoothstep(0.85, 0.12, r);
+      c *= smoothstep(0.9, 0.15, r);
       float n = fract(sin(dot(vUv * (time + 1.0), vec2(12.9898, 78.233))) * 43758.5453);
-      c += (n - 0.5) * 0.03;
+      c += (n - 0.5) * 0.012;
       gl_FragColor = vec4(c, 1.0);
     }` });
 composer.addPass(lens);
@@ -194,22 +467,21 @@ function tex(draw) {
   draw(c.getContext("2d")); return new THREE.CanvasTexture(c);
 }
 const GLOW = tex(g => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.2, "rgba(255,255,255,.6)"); r.addColorStop(1, "rgba(255,255,255,0)");
+  r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.2, "rgba(255,255,255,.55)"); r.addColorStop(1, "rgba(255,255,255,0)");
   g.fillStyle = r; g.fillRect(0, 0, 128, 128); });
-const RING = tex(g => { g.strokeStyle = "white"; g.shadowColor = "white"; g.shadowBlur = 14; g.lineWidth = 5;
+const RING = tex(g => { g.strokeStyle = "white"; g.shadowColor = "white"; g.shadowBlur = 8; g.lineWidth = 3;
   g.beginPath(); g.arc(64, 64, 50, 0, Math.PI * 2); g.stroke(); });
 const additive = (o = {}) => ({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, ...o });
 
-// ================= cosmos =================
-{ const n = 2600, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { const r = 45 + Math.random() * 80, t = Math.random() * 6.283, p = Math.acos(2 * Math.random() - 1);
-    a.set([r * Math.sin(p) * Math.cos(t), r * Math.cos(p), r * Math.sin(p) * Math.sin(t)], i * 3); }
+// ================= fundo =================
+{ const n = 2000, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const r = 45 + Math.random() * 80, th = Math.random() * 6.283, p = Math.acos(2 * Math.random() - 1);
+    a.set([r * Math.sin(p) * Math.cos(th), r * Math.cos(p), r * Math.sin(p) * Math.sin(th)], i * 3); }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(a, 3));
-  var stars = new THREE.Points(g, new THREE.PointsMaterial(additive({ size: 0.5, map: GLOW, color: 0x8fa8ff, opacity: 0.55, fog: false })));
+  var stars = new THREE.Points(g, new THREE.PointsMaterial(additive({ size: 0.45, map: GLOW, color: 0x8f9cc0, opacity: 0.32, fog: false })));
   scene.add(stars); }
-// nebulosas coloridas atrás de cada lobo
-for (const [p, c, s] of [[[0, 0.5, 5], 0x2f6bff, 13], [[0, 2, -0.5], 0x0fb38a, 12], [[0, 0.5, -5.5], 0xff6a1a, 12], [[0, -0.5, 0.5], 0x7a4dff, 9]]) {
-  const n = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color: c, opacity: 0.11 })));
+for (const [p, c, s] of [[[0, 0.5, 5], 0x3a5fae, 12], [[0, 2, -0.5], 0x2e8a72, 11], [[0, 0.5, -5.5], 0xa8643c, 11]]) {
+  const n = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color: c, opacity: 0.05 })));
   n.position.set(...p); n.scale.setScalar(s); scene.add(n);
 }
 
@@ -233,13 +505,13 @@ while (P.length < N) {
   const d = inBrain(x, y, z);
   if (d >= 0 && (d > 0.6 || Math.random() < 0.15)) P.push(new THREE.Vector3(x, y, z));   // córtex mais denso
 }
-const BASE = new THREE.Color(0x2a3cff).multiplyScalar(0.5);
+const BASE = new THREE.Color(0x3a4f9a).multiplyScalar(0.55);
 const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), heat = new Float32Array(N), fireCol = new Float32Array(N * 3);
 P.forEach((p, i) => { pos.set([p.x, p.y, p.z], i * 3); col.set([BASE.r, BASE.g, BASE.b], i * 3); });
 const neuronGeo = new THREE.BufferGeometry();
 neuronGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
 neuronGeo.setAttribute("color", new THREE.BufferAttribute(col, 3));
-const neuronMat = new THREE.PointsMaterial(additive({ size: 0.17, map: GLOW, vertexColors: true }));
+const neuronMat = new THREE.PointsMaterial(additive({ size: 0.15, map: GLOW, vertexColors: true }));
 scene.add(new THREE.Points(neuronGeo, neuronMat));
 
 // sinapses: 3 vizinhos mais próximos; acendem junto com os neurônios
@@ -260,16 +532,16 @@ pairs.forEach((n, k) => synPos.set([P[n].x, P[n].y, P[n].z], k * 3));
 const synGeo = new THREE.BufferGeometry();
 synGeo.setAttribute("position", new THREE.BufferAttribute(synPos, 3));
 synGeo.setAttribute("color", new THREE.BufferAttribute(synCol, 3));
-scene.add(new THREE.LineSegments(synGeo, new THREE.LineBasicMaterial(additive({ vertexColors: true, opacity: 0.55 }))));
-const SYN_BASE = new THREE.Color(0x1c2a8a).multiplyScalar(0.45);
+scene.add(new THREE.LineSegments(synGeo, new THREE.LineBasicMaterial(additive({ vertexColors: true, opacity: 0.4 }))));
+const SYN_BASE = new THREE.Color(0x24336e).multiplyScalar(0.4);
 
-function fire(i, c, k = 1) { heat[i] = Math.min(1.5, heat[i] + k); fireCol.set([c.r, c.g, c.b], i * 3); }
+function fire(i, c, k = 1) { heat[i] = Math.min(1.2, heat[i] + k); fireCol.set([c.r, c.g, c.b], i * 3); }
 const cascades = [];
-function cascade(seeds, color, hops = 6, cap = 220) {
+function cascade(seeds, color, hops = 5, cap = 160) {
   seeds = seeds.filter(i => i !== undefined);
   cascades.push({ frontier: seeds, seen: new Set(seeds), color, hops, cap, t: 0 });
 }
-const nearest = (v, k) => P.map((p, i) => [p.distanceToSquared(v), i]).sort((a, b) => a[0] - b[0]).slice(0, k).map(([, i]) => i);
+const nearest = (vec, k) => P.map((p, i) => [p.distanceToSquared(vec), i]).sort((a, b) => a[0] - b[0]).slice(0, k).map(([, i]) => i);
 
 // ================= agentes =================
 const v = a => new THREE.Vector3(...a);
@@ -277,34 +549,34 @@ const nodes = {};
 function makeNode(id, hex) {
   const color = new THREE.Color(hex), g = new THREE.Group();
   g.position.copy(v(POS[id]));
-  const core = new THREE.Mesh(new THREE.SphereGeometry(id === "orch" ? 0.34 : 0.23, 32, 32), new THREE.MeshBasicMaterial({ color }));
+  const core = new THREE.Mesh(new THREE.SphereGeometry(id === "orch" ? 0.3 : 0.2, 32, 32), new THREE.MeshBasicMaterial({ color }));
   const halo = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color })));
   const el = document.createElement("div");
-  el.className = "label"; el.innerHTML = "<b></b><span></span>"; el.style.setProperty("--glow", hexCss(hex));
+  el.className = "label"; el.innerHTML = "<b></b><span></span>";
   const lab = new CSS2DObject(el); lab.center.set(0, 0.5);
   g.add(core, halo, lab); scene.add(g);
   const near = P.map((p, i) => [p.distanceTo(g.position), i]).filter(([d]) => d < 3.2).map(([, i]) => i);
-  return nodes[id] = { id, g, core, halo, el, color, state: "idle", flash: 0, flashColor: new THREE.Color(), near,
-                       seeds: nearest(g.position, 14), tokens: 0, arcs: [] };
+  // work: execuções que estão usando este agente agora (várias tarefas podem rodar ao mesmo tempo)
+  return nodes[id] = { id, g, core, halo, el, color, work: new Map(), last: "idle", flash: 0, flashColor: new THREE.Color(),
+                       near, seeds: nearest(g.position, 14), tokens: 0, arcEdge: null };
 }
 makeNode("orch", ORCH);
 for (let L = 1; L <= 9; L++) makeNode(L, TIER_COLOR[tierOf(L).warrior]);
-// anéis giratórios do orquestrador
-const rings = [0.62, 0.86, 1.12].map((r, k) => {
-  const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.012, 8, 96), new THREE.MeshBasicMaterial(additive({ color: ORCH, opacity: 0.7 })));
+const rings = [0.55, 0.78].map((r, k) => {
+  const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.01, 8, 96), new THREE.MeshBasicMaterial(additive({ color: ORCH, opacity: 0.3 })));
   m.rotation.set(k * 1.1, k * 0.7, 0); nodes.orch.g.add(m); return m;
 });
-const busyState = s => s === "trabalhando" || s === "pensando";
+const busyState = n => n.work.size > 0;
+const stateOf = n => busyState(n) ? (n.id === "orch" ? "thinking" : "working") : n.last;
 function setLabel(n, name, meta, metaColor) {
   n.el.querySelector("b").textContent = name;
   const s = n.el.querySelector("span"); s.textContent = meta; s.style.color = metaColor;
-  n.el.classList.toggle("hot", busyState(n.state));
 }
 function refreshLabels() {
-  setLabel(nodes.orch, "Orquestrador", "gemini · classifica 1–9 · " + nodes.orch.state, hexCss(ORCH));
+  setLabel(nodes.orch, t("orch"), `gemini · ${t("orch_meta")} · ${stName(stateOf(nodes.orch))}`, hexCss(ORCH));
   for (let L = 1; L <= 9; L++) {
-    const t = tierOf(L), n = nodes[L], tok = n.tokens ? " · " + n.tokens.toLocaleString("pt-BR") + " tok" : "";
-    setLabel(n, agentName(L), `${AI[t.warrior].toLowerCase()} · ${t.name} ${L} · ${n.state}${tok}`, hexCss(n.color));
+    const tr = tierOf(L), n = nodes[L], tok = n.tokens ? ` · ${fmt(n.tokens)} tok` : "";
+    setLabel(n, agentName(L), `${AI[tr.warrior].toLowerCase()} · ${tr.name} ${L} · ${stName(stateOf(n))}${tok}`, hexCss(n.color));
   }
 }
 
@@ -315,234 +587,444 @@ function addEdge(a, b, hex, kind) {
   mid.y += A.distanceTo(B) * (kind === "route" ? 0.22 : 0.08);
   const curve = new THREE.QuadraticBezierCurve3(A, mid, B);
   const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(64));
-  const base = kind === "route" ? 0.2 : kind === "escalate" ? 0.16 : 0.1;
+  const base = kind === "route" ? 0.16 : kind === "escalate" ? 0.12 : 0.08;
   const mat = kind === "escalate"
     ? new THREE.LineDashedMaterial(additive({ color: hex, dashSize: 0.22, gapSize: 0.16, opacity: base }))
     : new THREE.LineBasicMaterial(additive({ color: hex, opacity: base }));
   const line = new THREE.Line(geo, mat);
   if (kind === "escalate") line.computeLineDistances();
   scene.add(line);
-  return edges[a + ">" + b] = { curve, line, base, glow: 0, color: new THREE.Color(hex) };
+  return edges[a + ">" + b] = { curve, line, base, glow: 0 };
 }
 for (let L = 1; L <= 9; L++) addEdge("orch", L, nodes[L].color, "route");
-for (let L = 1; L <= 6; L++) addEdge(L, L + 3, 0xff4d5e, "escalate");      // próxima IA, mesma força
-addEdge(7, 9, 0xff4d5e, "escalate"); addEdge(8, 9, 0xff4d5e, "escalate");  // última chance: Opus
+for (let L = 1; L <= 6; L++) addEdge(L, L + 3, 0xdb6b75, "escalate");      // próxima IA, mesma força
+addEdge(7, 9, 0xdb6b75, "escalate"); addEdge(8, 9, 0xdb6b75, "escalate");  // última chance: Opus
 for (const s of [1, 4, 7]) { addEdge(s, s + 1, nodes[s].color, "tier"); addEdge(s + 1, s + 2, nodes[s].color, "tier"); }
 
-// raios elétricos vivos entre a origem e o agente que está trabalhando
-const ARC_PTS = 48;
+// um raio fino entre a origem e o agente que está trabalhando
+const ARC_PTS = 40;
 function makeArc(color) {
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(ARC_PTS * 3), 3));
-  const l = new THREE.Line(g, new THREE.LineBasicMaterial(additive({ color: color.clone().lerp(new THREE.Color(0xffffff), 0.35) })));
+  const l = new THREE.Line(g, new THREE.LineBasicMaterial(additive({ color: color.clone().lerp(new THREE.Color(0xffffff), 0.2) })));
   l.visible = false; scene.add(l); return l;
 }
-for (const n of Object.values(nodes)) n.arcs = [makeArc(n.color), makeArc(n.color)];
+for (const n of Object.values(nodes)) n.arc = makeArc(n.color);
 const up = new THREE.Vector3(0, 1, 0), tmpV = new THREE.Vector3(), side = new THREE.Vector3();
 function zap(arc, curve, amp) {
   const a = arc.geometry.attributes.position;
   for (let k = 0; k < ARC_PTS; k++) {
-    const u = k / (ARC_PTS - 1), p = curve.getPoint(u), t = curve.getTangent(u);
-    side.crossVectors(t, up).normalize();
+    const u = k / (ARC_PTS - 1), p = curve.getPoint(u), tg = curve.getTangent(u);
+    side.crossVectors(tg, up).normalize();
     const j = Math.sin(Math.PI * u) * amp;
     tmpV.set((Math.random() - 0.5) * j, (Math.random() - 0.5) * j, 0);
     p.addScaledVector(side, tmpV.x).y += tmpV.y;
     a.setXYZ(k, p.x, p.y, p.z);
   }
   a.needsUpdate = true;
-  arc.material.opacity = 0.35 + Math.random() * 0.65;
+  arc.material.opacity = 0.2 + Math.random() * 0.3;
 }
 
 const pulses = [], waves = [];
 function pulse(edge, color, onArrive) {
   const mk = (s, o) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color, opacity: o })));
     sp.scale.setScalar(s); scene.add(sp); return sp; };
-  const trail = Array.from({ length: 16 }, (_, k) => mk(0.8 * (1 - k / 18), 0.85 * (1 - k / 16)));
-  pulses.push({ edge, head: mk(1.3, 1), trail, t0: performance.now(), dur: reduce ? 350 : 1000, onArrive });
+  const trail = Array.from({ length: 8 }, (_, k) => mk(0.6 * (1 - k / 10), 0.6 * (1 - k / 8)));
+  pulses.push({ edge, head: mk(0.9, 0.9), trail, t0: performance.now(), dur: reduce ? 350 : 1100, onArrive });
 }
-function shockwave(at, color, size = 6, dur = 1100) {
-  const s = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: RING, color })));
+function shockwave(at, color, size = 3, dur = 1100) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: RING, color, opacity: 0.6 })));
   s.position.copy(at); scene.add(s);
   waves.push({ s, t0: performance.now(), dur, size });
-  lens.uniforms.kick.value = Math.min(1, lens.uniforms.kick.value + size / 18);
+  lens.uniforms.kick.value = Math.min(1, lens.uniforms.kick.value + size / 20);
 }
 
-// ================= painel =================
+// ================= painéis =================
 const $ = id => document.getElementById(id);
-const totals = { gemini: 0, chatgpt: 0, claude: 0 };
-let run = null, connected = false, focusNode = null;
-function bars() {
-  const max = Math.max(1, ...Object.values(totals));
-  $("bars").innerHTML = Object.keys(totals).map(w => `<div class="bar"><div class="row"><span>${AI[w]}</span>
-    <span>${totals[w].toLocaleString("pt-BR")}</span></div><div class="track"><div class="fill" style="width:${totals[w] / max * 100}%;
-    background:${hexCss(TIER_COLOR[w])}; color:${hexCss(TIER_COLOR[w])}"></div></div></div>`).join("");
+const runs = new Map();
+let connected = false, focusNode = null, evCount = 0;
+function newRun(id, d) {
+  const r = { id, task: d.task || "", parent: d.parent || null, status: "run", steps: [], last: null, level: null, tokens: 0,
+              kids: [], strategy: d.strategy || null };
+  runs.set(id, r);
+  if (r.parent && runs.has(r.parent)) runs.get(r.parent).kids.push(id);
+  while (runs.size > 80) runs.delete(runs.keys().next().value);
+  return r;
+}
+function renderCards() {
+  const orch = nodes.orch, oOn = busyState(orch);
+  const orchCard = `<div class="card" style="--c:var(--orch)"><div class="head"><i class="dot"></i><b>${t("orch")}</b><span>Gemini Hydrogen</span></div>
+    <div class="agent ${oOn ? "on" : ""}"><i class="dot"></i><span>${t("auto")} 1–9</span><span class="what">${esc(oOn ? [...orch.work.values()].pop() : stName("idle"))}</span></div></div>`;
+  $("cards").innerHTML = orchCard + tiers.map((tr, i) => `<div class="card" style="--c:var(--${tr.warrior})">
+    <div class="head"><i class="dot"></i><b>${AI[tr.warrior]}</b><span>${esc(tr.name)} · ${t("level")} ${i * 3 + 1}–${i * 3 + 3}</span></div>`
+    + tr.agents.map((a, k) => {
+      const n = nodes[i * 3 + k + 1], on = busyState(n);
+      const what = on ? [...n.work.values()].pop() : stName(n.last) + (n.tokens ? ` · ${fmt(n.tokens)} tok` : "");
+      return `<div class="agent ${on ? "on" : ""}"><i class="dot"></i><span>${esc(a)}</span><span class="what" title="${esc(what)}">${esc(what)}</span></div>`;
+    }).join("") + `</div>`).join("");
+}
+function stepColor(s) { return s.status === "run" ? "var(--ink)" : s.status === "ok" ? "var(--ok)" : /quota|auth|missing/.test(s.status) ? "var(--warn)" : "var(--bad)"; }
+function runRow(r) {
+  const st = `<span class="st-${r.status}">${stName(r.status === "run" ? "working" : r.status === "ok" ? "ok" : "fail")}</span>`;
+  const steps = r.steps.map(s => `<span style="color:${stepColor(s)}" title="${esc(stName(s.status === "run" ? "working" : s.status))}">${esc(s.agent)}</span>`).join("<span>→</span>");
+  const kids = r.kids.map(id => runs.get(id)).filter(Boolean);
+  return `<div class="run"><div class="t" title="${esc(r.task)}">${esc(r.task)}</div><div class="meta">${st}`
+    + (r.strategy ? `<span>${esc(r.strategy)}</span>` : "") + (r.level ? `<span>${t("level")} ${r.level}</span>` : "") + steps
+    + (r.tokens ? `<span class="num">${fmt(r.tokens)} tok</span>` : "") + `</div>`
+    + (kids.length ? `<div class="sub">${kids.map(runRow).join("")}</div>` : "") + `</div>`;
+}
+function renderRuns() {
+  const top = [...runs.values()].filter(r => !r.parent || !runs.has(r.parent)).reverse().slice(0, 8);
+  $("runs").innerHTML = top.length ? top.map(runRow).join("") : `<p class="empty">${t("runs_empty")}</p>`;
 }
 function footer() {
-  const active = Object.values(nodes).filter(n => busyState(n.state)).length;
-  const total = Object.values(totals).reduce((a, b) => a + b, 0);
-  $("bar").innerHTML = `${Object.keys(nodes).length} AGENTES · ${N.toLocaleString("pt-BR")} NEURÔNIOS · ${(pairs.length / 2).toLocaleString("pt-BR")} SINAPSES · `
-    + `${active} ATIVOS · ${total.toLocaleString("pt-BR")} TOKENS · <span style="color:${connected ? "var(--ok)" : "var(--warn)"}">`
-    + `● ${connected ? "LIVE" : "OFFLINE"}</span>`;
+  const working = Object.values(nodes).filter(n => n.id !== "orch" && busyState(n)).map(n => agentName(n.id));
+  $("phase").textContent = busyState(nodes.orch) ? t("ph_thinking") : working.length ? t("ph_working", { agents: working.join(", ") }) : t("ph_idle");
+  $("conn").textContent = connected ? t("live") : t("offline_s");
+  $("conn").style.color = connected ? "var(--ok)" : "var(--warn)";
+  const running = [...runs.values()].filter(r => r.status === "run" && !r.kids.length).length;
+  $("foot").textContent = t("f_line", { r: running, p: cfg ? cfg.max_parallel : "–", e: fmt(evCount) });
+  $("kActive").textContent = Object.values(nodes).filter(busyState).length;
 }
-function phase(text, color) { $("phase").textContent = text; $("phase").style.color = color; $("phase").style.borderColor = color + "66"; }
+function kpis() {
+  // só números do servidor (events.jsonl): a Demo nunca entra aqui
+  $("kTok").textContent = compact(stats ? stats.tokens_total : 0);
+  $("kSaved").textContent = compact(stats ? stats.saved.tokens : 0);
+  $("kRuns").textContent = fmt(stats ? stats.runs : 0);
+  $("kOk").textContent = stats && stats.runs ? Math.round(stats.ok / stats.runs * 100) + "%" : "–";
+}
+function renderLive() { refreshLabels(); renderCards(); renderRuns(); footer(); kpis(); }
 function log(text, ts) {
-  const li = document.createElement("li"), t = document.createElement("time");
-  t.textContent = new Date(ts * 1000).toLocaleTimeString("pt-BR");
-  li.append(t, text); $("events").prepend(li);
-  while ($("events").children.length > 80) $("events").lastChild.remove();
+  const li = document.createElement("li"), tm = document.createElement("time");
+  tm.textContent = new Date(ts * 1000).toLocaleTimeString(LOCALE[lang]);
+  li.append(tm, text); $("events").prepend(li);
+  while ($("events").children.length > 120) $("events").lastChild.remove();
 }
-function chip(text, color) {
-  const c = document.createElement("span"); c.className = "chip"; c.textContent = text;
-  c.style.color = color; c.style.borderColor = color + "66"; $("route").append(c); return c;
-}
-function say(kind, text) {
+function say(kind, text, by) {
+  $("chat").querySelector(".empty")?.remove();
   const m = document.createElement("div"); m.className = "msg " + kind; m.textContent = text;
+  if (by) { const b = document.createElement("span"); b.className = "by"; b.textContent = by; m.append(b); }
   $("chat").append(m); $("chat").scrollTop = $("chat").scrollHeight;
   while ($("chat").children.length > 60) $("chat").firstChild.remove();
 }
-function busy(on) { $("send").disabled = on; $("send").textContent = on ? "Trabalhando…" : "Enviar"; }
-const STATUS_COLOR = { ok: 0x3ddc84, escalate: 0xff4d5e, error: 0xff4d5e, timeout: 0xff4d5e, quota: 0xffc145, auth: 0xffc145, missing: 0xffc145 };
+const STATUS_COLOR = { ok: 0x62bf8c, escalate: 0xdb6b75, error: 0xdb6b75, timeout: 0xdb6b75, quota: 0xd2ae60, auth: 0xd2ae60, missing: 0xd2ae60 };
+let statsTimer = null;
+function refreshStats(now) {
+  clearTimeout(statsTimer);
+  statsTimer = setTimeout(() => fetch("/stats").then(r => r.json()).then(s => { stats = s; kpis(); if (view === "stats") renderStats(); })
+    .catch(() => {}), now ? 0 : 800);
+}
 
 // ================= eventos do Neural =================
 function onEvent(e) {
   const live = Date.now() / 1000 - e.ts < 15;   // histórico entra sem animação
-  if (e.type === "task") {
-    run = { id: e.run, last: null, chips: {} };
-    Object.values(nodes).forEach(n => { n.state = "idle"; });
-    $("runid").textContent = "· " + e.run; $("task").textContent = e.task; $("route").innerHTML = "";
-    $("status").textContent = ""; $("status").style.color = "";
-    chip("Orquestrador", hexCss(ORCH)); say("user", e.task); busy(true);
-    if (live) { shockwave(nodes.orch.g.position, new THREE.Color(ORCH), 5); cascade(nodes.orch.seeds, new THREE.Color(ORCH), 5); }
-    log("▶ tarefa: " + e.task.slice(0, 140), e.ts);
-  } else if (e.type === "classify_start") {
-    nodes.orch.state = "pensando"; focusNode = nodes.orch; phase("◉ ORQUESTRADOR ANALISANDO", hexCss(ORCH));
-  } else if (e.type === "classified") {
-    nodes.orch.state = "idle"; nodes.orch.flash = live ? 1 : 0; nodes.orch.flashColor.set(0xffffff);
-    totals.gemini += e.tokens || 0;
-    const reason = (e.raw.match(/"reason"\s*:\s*"([^"]*)/) || [])[1] || "";
-    $("status").textContent = `nível ${e.level} — ${reason}`;
-    log(`◆ orquestrador → nível ${e.level}${reason ? " (" + reason + ")" : ""}`, e.ts);
-  } else if (e.type === "dispatch") {
-    const from = run && run.last ? run.last : "orch", n = nodes[e.level], edge = edges[from + ">" + e.level];
-    n.state = "trabalhando"; n.arcEdge = edge; focusNode = n;
-    Object.values(nodes).forEach(o => { if (o !== n && o.state === "pensando") o.state = "idle"; });
-    if (edge) { edge.glow = 1; if (live) pulse(edge, n.color, () => { shockwave(n.g.position, n.color, 4); cascade(n.seeds, n.color, 6); }); }
-    if (run) { run.last = e.level; run.chips[e.attempt] = chip(e.agent, hexCss(n.color)); }
-    phase(`⚡ ${e.agent.toUpperCase()} TRABALHANDO · ${e.tier.toUpperCase()} ${e.level}`, hexCss(n.color));
-    log(`→ ${e.tier} ${e.level} · ${e.agent}`, e.ts);
-  } else if (e.type === "result") {
-    const n = nodes[e.level], c = new THREE.Color(STATUS_COLOR[e.status] || 0xff4d5e);
-    n.state = e.status; n.tokens += e.tokens || 0; n.arcEdge = null;
-    n.flash = live ? 1 : 0; n.flashColor.copy(c);
-    totals[e.warrior] += e.tokens || 0;
-    if (live) { shockwave(n.g.position, c, e.status === "ok" ? 7 : 4); cascade(n.seeds, c, e.status === "ok" ? 8 : 4); }
-    const ch = run && run.chips[e.attempt];
-    if (ch) ch.textContent = `${e.agent} ${e.status === "ok" ? "✓" : "✗ " + e.status}`;
-    log(`${e.status === "ok" ? "✓" : "✗"} ${e.agent} · ${e.status} · ${(e.ms / 1000).toFixed(1)}s`
-      + (e.tokens ? ` · ${e.tokens.toLocaleString("pt-BR")} tok` : ""), e.ts);
-  } else if (e.type === "run_end") {
-    const ok = e.status === "ok", n = nodes[e.final_level];
-    $("status").textContent = (ok ? "✓ resolvido" : "✗ sem solução") + ` em ${e.attempts} tentativa(s) · `
-      + `${(e.ms / 1000).toFixed(1)}s · ${(e.tokens || 0).toLocaleString("pt-BR")} tokens`;
-    $("status").style.color = ok ? "var(--ok)" : "var(--bad)";
-    phase(ok ? "✓ RESOLVIDO" : "✗ SEM SOLUÇÃO", ok ? "#3ddc84" : "#ff4d5e");
-    if (live && ok && n) {   // vitória: onda gigante e o cérebro inteiro acende
-      shockwave(n.g.position, new THREE.Color(0xffe08a), 18, 1800);
-      cascade(n.seeds, new THREE.Color(0xffe08a), 16, 400);
-    }
-    say(ok ? "brain" : "brain fail", (e.answer || (ok ? "feito" : "sem solução"))
-      + (e.final_level ? `\n\n— ${agentName(e.final_level)} · ${(e.tokens || 0).toLocaleString("pt-BR")} tokens` : ""));
-    busy(false); focusNode = null;
-    log(`■ fim · ${e.status} · ${e.attempts} tentativa(s)`, e.ts);
+  if (!e.demo) evCount++;
+  let r = runs.get(e.run);
+  switch (e.type) {
+    case "plan_start":
+      r = newRun(e.run, e); say("user", e.task); nodes.orch.work.set(e.run, e.task); focusNode = nodes.orch;
+      if (live) { shockwave(nodes.orch.g.position, new THREE.Color(ORCH), 3); cascade(nodes.orch.seeds, new THREE.Color(ORCH), 4); }
+      log(t("ev_task", { t: e.task.slice(0, 140) }), e.ts); break;
+    case "planned":
+      nodes.orch.work.delete(e.run);
+      log(t("ev_plan", { n: e.subtasks.length }) + (e.strategy ? ` · ${e.strategy}: ${e.subtasks.join(" → ")}` : ""), e.ts); break;
+    case "plan_end": {
+      const ok = e.status === "ok"; if (r) r.status = ok ? "ok" : "fail";
+      say(ok ? "brain" : "brain fail", e.answer || "", r && r.strategy ? r.strategy : "");
+      log(t("ev_plan_end", { status: stName(ok ? "ok" : "partial") }), e.ts); refreshStats(); break; }
+    case "task":
+      r = newRun(e.run, e);
+      if (!e.parent) say("user", e.task);
+      if (live) { shockwave(nodes.orch.g.position, new THREE.Color(ORCH), 3); cascade(nodes.orch.seeds, new THREE.Color(ORCH), 4); }
+      log(t("ev_task", { t: e.task.slice(0, 140) }), e.ts); break;
+    case "classify_start":
+      nodes.orch.work.set(e.run, r ? r.task : ""); focusNode = nodes.orch; break;
+    case "classified": {
+      nodes.orch.work.delete(e.run); nodes.orch.flash = live ? 1 : 0; nodes.orch.flashColor.set(0xffffff);
+      if (r) { r.level = e.level; r.tokens += e.tokens || 0; }
+      const reason = ((e.raw || "").match(/"reason"\s*:\s*"([^"]*)/) || [])[1] || "";
+      log(t("ev_classified", { l: e.level }) + (e.cached ? t("ev_cached") : reason ? ` (${reason})` : ""), e.ts); break; }
+    case "classify_failed": log(t("ev_classify_failed"), e.ts); break;
+    case "context": log(t("ev_context", { n: fmt(e.chars) }), e.ts); break;
+    case "skip": log(t("ev_skip", { agent: e.agent }), e.ts); break;
+    case "dispatch": {
+      const n = nodes[e.level], from = r && r.last ? r.last : "orch", edge = edges[from + ">" + e.level];
+      n.work.set(e.run, r ? r.task : ""); n.arcEdge = edge || edges["orch>" + e.level]; focusNode = n;
+      if (edge) { edge.glow = 1; if (live) pulse(edge, n.color, () => { shockwave(n.g.position, n.color, 2.5); cascade(n.seeds, n.color, 5); }); }
+      if (r) { r.last = e.level; r.steps.push({ agent: e.agent, level: e.level, status: "run" }); }
+      log(t("ev_dispatch", { tier: e.tier, l: e.level, agent: e.agent }), e.ts); break; }
+    case "result": {
+      const n = nodes[e.level], c = new THREE.Color(STATUS_COLOR[e.status] || 0xdb6b75);
+      n.work.delete(e.run); n.last = e.status; if (!e.demo) n.tokens += e.tokens || 0;
+      if (!busyState(n)) n.arcEdge = null;
+      n.flash = live ? 1 : 0; n.flashColor.copy(c);
+      if (live) { shockwave(n.g.position, c, e.status === "ok" ? 4 : 2.5); cascade(n.seeds, c, e.status === "ok" ? 6 : 3); }
+      if (r) { const s = r.steps.findLast(s => s.level === e.level && s.status === "run"); if (s) s.status = e.status; r.tokens += e.tokens || 0; }
+      log(t("ev_result", { agent: e.agent, status: stName(e.status), s: ((e.ms || 0) / 1000).toFixed(1) })
+        + (e.tokens ? ` · ${fmt(e.tokens)} tok` : ""), e.ts); break; }
+    case "run_end": {
+      const ok = e.status === "ok", n = nodes[e.final_level];
+      if (r) r.status = ok ? "ok" : "fail";
+      if (live && ok && n) { shockwave(n.g.position, new THREE.Color(0xe6d3a0), 7, 1500); cascade(n.seeds, new THREE.Color(0xe6d3a0), 9, 260); }
+      if (!r || !r.parent) say(ok ? "brain" : "brain fail", e.answer || stName(ok ? "ok" : "fail"),
+        e.final_level ? `${agentName(e.final_level)} · ${fmt(e.tokens)} tokens · ${((e.ms || 0) / 1000).toFixed(1)}s` : "");
+      if (!Object.values(nodes).some(busyState)) focusNode = null;
+      log(t("ev_end", { status: stName(ok ? "ok" : e.status), n: e.attempts }), e.ts); refreshStats(); break; }
+    default: return;
   }
-  refreshLabels(); bars(); footer();
+  renderLive();
 }
 
-// ================= chat, foco, demo =================
+// ================= chat =================
 const TOKEN = "__NEURAL_TOKEN__";
-$("cwd").placeholder = "Pasta do projeto, ex.: C:\\meu\\projeto";
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Neural-Token": TOKEN }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+  return j;
+}
+function formMsg(text, ok) { $("formmsg").textContent = text; $("formmsg").className = ok ? "okmsg" : "errmsg"; }
 $("cwd").value = localStorage.getItem("neural.cwd") || "";
 $("msg").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("composer").requestSubmit(); } });
+$("mode").addEventListener("change", () => { const single = $("mode").value === "single"; $("strat").hidden = !single; $("lvl").disabled = !single; });
 $("composer").addEventListener("submit", async ev => {
   ev.preventDefault();
-  const task = $("msg").value.trim(), cwd = $("cwd").value.trim();
+  const task = $("msg").value.trim(), cwd = $("cwd").value.trim(), mode = $("mode").value;
   if (!task) return;
   localStorage.setItem("neural.cwd", cwd);
-  $("formerr").textContent = ""; busy(true);
+  $("send").disabled = true;
   try {
-    const r = await fetch("/task", { method: "POST", headers: { "Content-Type": "application/json", "X-Neural-Token": TOKEN },
-      body: JSON.stringify({ task, cwd, level: $("lvl").value || null }) });
-    if (!r.ok) { $("formerr").textContent = (await r.json()).error || "erro " + r.status; busy(false); return; }
-    $("msg").value = "";
-  } catch { $("formerr").textContent = "servidor fora do ar: rode python neural.py --serve"; busy(false); }
+    await post("/task", { task, cwd, mode, level: mode === "single" && $("lvl").value || null, strategy: mode === "single" ? $("strat").value || null : null });
+    $("msg").value = ""; formMsg(t("queued"), true);
+  } catch (err) { formMsg(err instanceof TypeError ? t("offline") : err.message, false); }
+  $("send").disabled = false;
 });
+function fillStrategies() {
+  const S = cfg && cfg.strategies ? Object.keys(cfg.strategies) : [];
+  $("strat").innerHTML = S.map(k => `<option value="${esc(k)}" ${k === cfg.strategy ? "selected" : ""}>${esc(k)}</option>`).join("");
+  $("strat").hidden = !S.length || $("mode").value !== "single";
+}
+
+// ================= Estatísticas, Configurações, Skills =================
+let view = "live";
+function setView(next) {
+  view = next; document.body.dataset.view = next;
+  document.querySelectorAll("#views button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.view === next)));
+  $("page").hidden = next === "live";
+  if (next === "stats") { renderStats(); refreshStats(true); }
+  else if (next === "config") renderConfig();
+  else if (next === "skills") loadSkills();
+}
+document.querySelectorAll("#views button").forEach(b => b.onclick = () => setView(b.dataset.view));
+
+function bars(items) {   // items: [{label, value, color}]
+  const max = Math.max(1, ...items.map(i => i.value));
+  return `<div class="cols">${items.map(i => `<div class="c" style="--c:${i.color}"><em>${i.value ? compact(i.value) : ""}</em>`
+    + `<i style="height:${i.value / max * 100}%" title="${esc(i.label)}: ${fmt(i.value)}"></i></div>`).join("")}</div>`
+    + `<div class="axis">${items.map(i => `<span>${esc(i.label)}</span>`).join("")}</div>`;
+}
+function renderStats() {
+  const s = stats;
+  if (!s) { $("page").innerHTML = `<p class="empty">${t("loading")}</p>`; return; }
+  if (!s.runs && !s.tokens_total) { $("page").innerHTML = `<h2>${t("v_stats")}</h2><p class="empty">${t("s_empty")}</p>`; return; }
+  const W = Object.entries(s.warriors), maxTok = Math.max(1, ...W.map(([, w]) => w.tokens));
+  const per = s.saved.classify_cache_hits ? Math.round(s.saved.classify_cache_tokens / s.saved.classify_cache_hits) : 0;
+  $("page").innerHTML = `
+    <div class="figs">
+      <div><b>${fmt(s.tokens_total)}</b><span>${t("s_total")}</span></div>
+      <div><b>${fmt(s.tokens_orchestrator)}</b><span>${t("s_orch")}</span></div>
+      <div><b>${fmt(s.runs)}</b><span>${t("s_runs")}</span></div>
+      <div><b>${s.runs ? Math.round(s.ok / s.runs * 100) + "%" : "–"}</b><span>${t("s_success")}</span></div>
+      <div><b>${fmt(s.avg_attempts)}</b><span>${t("s_attempts")}</span></div>
+      <div><b style="color:var(--ok)">${fmt(s.saved.tokens)}</b><span>${t("s_saved")}</span></div>
+    </div>
+    <h2>${t("s_by_ai")}</h2>
+    <table><thead><tr><th>${t("s_ai")}</th><th class="n">${t("s_calls")}</th><th class="n">${t("s_okrate")}</th>
+      <th class="n">tokens</th><th class="n">${t("s_avg")}</th><th>${t("s_share")}</th></tr></thead><tbody>
+      ${W.map(([k, w]) => `<tr><td><i class="dot" style="--c:var(--${k})"></i> ${AI[k] || esc(k)}</td><td class="n">${fmt(w.calls)}</td>
+        <td class="n">${w.calls ? Math.round(w.ok / w.calls * 100) + "%" : "–"}</td><td class="n">${fmt(w.tokens)}</td>
+        <td class="n">${w.calls ? (w.avg_ms / 1000).toFixed(1) + " s" : "–"}</td>
+        <td class="bar"><div class="share" style="--c:var(--${k}); width:${w.tokens / maxTok * 100}%"></div></td></tr>`).join("")}
+    </tbody></table>
+    <div class="grid2">
+      <div><h2>${t("s_levels")}</h2>${bars(Object.entries(s.levels).map(([L, n]) => ({ label: L, value: n, color: `var(--${tierOf(+L).warrior})` })))}</div>
+      <div><h2>${t("s_days")}</h2>${Object.keys(s.days).length ? bars(Object.entries(s.days).map(([d, n]) => ({ label: d.slice(8) + "/" + d.slice(5, 7), value: n, color: "#7f8aa6" })))
+        : `<p class="empty">–</p>`}</div>
+    </div>
+    <h2>${t("s_savings")}</h2>
+    <ul class="lines">
+      <li>${t("s_cache", { n: fmt(s.saved.classify_cache_hits), t: fmt(s.saved.classify_cache_tokens) })}${per ? ` (${fmt(per)}/${t("s_calls").toLowerCase()})` : ""}</li>
+      <li>${t("s_skips", { n: fmt(s.saved.quota_skips), t: fmt(s.saved.quota_skip_tokens) })}</li>
+    </ul>
+    <button class="btn" id="statsRefresh">${t("refresh")}</button>`;
+  $("statsRefresh").onclick = () => refreshStats(true);
+}
+
+const NUMS = ["timeout_seconds", "classify_timeout_seconds", "max_parallel", "plan_max_subtasks", "quota_cooldown_minutes", "graphify_max_chars"];
+const BOOLS = ["cache_classification", "graphify"];
+const lvTxt = l => l === "auto" || l === undefined ? t("auto") : agentName(l);
+const stepTxt = s => `${esc(s.name || t("step"))} (${s.levels ? s.levels.map(lvTxt).join(" + ") : lvTxt(s.level)})`;
+function renderConfig() {
+  if (!cfg) { $("page").innerHTML = `<p class="empty">${t("loading")}</p>`; return; }
+  const S = cfg.strategies || {};
+  $("page").innerHTML = `
+    <h2>${t("c_strategy")}</h2><p class="help">${t("c_strategy_help")}</p>
+    <div class="opts">${Object.entries(S).map(([k, s]) => `<label class="opt"><input type="radio" name="strategy" value="${esc(k)}" ${k === cfg.strategy ? "checked" : ""}>
+      <b>${esc(k)}</b><p>${esc(s.description || "")}</p><div class="flow">${(s.steps || []).map(stepTxt).join(" → ")}</div></label>`).join("")}</div>
+    <div class="actions"><button class="btn primary" data-save="strategy">${t("save")}</button><span class="out" role="status"></span></div>
+    <h2>${t("c_custom")}</h2><p class="help">${t("c_custom_help")}</p>
+    <textarea class="code" id="stratJson" spellcheck="false" aria-label="${t("c_custom")}">${esc(JSON.stringify(S, null, 2))}</textarea>
+    <div class="actions"><button class="btn primary" data-save="strategies">${t("save")}</button><span class="out" role="status"></span></div>
+    <h2>${t("c_general")}</h2>
+    <div class="form">${NUMS.map(k => `<label>${t("f_" + k)}<input type="number" min="0" id="cf-${k}" value="${esc(cfg[k])}"></label>`).join("")}
+      ${BOOLS.map(k => `<label class="chk"><input type="checkbox" id="cf-${k}" ${cfg[k] ? "checked" : ""}>${t("f_" + k)}</label>`).join("")}</div>
+    <div class="actions"><button class="btn primary" data-save="general">${t("save")}</button><span class="out" role="status"></span></div>
+    <h2>${t("c_tiers")}</h2><p class="help">${t("c_tiers_help")}</p>
+    <textarea class="code" id="tiersJson" spellcheck="false" aria-label="${t("c_tiers")}">${esc(JSON.stringify(cfg.tiers, null, 2))}</textarea>
+    <div class="actions"><button class="btn primary" data-save="tiers">${t("save")}</button><span class="out" role="status"></span></div>`;
+}
+function applyConfig(c) {
+  cfg = c;
+  tiers = c.tiers.map(x => ({ name: x.name, warrior: x.warrior, agents: x.agents.map(a => a.name) }));
+  fillStrategies(); renderLive();
+}
+$("page").addEventListener("click", async ev => {
+  const b = ev.target.closest("[data-save]"); if (!b) return;
+  const out = b.parentElement.querySelector(".out"), which = b.dataset.save;
+  let body;
+  try {
+    if (which === "strategy") body = { strategy: (document.querySelector("input[name=strategy]:checked") || {}).value };
+    else if (which === "strategies") body = { strategies: JSON.parse($("stratJson").value) };
+    else if (which === "tiers") body = { tiers: JSON.parse($("tiersJson").value) };
+    else { body = {}; NUMS.forEach(k => body[k] = parseInt($("cf-" + k).value, 10) || 0); BOOLS.forEach(k => body[k] = $("cf-" + k).checked); }
+  } catch (err) { out.className = "out errmsg"; out.textContent = t("bad_json", { e: err.message }); return; }
+  b.disabled = true;
+  try { applyConfig((await post("/config", body)).config); out.className = "out okmsg"; out.textContent = t("saved");
+        if (which === "strategies") renderConfig(); }
+  catch (err) { out.className = "out errmsg"; out.textContent = err instanceof TypeError ? t("err_server") : err.message; }
+  b.disabled = false;
+});
+
+async function loadSkills() {
+  $("page").innerHTML = `<p class="empty">${t("loading")}</p>`;
+  try { renderSkills(await (await fetch("/skills")).json()); } catch { $("page").innerHTML = `<p class="errmsg">${t("err_server")}</p>`; }
+}
+function renderSkills(s) {
+  const have = new Set(s.installed.map(k => k.name));
+  $("page").innerHTML = `<div class="grid2"><div>
+    <h2>${t("k_installed")}</h2><p class="help">${t("k_installed_help")}</p>
+    ${s.installed.map(k => `<div class="skill"><div><span class="name">${esc(k.name)}</span></div>
+      <label class="side chk"><input type="checkbox" data-skill="${esc(k.name)}" ${k.enabled ? "checked" : ""}>${t("k_enabled")}</label>
+      <p class="meta num">${t("k_per_call", { n: fmt(k.tokens) })}</p>
+      <details><summary>${t("k_preview")}</summary><pre>${esc(k.preview)}</pre></details></div>`).join("")}
+    <h2 style="margin-top:26px">${t("k_custom")}</h2>
+    <div class="form"><label>${t("k_name")}<input type="text" id="skName" placeholder="minha-skill"></label>
+      <label>${t("k_url")}<input type="text" id="skUrl" placeholder="https://github.com/…/SKILL.md"></label></div>
+    <div class="actions"><button class="btn primary" id="skInstall">${t("k_install")}</button><span class="out" role="status"></span></div>
+  </div><div>
+    <h2>${t("k_hub")}</h2><p class="help">${t("k_hub_help")}</p>
+    ${s.hub.map(h => `<div class="skill"><div><span class="name">${esc(h.name)}</span><span class="tag">${esc(h.source)}</span>
+      <span class="tag">${esc(h.license)}</span>${h.heavy ? `<span class="tag">${t("k_heavy")}</span>` : ""}</div>
+      <div class="side">${have.has(h.name) ? `<span class="meta">${t("k_is_installed")}</span>`
+        : `<button class="btn" data-install="${esc(h.name)}" data-url="${esc(h.url)}">${t("k_install")}</button>`}</div>
+      <p>${esc(h.description)}</p></div>`).join("")}
+  </div></div>`;
+  $("page").querySelectorAll("[data-skill]").forEach(c => c.onchange = async () => {
+    const on = [...$("page").querySelectorAll("[data-skill]:checked")].map(x => x.dataset.skill);
+    try { applyConfig((await post("/config", { skills: on })).config); } catch (err) { c.checked = !c.checked; alert(err.message); }
+  });
+  const install = async (name, url, btn, out) => {
+    btn.disabled = true; btn.textContent = t("k_installing");
+    try { await post("/skills/install", { name, url }); loadSkills(); }
+    catch (err) { btn.disabled = false; btn.textContent = t("k_install"); if (out) { out.className = "out errmsg"; out.textContent = err.message; } else alert(err.message); }
+  };
+  $("page").querySelectorAll("[data-install]").forEach(b => b.onclick = () => install(b.dataset.install, b.dataset.url, b));
+  $("skInstall").onclick = () => install($("skName").value.trim(), $("skUrl").value.trim(), $("skInstall"), $("skInstall").nextElementSibling);
+}
+
+// ================= idioma, foco, demo =================
+function applyLang() {
+  document.documentElement.lang = LOCALE[lang];
+  document.querySelectorAll("[data-i18n]").forEach(el => el.textContent = t(el.dataset.i18n));
+  document.querySelectorAll("[data-i18n-ph]").forEach(el => el.placeholder = t(el.dataset.i18nPh));
+  document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); el.setAttribute("aria-label", el.title); });
+  $("lang").value = lang;
+  if (!$("chat").children.length || $("chat").querySelector(".empty"))
+    $("chat").innerHTML = `<p class="empty">${t("chat_empty")}</p>`;
+  renderLive();
+  if (view !== "live") setView(view);
+}
+$("lang").onchange = () => { lang = $("lang").value; localStorage.setItem("neural.lang", lang); applyLang(); };
 const toggleFocus = () => document.body.classList.toggle("focus");
 $("focusBtn").onclick = toggleFocus;
 addEventListener("keydown", e => { if (e.key.toLowerCase() === "h" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) toggleFocus(); });
-// Demo local: simula uma execução com escalonamento, sem servidor e sem gastar cota.
+// Demo local: duas tarefas ao mesmo tempo, uma escalando até o Opus. Sem servidor e sem gastar cota.
 $("demo").onclick = () => {
-  const id = "demo" + (Math.random() * 1e4 | 0), now = () => Date.now() / 1000, ev = (type, d) => onEvent({ v: 1, ts: now(), run: id, type, ...d });
-  const steps = [
-    [0, () => ev("task", { task: "Crie uma API de pagamentos com testes e documentação", cwd: "." })],
-    [200, () => ev("classify_start", {})],
-    [2600, () => ev("classified", { level: 3, raw: '{"level": 3, "reason": "Módulo de escopo fechado"}', tokens: 10400 })],
-    [3000, () => ev("dispatch", { attempt: 1, level: 3, tier: "Anjo", warrior: "gemini", agent: agentName(3) })],
-    [7600, () => ev("result", { attempt: 1, level: 3, warrior: "gemini", agent: agentName(3), status: "escalate", ms: 4600, tokens: 14200 })],
-    [8200, () => ev("dispatch", { attempt: 2, level: 6, tier: "Arcanjo", warrior: "chatgpt", agent: agentName(6) })],
-    [13400, () => ev("result", { attempt: 2, level: 6, warrior: "chatgpt", agent: agentName(6), status: "error", ms: 5200, tokens: 38100 })],
-    [14000, () => ev("dispatch", { attempt: 3, level: 9, tier: "Serafim", warrior: "claude", agent: agentName(9) })],
-    [20500, () => ev("result", { attempt: 3, level: 9, warrior: "claude", agent: agentName(9), status: "ok", ms: 6500, tokens: 71300 })],
-    [20700, () => ev("run_end", { status: "ok", attempts: 3, final_level: 9, tokens: 134000, ms: 20700,
-      answer: "(demo) API criada: rotas /payments, validação, 14 testes passando e README atualizado." })],
-  ];
-  steps.forEach(([t, f]) => setTimeout(f, t));
+  setView("live");
+  const tag = Math.random() * 1e4 | 0, A = "demoA" + tag, B = "demoB" + tag, now = () => Date.now() / 1000;
+  const ev = (run, type, d) => onEvent({ v: 1, ts: now(), run, type, demo: true, ...d });
+  const w = L => ({ level: L, tier: tierOf(L).name, warrior: tierOf(L).warrior, agent: agentName(L) });
+  [
+    [0, () => ev(A, "task", { task: t("demo_task"), cwd: "." })],
+    [200, () => ev(A, "classify_start", {})],
+    [2600, () => ev(A, "classified", { level: 3, raw: '{"level": 3}', tokens: 10400 })],
+    [3000, () => ev(A, "dispatch", { attempt: 1, ...w(3) })],
+    [3400, () => ev(B, "task", { task: t("demo_task2"), cwd: "." })],
+    [3500, () => ev(B, "classified", { level: 1, raw: "(cache)", tokens: 0, cached: true })],
+    [3800, () => ev(B, "dispatch", { attempt: 1, ...w(1) })],
+    [7000, () => ev(B, "result", { attempt: 1, ...w(1), status: "ok", ms: 3200, tokens: 10100 })],
+    [7200, () => ev(B, "run_end", { status: "ok", attempts: 1, final_level: 1, tokens: 10100, ms: 3800, answer: t("demo_answer2") })],
+    [7600, () => ev(A, "result", { attempt: 1, ...w(3), status: "escalate", ms: 4600, tokens: 14200 })],
+    [8200, () => ev(A, "dispatch", { attempt: 2, ...w(6) })],
+    [13400, () => ev(A, "result", { attempt: 2, ...w(6), status: "error", ms: 5200, tokens: 38100 })],
+    [14000, () => ev(A, "dispatch", { attempt: 3, ...w(9) })],
+    [20500, () => ev(A, "result", { attempt: 3, ...w(9), status: "ok", ms: 6500, tokens: 71300 })],
+    [20700, () => ev(A, "run_end", { status: "ok", attempts: 3, final_level: 9, tokens: 134000, ms: 20700, answer: t("demo_answer") })],
+  ].forEach(([ms, f]) => setTimeout(f, ms));
 };
 
-fetch("/config.json").then(r => r.json()).then(cfg => {
-  tiers = cfg.tiers.map(t => ({ name: t.name, warrior: t.warrior, agents: t.agents.map(a => a.name) }));
-  refreshLabels();
-}).catch(() => {});
+fetch("/config").then(r => r.json()).then(applyConfig).catch(() => {});
+refreshStats(true);
 if (location.protocol.startsWith("http")) {
   const es = new EventSource("/events");
   es.onopen = () => { connected = true; footer(); };
   es.onerror = () => { connected = false; footer(); };
   es.onmessage = m => { try { onEvent(JSON.parse(m.data)); } catch (err) { console.warn(err, m.data); } };
 }
-refreshLabels(); bars(); footer();
+applyLang();
 
 // ================= animação =================
-const tmp = new THREE.Color(), spark = new THREE.Color(0x9fb4ff), target = new THREE.Vector3();
+const tmp = new THREE.Color(), spark = new THREE.Color(0x8f9fcc), target = new THREE.Vector3();
 const clock = new THREE.Clock();
 let lastZap = 0;
 function frame() {
-  const t = clock.getElapsedTime(), now = performance.now();
-  lens.uniforms.time.value = t; lens.uniforms.kick.value *= 0.93;
-  neuronMat.size = 0.16 + 0.02 * Math.sin(t * 1.4);     // o cérebro "respira"
-  stars.rotation.y = t * 0.004;
-  // atividade espontânea + regiões ativas disparando na cor da IA
-  for (let k = 0; k < 4; k++) fire(Math.random() * N | 0, spark, 0.8);
-  const doZap = now - lastZap > 60; if (doZap) lastZap = now;
+  const tt = clock.getElapsedTime(), now = performance.now();
+  lens.uniforms.time.value = tt; lens.uniforms.kick.value *= 0.92;
+  neuronMat.size = 0.15 + 0.008 * Math.sin(tt * 1.2);     // o cérebro "respira", de leve
+  stars.rotation.y = tt * 0.003;
+  for (let k = 0; k < 2; k++) fire(Math.random() * N | 0, spark, 0.6);   // atividade espontânea
+  const doZap = now - lastZap > 110; if (doZap) lastZap = now;
   for (const n of Object.values(nodes)) {
-    const busy = busyState(n.state);
-    if (busy) for (let k = 0; k < 10; k++) fire(n.near[Math.random() * n.near.length | 0], n.color, 0.9);
-    const s = busy ? 2.1 + 0.6 * Math.sin(t * 8) : n.state === "idle" ? 1.15 : 1.6;
-    n.halo.scale.setScalar(s + n.flash * 2);
-    n.halo.material.opacity = busy ? 1 : n.state === "idle" ? 0.4 : 0.75;
-    tmp.copy(n.color).multiplyScalar(n.state === "idle" ? 0.6 : 1.15).lerp(n.flashColor, n.flash);
+    const busy = busyState(n);
+    if (busy) for (let k = 0; k < 4; k++) fire(n.near[Math.random() * n.near.length | 0], n.color, 0.7);
+    const s = busy ? 1.6 + 0.25 * Math.sin(tt * 4) : n.last === "idle" ? 1.0 : 1.25;
+    n.halo.scale.setScalar(s + n.flash * 1.2);
+    n.halo.material.opacity = busy ? 0.8 : n.last === "idle" ? 0.3 : 0.5;
+    tmp.copy(n.color).multiplyScalar(busy ? 1.0 : 0.6).lerp(n.flashColor, n.flash * 0.8);
     n.core.material.color.copy(tmp); n.halo.material.color.copy(tmp);
-    n.flash *= 0.965;
+    n.flash *= 0.95;
     const zapOn = busy && n.arcEdge && !reduce;
-    n.arcs.forEach((a, k) => { a.visible = zapOn && Math.random() > 0.08; if (zapOn && doZap) zap(a, n.arcEdge.curve, 0.5 + k * 0.25); });
+    n.arc.visible = zapOn;
+    if (zapOn && doZap) zap(n.arc, n.arcEdge.curve, 0.35);
   }
-  const thinking = nodes.orch.state === "pensando";
-  rings.forEach((r, k) => { const sp = (thinking ? 2.6 : 0.5) * (k % 2 ? -1 : 1);
-    r.rotation.x += 0.004 * sp * (k + 1); r.rotation.y += 0.006 * sp; r.material.opacity = thinking ? 0.95 : 0.45; });
-  // ondas de disparo pelas sinapses
-  for (let i = cascades.length - 1; i >= 0; i--) {
+  const thinking = busyState(nodes.orch);
+  rings.forEach((r, k) => { const sp = (thinking ? 1.6 : 0.4) * (k % 2 ? -1 : 1);
+    r.rotation.x += 0.004 * sp * (k + 1); r.rotation.y += 0.006 * sp; r.material.opacity = thinking ? 0.6 : 0.3; });
+  for (let i = cascades.length - 1; i >= 0; i--) {   // ondas de disparo pelas sinapses
     const c = cascades[i];
-    if (now - c.t < 55) continue;
+    if (now - c.t < 60) continue;
     c.t = now;
     const next = [];
-    for (const n of c.frontier) { fire(n, c.color, 1.1); for (const m of adj[n]) if (!c.seen.has(m) && next.length < c.cap) { c.seen.add(m); next.push(m); } }
+    for (const n of c.frontier) { fire(n, c.color, 0.9); for (const m of adj[n]) if (!c.seen.has(m) && next.length < c.cap) { c.seen.add(m); next.push(m); } }
     c.frontier = next;
     if (--c.hops <= 0 || !next.length) cascades.splice(i, 1);
   }
@@ -555,25 +1037,24 @@ function frame() {
   }
   neuronGeo.attributes.color.needsUpdate = true;
   for (let k = 0; k < pairs.length; k++) {
-    const n = pairs[k], h = Math.min(heat[n], 1);
+    const n = pairs[k], h = Math.min(heat[n], 1) * 0.7;
     synCol[k * 3] = SYN_BASE.r + fireCol[n * 3] * h; synCol[k * 3 + 1] = SYN_BASE.g + fireCol[n * 3 + 1] * h;
     synCol[k * 3 + 2] = SYN_BASE.b + fireCol[n * 3 + 2] * h;
   }
   synGeo.attributes.color.needsUpdate = true;
-  for (const e of Object.values(edges)) { e.line.material.opacity = e.base + e.glow * 0.8; e.glow *= 0.99; }
-  for (let i = pulses.length - 1; i >= 0; i--) {   // cometas com rastro
-    const p = pulses[i], u = Math.min(1, (now - p.t0) / p.dur), ease = u * u * (3 - 2 * u);
+  for (const e of Object.values(edges)) { e.line.material.opacity = e.base + e.glow * 0.45; e.glow *= 0.985; }
+  for (let i = pulses.length - 1; i >= 0; i--) {   // pulso viajando pela conexão
+    const p = pulses[i], u = Math.min(1, (now - p.t0) / p.dur), ease = 1 - (1 - u) ** 3;
     p.head.position.copy(p.edge.curve.getPoint(ease));
-    p.trail.forEach((s, k) => s.position.copy(p.edge.curve.getPoint(Math.max(0, ease - (k + 1) * 0.012))));
+    p.trail.forEach((s, k) => s.position.copy(p.edge.curve.getPoint(Math.max(0, ease - (k + 1) * 0.014))));
     if (u >= 1) { [p.head, ...p.trail].forEach(s => scene.remove(s)); pulses.splice(i, 1); p.onArrive && p.onArrive(); }
   }
   for (let i = waves.length - 1; i >= 0; i--) {    // ondas de choque
     const w = waves[i], u = (now - w.t0) / w.dur;
-    w.s.scale.setScalar(0.3 + w.size * (1 - (1 - u) ** 3)); w.s.material.opacity = Math.max(0, 1 - u);
+    w.s.scale.setScalar(0.3 + w.size * (1 - (1 - u) ** 3)); w.s.material.opacity = Math.max(0, 0.6 * (1 - u));
     if (u >= 1) { scene.remove(w.s); waves.splice(i, 1); }
   }
-  // a câmera se inclina suavemente para quem está trabalhando
-  target.copy(focusNode ? focusNode.g.position : new THREE.Vector3()).multiplyScalar(0.35);
+  target.copy(focusNode ? focusNode.g.position : new THREE.Vector3()).multiplyScalar(0.3);   // a câmera se inclina para quem trabalha
   controls.target.lerp(target, 0.02);
   controls.update();
   composer.render();
