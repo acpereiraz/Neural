@@ -34,7 +34,7 @@ class Base(unittest.TestCase):
         self.cfg = copy.deepcopy(neural.CONFIG)
         self.cfg["timeout_seconds"] = 20
         self.cfg.update(graphify=False, skills=[])
-        for p in (mock.patch.object(neural, "CONFIG", self.cfg), mock.patch.object(neural, "EVENTS", self.events), mock.patch.object(neural, "DB", self.tmp / "neural.db"),
+        for p in (mock.patch.object(neural, "CONFIG", self.cfg), mock.patch.object(neural, "EVENTS", self.events), mock.patch.object(neural, "DB", self.tmp / "neural.db"), mock.patch.object(neural, "SHADOW", self.tmp / "shadow"),
                   mock.patch.object(neural, "STATE", self.tmp / "state.json"),
                   mock.patch.object(neural, "LOCAL", self.tmp / "config.local.json"),
                   mock.patch.dict(os.environ, {"FAKE_LOG": str(self.log)})):
@@ -132,6 +132,33 @@ class Http(Base):
 
     def test_post_resume_unknown_plan_is_400(self):
         self.assertEqual(self.req("POST", "/resume", {"run": "nada"})[0], 400)
+
+    def test_undo_restores_run_changes_and_keeps_later_edits(self):
+        proj = self.proj
+        (proj / "a.txt").write_text("antes", encoding="utf-8")
+        (proj / "b.txt").write_text("antes", encoding="utf-8")
+        neural._ctx.run = "r1"
+        neural.emit("task", task="t", cwd=str(proj))
+        before = neural.snapshot(proj)
+        (proj / "a.txt").write_text("depois", encoding="utf-8")
+        (proj / "b.txt").write_text("depois", encoding="utf-8")
+        (proj / "novo.txt").write_text("criado", encoding="utf-8")
+        after = neural.snapshot(proj)
+        files = neural.changed(proj, before, after)
+        self.assertEqual(sorted(f["path"] for f in files), ["a.txt", "b.txt", "novo.txt"])
+        neural._ctx.run = "r1"
+        neural.emit("changes", before=before, after=after, files=files)
+        self.assertIn("+depois", neural.diff_of("r1"))
+        (proj / "b.txt").write_text("editado por você", encoding="utf-8")  # depois da execução
+        res = self.req("POST", "/undo", {"run": "r1"})
+        self.assertEqual(res[0], 200)
+        self.assertEqual(json.loads(res[1]), {"restored": ["a.txt", "novo.txt"], "kept": ["b.txt"]})
+        self.assertEqual((proj / "a.txt").read_text(encoding="utf-8"), "antes")
+        self.assertEqual((proj / "b.txt").read_text(encoding="utf-8"), "editado por você")
+        self.assertFalse((proj / "novo.txt").exists())
+        self.assertEqual(self.req("POST", "/undo", {"run": "r1"})[0], 400)  # já desfeita
+        self.assertEqual(self.req("POST", "/undo", {"run": "nada"})[0], 400)
+        self.assertFalse((proj / ".git").exists())  # o git sombra fica fora do projeto
 
     def test_post_unknown_route_is_404(self):
         self.assertEqual(self.req("POST", "/nada", {})[0], 404)

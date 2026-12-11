@@ -129,6 +129,7 @@
   .stop:hover { background:#24141a; }
   .stop.resume { border-color:#2b4a3a; color:#9fd7b5; }
   .stop.cont { border-color:#2b3a5a; color:#a9c1ee; }
+  .add { color:#7fc79a; } .del { color:#e08a92; }
   .doing { color:var(--dim); font-family:ui-monospace,Consolas,monospace; font-size:11px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .stop.cont:hover { background:#141a26; }
   #follow { display:flex; align-items:center; gap:8px; font-size:12px; color:#a9c1ee; margin-bottom:6px; }
@@ -377,7 +378,7 @@ const I18N = {
     w_folder: "Escolher pasta", w_folder_none: "Nenhuma pasta escolhida ainda.", ai_chip: "{n}/{t} IAs",
     p_add: "Adicionar pasta…", p_remove: "Tirar esta pasta da lista", p_ask: "Caminho da pasta do projeto:", p_none: "Escolha a pasta do projeto.",
     copy: "Copiar", copied: "Copiado", md_more: "Mostrar tudo", md_less: "Mostrar menos",
-    stop: "Parar", stop_title: "Parar esta execução e as partes dela", cont: "Continuar", cont_title: "Pergunta seguinte para a mesma IA, na mesma sessão", follow_with: "Continuando com {agent}: {t}", resume: "Retomar", resume_title: "Roda de novo só as partes que não terminaram", ev_resumed: "Retomando: {n} parte(s) já pronta(s), não rodam de novo", st_blocked: "precisa de você", ask_h: "A IA precisa de uma resposta sua", reply: "Responder", reply_prefix: "Resposta:", notif_ask: "Precisa de você", st_cancelled: "cancelada",
+    stop: "Parar", stop_title: "Parar esta execução e as partes dela", diff: "Diff", diff_title: "Ver o que esta execução mudou nos arquivos", undo: "Desfazer", undo_title: "Volta os arquivos que esta execução mudou (o que você editou depois fica)", files_n: "{n} arq.", undone: "Desfeito: {r} voltaram", undone_kept: "; {k} ficaram porque você editou depois",  cont: "Continuar", cont_title: "Pergunta seguinte para a mesma IA, na mesma sessão", follow_with: "Continuando com {agent}: {t}", resume: "Retomar", resume_title: "Roda de novo só as partes que não terminaram", ev_resumed: "Retomando: {n} parte(s) já pronta(s), não rodam de novo", st_blocked: "precisa de você", ask_h: "A IA precisa de uma resposta sua", reply: "Responder", reply_prefix: "Resposta:", notif_ask: "Precisa de você", st_cancelled: "cancelada",
     plan_after: "depois de {n}", notif_ok: "Tarefa concluída", notif_fail: "Tarefa não concluída", v_live: "Ao vivo", v_stats: "Estatísticas", v_config: "Configurações", v_skills: "Skills", lang: "Idioma",
     demo: "Demo", demo_title: "Simula duas execuções, sem gastar cota", focus: "Foco", focus_title: "Esconde os painéis (tecla H)",
     k_tokens: "tokens gastos", k_saved: "tokens economizados", k_runs: "execuções", k_ok: "sucesso", k_active: "agentes ativos",
@@ -438,7 +439,7 @@ const I18N = {
     w_folder: "Choose folder", w_folder_none: "No folder chosen yet.", ai_chip: "{n}/{t} AIs",
     p_add: "Add folder…", p_remove: "Remove this folder from the list", p_ask: "Project folder path:", p_none: "Choose the project folder.",
     copy: "Copy", copied: "Copied", md_more: "Show all", md_less: "Show less",
-    stop: "Stop", stop_title: "Stop this run and its parts", cont: "Continue", cont_title: "Follow-up to the same AI, in the same session", follow_with: "Continuing with {agent}: {t}", resume: "Resume", resume_title: "Runs again only the parts that did not finish", ev_resumed: "Resuming: {n} part(s) already done, not run again", st_blocked: "needs you", ask_h: "The AI needs an answer from you", reply: "Reply", reply_prefix: "Answer:", notif_ask: "Needs you", st_cancelled: "cancelled",
+    stop: "Stop", stop_title: "Stop this run and its parts", diff: "Diff", diff_title: "See what this run changed in the files", undo: "Undo", undo_title: "Reverts the files this run changed (your later edits stay)", files_n: "{n} files", undone: "Undone: {r} reverted", undone_kept: "; {k} kept because you edited them afterwards",  cont: "Continue", cont_title: "Follow-up to the same AI, in the same session", follow_with: "Continuing with {agent}: {t}", resume: "Resume", resume_title: "Runs again only the parts that did not finish", ev_resumed: "Resuming: {n} part(s) already done, not run again", st_blocked: "needs you", ask_h: "The AI needs an answer from you", reply: "Reply", reply_prefix: "Answer:", notif_ask: "Needs you", st_cancelled: "cancelled",
     plan_after: "after {n}", notif_ok: "Task done", notif_fail: "Task not done", v_live: "Live", v_stats: "Stats", v_config: "Settings", v_skills: "Skills", lang: "Language",
     demo: "Demo", demo_title: "Simulates two runs without spending quota", focus: "Focus", focus_title: "Hides the panels (H key)",
     k_tokens: "tokens spent", k_saved: "tokens saved", k_runs: "runs", k_ok: "success", k_active: "active agents",
@@ -499,7 +500,7 @@ const I18N = {
     w_folder: "Elegir carpeta", w_folder_none: "Aún no hay carpeta elegida.", ai_chip: "{n}/{t} IAs",
     p_add: "Añadir carpeta…", p_remove: "Quitar esta carpeta de la lista", p_ask: "Ruta de la carpeta del proyecto:", p_none: "Elige la carpeta del proyecto.",
     copy: "Copiar", copied: "Copiado", md_more: "Mostrar todo", md_less: "Mostrar menos",
-    stop: "Parar", stop_title: "Parar esta ejecución y sus partes", cont: "Continuar", cont_title: "Pregunta siguiente a la misma IA, en la misma sesión", follow_with: "Continuando con {agent}: {t}", resume: "Reanudar", resume_title: "Ejecuta de nuevo solo las partes que no terminaron", ev_resumed: "Reanudando: {n} parte(s) ya lista(s), no se repiten", st_blocked: "te necesita", ask_h: "La IA necesita una respuesta tuya", reply: "Responder", reply_prefix: "Respuesta:", notif_ask: "Te necesita", st_cancelled: "cancelada",
+    stop: "Parar", stop_title: "Parar esta ejecución y sus partes", diff: "Diff", diff_title: "Ver lo que esta ejecución cambió en los archivos", undo: "Deshacer", undo_title: "Revierte los archivos que esta ejecución cambió (lo que editaste después se queda)", files_n: "{n} arch.", undone: "Deshecho: {r} revertidos", undone_kept: "; {k} se quedaron porque los editaste después",  cont: "Continuar", cont_title: "Pregunta siguiente a la misma IA, en la misma sesión", follow_with: "Continuando con {agent}: {t}", resume: "Reanudar", resume_title: "Ejecuta de nuevo solo las partes que no terminaron", ev_resumed: "Reanudando: {n} parte(s) ya lista(s), no se repiten", st_blocked: "te necesita", ask_h: "La IA necesita una respuesta tuya", reply: "Responder", reply_prefix: "Respuesta:", notif_ask: "Te necesita", st_cancelled: "cancelada",
     plan_after: "después de {n}", notif_ok: "Tarea terminada", notif_fail: "Tarea no terminada", v_live: "En vivo", v_stats: "Estadísticas", v_config: "Configuración", v_skills: "Skills", lang: "Idioma",
     demo: "Demo", demo_title: "Simula dos ejecuciones sin gastar cuota", focus: "Enfoque", focus_title: "Oculta los paneles (tecla H)",
     k_tokens: "tokens gastados", k_saved: "tokens ahorrados", k_runs: "ejecuciones", k_ok: "éxito", k_active: "agentes activos",
@@ -829,6 +830,9 @@ function runRow(r) {
   return `<div class="run"><div class="t" title="${esc(r.task)}">${esc(r.task)}</div><div class="meta">${st}`
     + (r.strategy ? `<span>${esc(r.strategy)}</span>` : "") + (r.level ? `<span>${t("level")} ${r.level}</span>` : "") + steps
     + (r.tokens ? `<span class="num">${fmt(r.tokens)} tok</span>` : "")
+    + (r.changes?.length ? `<span class="num" title="${esc(r.changes.map(f => f.path).join("\n"))}">${t("files_n", { n: r.changes.length })} <span class="add">+${r.changes.reduce((a, f) => a + (f.add || 0), 0)}</span> <span class="del">−${r.changes.reduce((a, f) => a + (f.del || 0), 0)}</span></span>`
+      + `<button type="button" class="stop cont" data-diff="${esc(r.id)}" title="${esc(t("diff_title"))}">${esc(t("diff"))}</button>`
+      + (r.undone || r.status === "run" ? "" : `<button type="button" class="stop" data-undo="${esc(r.id)}" title="${esc(t("undo_title"))}">${esc(t("undo"))}</button>`) : "")
     + (r.status === "run" && r.doing ? `<span class="doing" title="${esc(r.doing)}">${esc(r.doing)}</span>` : "")
     + (r.status === "run" && !r.parent && !r.demo ? `<button type="button" class="stop" data-run="${esc(r.id)}" title="${esc(t("stop_title"))}">${esc(t("stop"))}</button>` : "")
     + (r.plan && !r.strategy && !r.parent && !r.demo && !r.resumedBy && (r.status === "fail" || NEUTRAL.has(r.status))
@@ -1084,6 +1088,11 @@ function onEvent(e) {
     case "action":  // S-01: o que a IA está fazendo agora
       if (r) r.doing = `${e.tool} ${e.target || ""}`.trim();
       log(`${r?.steps.at(-1)?.agent || e.warrior}: ${e.tool} ${e.target || ""}`, e.ts); break;
+    case "changes":  // X-03: arquivos que a execução mudou
+      if (r) r.changes = e.files; break;
+    case "undone":
+      if (r) r.undone = true;
+      log(t("undone", { r: e.restored.length }) + (e.kept.length ? t("undone_kept", { k: e.kept.join(", ") }) : ""), e.ts); break;
     case "step_skipped": log(t("ev_step_skipped", { name: trName("sn_", e.name || t("step")) }), e.ts); break;
     case "dispatch": {
       const n = nodes[e.level], from = r && r.last ? r.last : "orch", edge = edges[from + ">" + e.level];
@@ -1161,6 +1170,16 @@ $("runs").addEventListener("click", async e => {
   const b = e.target.closest(".stop");
   if (!b) return;
   if (b.dataset.follow) { setFollow(runs.get(b.dataset.follow)); $("msg").focus(); return; }
+  if (b.dataset.diff) {
+    try { const { diff } = await post("/diff", { run: b.dataset.diff }); say("brain", "```diff\n" + diff + "\n```"); }
+    catch (err) { formMsg(err.message, false); }
+    return;
+  }
+  if (b.dataset.undo) {
+    b.disabled = true;
+    try { await post("/undo", { run: b.dataset.undo }); } catch (err) { formMsg(err.message, false); b.disabled = false; }
+    return;
+  }
   b.disabled = true;
   try { await (b.dataset.resume ? post("/resume", { run: b.dataset.resume }) : post("/cancel", { run: b.dataset.run })); } catch (err) { formMsg(err.message, false); b.disabled = false; }
 });

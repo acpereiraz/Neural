@@ -26,6 +26,9 @@ if beh == "spawn":
     subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])  # inherits stdout/stderr
 if beh in ("sleep", "spawn"):
     time.sleep(30)
+if beh == "spawnwrite":  # a IA cria um arquivo na pasta do projeto
+    open("feito.txt", "w", encoding="utf-8").write("ok")
+    beh = "reply:feito"
 if beh == "sleep1":
     time.sleep(1)
     beh = "reply:feito"

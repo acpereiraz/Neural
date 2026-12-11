@@ -28,6 +28,7 @@ LOCAL = DATA / "config.local.json"  # o que você muda pela página; fica fora d
 STATE = DATA / "state.json"  # cache de classificação e IAs pausadas por cota
 SKILLS = ROOT / "skills"  # shortcut: skills instaladas pela página ficam na pasta do app; mover para DATA no instalador com atualização
 DB = DATA / "neural.db"  # eventos e chaves de envio (ADR-3); contém o texto das tarefas, não publique
+SHADOW = DATA / "shadow"  # X-01: um git por pasta de projeto, fora dela; o .git do projeto não é tocado
 EVENTS = DATA / "events.jsonl"  # formato antigo: importado para o DB na primeira abertura
 
 
@@ -509,10 +510,87 @@ def waiting(lock, reason):
         lock.release()
 
 
+SNAP_LOCKS = defaultdict(threading.Lock)  # duas execuções na mesma pasta não disputam o index do git sombra
+
+
+def git(cwd, *args, check=True):
+    d = SHADOW / hashlib.sha256(str(Path(cwd).resolve()).lower().encode()).hexdigest()[:16]
+    base = ["git", f"--git-dir={d}", f"--work-tree={cwd}", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false",
+            "-c", "gc.auto=0"]  # sem gc: as árvores das fotos não têm commit e seriam apagadas
+    if not d.exists():
+        d.parent.mkdir(parents=True, exist_ok=True)  # o git não cria a pasta-mãe do --git-dir
+        subprocess.run([*base, "init", "-q"], check=True, capture_output=True, timeout=60)
+    return subprocess.run([*base, *args], check=check, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=300, env=clean_env(), cwd=cwd).stdout  # caminhos relativos à pasta
+
+
+def snapshot(cwd):
+    """Foto da pasta (árvore do git sombra). None sem git ou se falhar: a tarefa roda igual, só sem desfazer."""
+    if not shutil.which("git"):
+        return None
+    try:
+        with SNAP_LOCKS[str(cwd)]:
+            git(cwd, "add", "-A")  # shortcut: pasta enorme sem .gitignore fica lenta na 1ª foto; respeita o .gitignore
+            return git(cwd, "write-tree").strip() or None
+    except (subprocess.SubprocessError, OSError):
+        return None
+
+
+def changed(cwd, a, b):
+    """X-03: arquivos que mudaram entre duas fotos, com linhas + e − (None em binário)."""
+    out = git(cwd, "diff", "--numstat", "-z", "--no-renames", a, b).split("\0")
+    files = []
+    for row in out:
+        if row.count("\t") == 2:
+            add, rem, path = row.split("\t")
+            files.append({"path": path, "add": int(add) if add.isdigit() else None,
+                          "del": int(rem) if rem.isdigit() else None})
+    return files
+
+
+def run_changes(run):
+    ev = [e for e in read_events() if e["run"] == run]
+    ch = next((e for e in ev if e["type"] == "changes"), None)
+    start = next((e for e in ev if e["type"] == "task"), None)
+    if not (ch and start and ch.get("files")):
+        raise ValueError("essa execução não mudou arquivos")
+    return start["cwd"], ch, any(e["type"] == "undone" for e in ev)
+
+
+def diff_of(run):
+    cwd, ch, _ = run_changes(run)
+    return git(cwd, "diff", "--no-renames", ch["before"], ch["after"])[:300_000]
+
+
+def undo(run):
+    """Volta os arquivos que a execução mudou. Arquivo editado depois dela fica como está (não perde trabalho seu)."""
+    cwd, ch, done = run_changes(run)
+    if done:
+        raise ValueError("essa execução já foi desfeita")
+    restored, kept = [], []
+    with SNAP_LOCKS[str(cwd)]:
+        for f in ch["files"]:
+            path, file = f["path"], Path(cwd) / f["path"]
+            now = git(cwd, "hash-object", "--", path).strip() if file.is_file() else ""
+            after = git(cwd, "rev-parse", "-q", "--verify", f"{ch['after']}:{path}", check=False).strip()
+            if now != after:
+                kept.append(path)
+                continue
+            if git(cwd, "rev-parse", "-q", "--verify", f"{ch['before']}:{path}", check=False).strip():
+                git(cwd, "checkout", ch["before"], "--", path)
+            else:
+                file.unlink(missing_ok=True)  # a execução criou: desfazer é apagar
+            restored.append(path)
+    _ctx.run = run
+    emit("undone", restored=restored, kept=kept)
+    return {"restored": restored, "kept": kept}
+
+
 def solve(task, cwd, level=None, parent=None, verify=None):
     with waiting(SLOTS, "queue"):  # no máximo max_parallel execuções ao mesmo tempo; as outras esperam na fila
         _ctx.run = run = uuid.uuid4().hex[:8]
         PARENTS[run] = parent
+        before = snapshot(cwd)
         try:
             if cancelled(run):  # o plano foi cancelado com esta parte ainda na fila: nem aparece
                 return 1, "cancelada"
@@ -525,6 +603,13 @@ def solve(task, cwd, level=None, parent=None, verify=None):
             return 1, f"erro interno: {e}"
         finally:
             PARENTS.pop(run, None)
+            after = before and snapshot(cwd)
+            if after:  # shortcut: execuções em paralelo na mesma pasta podem levar mudanças uma da outra
+                _ctx.run = run
+                with contextlib.suppress(subprocess.SubprocessError, OSError):
+                    files = changed(cwd, before, after) if after != before else []
+                    if files:
+                        emit("changes", before=before, after=after, files=files)
 
 
 def verify_ok(cmd, cwd):
@@ -1084,6 +1169,10 @@ class View(BaseHTTPRequestHandler):
                 if not data.get("run"):
                     raise ValueError("informe a execução")
                 return self.reply(200, {"ok": True, "killed": cancel(str(data["run"]))})
+            if self.path == "/undo":
+                return self.reply(200, undo(str(data.get("run", ""))))
+            if self.path == "/diff":
+                return self.reply(200, {"diff": diff_of(str(data.get("run", "")))})
             if self.path == "/resume":
                 info = resumable(str(data.get("run", "")))
                 if not info or not Path(info[1]).is_dir():
@@ -1094,7 +1183,7 @@ class View(BaseHTTPRequestHandler):
                 return self.reply(200, save_config(data))
             if self.path == "/skills/install":
                 return self.reply(200, install_skill(str(data.get("name", "")), str(data.get("url", ""))))
-        except ValueError as e:
+        except (ValueError, subprocess.SubprocessError) as e:
             return self.reply(400, {"error": str(e)})
         if self.path != "/task":
             return self.reply(404, {"error": "rota desconhecida"})

@@ -30,7 +30,7 @@ class E2E(unittest.TestCase):
         self.cfg = copy.deepcopy(neural.CONFIG)
         self.cfg["timeout_seconds"] = 20
         self.cfg.update(graphify=False, skills=[])
-        for p in (mock.patch.object(neural, "CONFIG", self.cfg), mock.patch.object(neural, "EVENTS", self.events), mock.patch.object(neural, "DB", self.tmp / "neural.db"),
+        for p in (mock.patch.object(neural, "CONFIG", self.cfg), mock.patch.object(neural, "EVENTS", self.events), mock.patch.object(neural, "DB", self.tmp / "neural.db"), mock.patch.object(neural, "SHADOW", self.tmp / "shadow"),
                   mock.patch.object(neural, "STATE", self.tmp / "state.json"),
                   mock.patch.dict(os.environ, {"FAKE_LOG": str(self.log)})):
             p.start()
@@ -166,6 +166,14 @@ class E2E(unittest.TestCase):
         front = next(c["stdin"] for c in self.calls("worker") if "frontend" in c["stdin"])
         self.assertIn("JÁ FEITO ANTES", front)
         self.assertIn("[1] backend\nfeito", front)
+
+    def test_each_run_records_its_file_changes(self):
+        self.setup_fakes(gemini=("spawnwrite", lvl(1)))
+        (self.proj / "x.txt").write_text("1", encoding="utf-8")
+        self.run_solve("t", level=1)
+        ch = self.evs("changes")[0]
+        self.assertEqual([f["path"] for f in ch["files"]], ["feito.txt"])
+        self.assertEqual(ch["run"], self.evs("task")[0]["run"])
 
     def test_continue_resumes_the_same_cli_session(self):
         self.setup_fakes(chatgpt=('reply:{"session_id": "sess-1234-abcd"} pronto', OK))
