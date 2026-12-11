@@ -11,7 +11,7 @@ sys.stdin.reconfigure(encoding="utf-8")  # parent sends utf-8
 sys.stdout.reconfigure(encoding="utf-8")
 tag, worker, classifier = sys.argv[1:4]
 prompt = sys.stdin.read() or (sys.argv[4] if len(sys.argv) > 4 else "")  # {prompt} via argumento
-role = "worker" if prompt.startswith("Você faz parte") else "classifier"
+role = "worker" if "Você faz parte" in prompt else "classifier"
 if os.environ.get("FAKE_LOG"):
     with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as f:
         f.write(json.dumps({"tag": tag, "role": role, "args": sys.argv[4:], "cwd": os.getcwd(),
@@ -25,4 +25,7 @@ if beh == "spawn":
     subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])  # inherits stdout/stderr
 if beh in ("sleep", "spawn"):
     time.sleep(30)
+if beh == "sleep1":
+    time.sleep(1)
+    beh = "reply:feito"
 print(beh[len("reply:"):])

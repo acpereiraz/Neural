@@ -29,7 +29,9 @@ class E2E(unittest.TestCase):
         self.proj.mkdir()
         self.cfg = copy.deepcopy(neural.CONFIG)
         self.cfg["timeout_seconds"] = 20
+        self.cfg.update(graphify=False, skills=[])
         for p in (mock.patch.object(neural, "CONFIG", self.cfg), mock.patch.object(neural, "EVENTS", self.events),
+                  mock.patch.object(neural, "STATE", self.tmp / "state.json"),
                   mock.patch.dict(os.environ, {"FAKE_LOG": str(self.log)})):
             p.start()
             self.addCleanup(p.stop)
@@ -58,8 +60,50 @@ class E2E(unittest.TestCase):
             with self.subTest(level=n):
                 self.events.unlink(missing_ok=True)
                 self.setup_fakes(gemini=(OK, lvl(n)))
-                self.assertEqual(self.run_solve(), (0, "feito"))
+                self.assertEqual(self.run_solve(f"tarefa {n}"), (0, "feito"))
                 self.assertEqual(self.dispatched(), [want])
+
+    def test_classification_cache_skips_second_call(self):
+        self.setup_fakes(gemini=(OK, lvl(2)))
+        self.run_solve("Mesma  Tarefa")
+        self.run_solve("mesma tarefa")  # normaliza caixa e espaços
+        self.assertEqual(len(self.calls("classifier")), 1)
+        self.assertEqual([e.get("cached", False) for e in self.evs("classified")], [False, True])
+        self.assertEqual(neural.stats()["saved"]["classify_cache_hits"], 1)
+
+    def test_quota_pauses_ai_for_next_runs(self):
+        self.setup_fakes(gemini=("fail:429 quota", lvl(2)))
+        self.run_solve("a")
+        self.run_solve("b")  # Gemini em pausa: não é chamado de novo
+        self.assertEqual([c["tag"] for c in self.calls("worker")], ["gemini", "chatgpt", "chatgpt"])
+        self.assertEqual(len(self.evs("skip")), 1)
+
+    def test_skills_are_injected_before_task(self):
+        self.setup_fakes()
+        self.cfg["skills"] = ["neural-core"]
+        self.run_solve("x", level=4)
+        self.assertTrue(self.calls("worker")[0]["stdin"].startswith("REGRAS DA EQUIPE:"))
+
+    def test_many_tasks_run_in_parallel(self):
+        self.setup_fakes(gemini=("sleep1", lvl(1)), chatgpt=("sleep1", OK))
+        t = __import__("time").time()
+        with contextlib.redirect_stderr(io.StringIO()):
+            results = neural.solve_many(["t1", "t2", "t3"], str(self.proj))
+        self.assertEqual([c for c, _ in results], [0, 0, 0])
+        self.assertLess(__import__("time").time() - t, 2.6)  # 3 tarefas de ~1s em paralelo
+        self.assertEqual(len({e["run"] for e in self.evs("task")}), 3)
+
+    def test_plan_splits_and_links_subtasks(self):
+        plan = 'reply:{"subtasks": ["parte A", "parte B"]}'
+        self.setup_fakes(gemini=(OK, plan))
+        self.cfg["warriors"]["gemini"]["cmd"][4] = plan
+        with contextlib.redirect_stderr(io.StringIO()):
+            code, answer = neural.solve_plan("tarefa grande", str(self.proj))
+        self.assertEqual(code, 0)
+        parent = self.evs("planned")[0]["run"]
+        self.assertEqual(self.evs("planned")[0]["subtasks"], ["parte A", "parte B"])
+        self.assertEqual({e["parent"] for e in self.evs("task")}, {parent})
+        self.assertIn("[2] parte B", answer)
 
     def test_unparseable_classification_falls_back_to_5(self):
         self.setup_fakes(gemini=(OK, "reply:lixo sem json"))

@@ -66,6 +66,15 @@
   },
   "timeout_seconds": 1800,
   "classify_timeout_seconds": 120,
+  "max_parallel": 3,
+  "plan_max_subtasks": 4,
+  "cache_classification": true,
+  "quota_cooldown_minutes": 30,
+  "graphify": true,
+  "graphify_max_chars": 2000,
+  "skills": [
+    "neural-core"
+  ],
   "tiers": [
     {
       "name": "Anjo",

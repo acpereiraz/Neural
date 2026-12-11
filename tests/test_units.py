@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from neural import agent_for, next_level, parse_level, status_of, tokens_of
+import neural
+from neural import agent_for, next_level, parse_level, parse_subtasks, status_of, tokens_of
 
 
 class Units(unittest.TestCase):
@@ -48,6 +49,26 @@ class Units(unittest.TestCase):
         codex_err = "codex\npong\ntokens used\n6,587"
         self.assertEqual(tokens_of({}, "pong", codex_err), ("pong", codex_err, 6587))
         self.assertEqual(tokens_of({"json": "result"}, "crash antes do json", ""), ("crash antes do json", "", None))
+
+    def test_parse_subtasks(self):
+        self.assertEqual(parse_subtasks('ok {"subtasks": ["a", " ", "b", "c"]}', 2), ["a", "b"])
+        self.assertEqual(parse_subtasks("sem json", 3), [])
+        self.assertEqual(parse_subtasks('{"subtasks": "não é lista"}', 3), [])
+
+    def test_save_config_rejects_unknown_or_wrong_type(self):
+        with self.assertRaises(ValueError):
+            neural.save_config({"chave_inventada": 1})
+        with self.assertRaises(ValueError):
+            neural.save_config({"max_parallel": "3"})
+
+    def test_install_skill_validates_name_and_url(self):
+        with self.assertRaises(ValueError):
+            neural.install_skill("../fora", "https://raw.githubusercontent.com/a/b/main/x.md")
+        with self.assertRaises(ValueError):
+            neural.install_skill("ok", "https://evil.example.com/x.md")
+
+    def test_skill_text_strips_frontmatter(self):
+        self.assertTrue(neural.skill_text("neural-core").startswith("- Vá direto"))
 
 
 if __name__ == "__main__":
