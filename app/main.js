@@ -44,7 +44,7 @@ function openWindow() {
     width: 1440, height: 900, minWidth: 960, minHeight: 600, show: false,
     backgroundColor: "#0b0d12", title: "Neural",
     titleBarStyle: "hidden", // a página desenha a barra; os botões do Windows continuam nativos (Snap funciona)
-    titleBarOverlay: { color: "#0b0d12", symbolColor: "#c9cfdb", height: 52 },
+    titleBarOverlay: { color: "#070a10", symbolColor: "#c9cfdb", height: 52 },  // a página manda o tema certo ao abrir
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false,
       // o Chromium do Electron não herda o idioma do Windows: a página escolhe pt/en/es por esta lista
       additionalArguments: ["--neural-langs=" + app.getPreferredSystemLanguages().join(",")] },
@@ -56,6 +56,9 @@ function openWindow() {
   win.once("ready-to-show", () => { if (!SMOKE) win.show(); });
   win.on("closed", () => { win = null; });
   win.loadURL(url);
+  // NEURAL_SMOKE_JS: roda um trecho antes da captura (ex.: fechar as boas-vindas, mudar o tema) para conferir telas
+  if (SMOKE && process.env.NEURAL_SMOKE_JS) win.webContents.once("did-finish-load", () =>
+    setTimeout(() => win.webContents.executeJavaScript(process.env.NEURAL_SMOKE_JS).catch(e => console.log("SMOKE_JS", e.message)), 800));
   if (SMOKE) win.webContents.once("did-finish-load", () => setTimeout(async () => {
     const img = await win.webContents.capturePage();
     require("node:fs").writeFileSync(path.join(app.getPath("temp"), "neural-smoke.png"), img.toPNG());
@@ -75,6 +78,12 @@ ipcMain.handle("pick-folder", async () => {
 ipcMain.handle("open-path", (_e, p) => typeof p === "string" && p ? shell.openPath(p) : "");
 ipcMain.handle("notify", (_e, title, body) => {
   if (Notification.isSupported() && !win?.isFocused()) new Notification({ title: String(title), body: String(body).slice(0, 200) }).show();
+});
+
+// os botões do Windows (minimizar, fechar) acompanham o tema da página
+ipcMain.handle("theme", (_e, dark) => {
+  win?.setTitleBarOverlay?.(dark ? { color: "#070a10", symbolColor: "#c9cfdb", height: 52 }
+                                 : { color: "#ffffff", symbolColor: "#20242b", height: 52 });
 });
 
 app.whenReady().then(startCore);

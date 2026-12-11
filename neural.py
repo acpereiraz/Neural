@@ -1128,13 +1128,14 @@ class View(BaseHTTPRequestHandler):
         if self.path in ("/stats", "/skills", "/config", "/doctor"):
             return self.reply(200, {"/stats": stats, "/skills": list_skills, "/config": lambda: CONFIG,
                                     "/doctor": check_clis}[self.path]())
-        if self.path.startswith("/vendor/"):  # three.js embutido: o app abre sem internet
+        if self.path.startswith("/vendor/"):  # three.js e fontes embutidos: o app abre sem internet
             base = (ROOT / "vendor").resolve()
             f = (ROOT / self.path.lstrip("/").split("?")[0]).resolve()
-            if f.is_relative_to(base) and f.is_file() and f.suffix == ".js":
+            kind = {".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2"}.get(f.suffix)
+            if f.is_relative_to(base) and f.is_file() and kind:  # three.js e as fontes da interface
                 body = f.read_bytes()
                 self.send_response(200)
-                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Content-Type", kind)
                 self.send_header("Cache-Control", "max-age=86400")
                 self.end_headers()
                 self.wfile.write(body)

@@ -7,4 +7,5 @@ contextBridge.exposeInMainWorld("neural", {
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
   openPath: p => ipcRenderer.invoke("open-path", p),
   notify: (title, body) => ipcRenderer.invoke("notify", title, body),
+  theme: dark => ipcRenderer.invoke("theme", !!dark),
 });

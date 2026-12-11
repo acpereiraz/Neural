@@ -199,7 +199,8 @@ class Http(Base):
         status, body = self.req("GET", "/vendor/three/build/three.module.js")
         self.assertEqual(status, 200)
         self.assertIn(b"REVISION", body[:5000])
-        for bad in ("/vendor/../neural.py", "/vendor/%2e%2e/neural.py", "/vendor/three/LICENSE", "/vendor/nada.js"):
+        self.assertEqual(self.req("GET", "/vendor/fonts/source-sans-3-latin-400-normal.woff2")[0], 200)
+        for bad in ("/vendor/fonts/LICENSE-source-sans-3", "/vendor/../neural.py", "/vendor/%2e%2e/neural.py", "/vendor/three/LICENSE", "/vendor/nada.js"):
             self.assertEqual(self.req("GET", bad)[0], 404, bad)
 
     def test_get_doctor_lists_each_ai(self):
