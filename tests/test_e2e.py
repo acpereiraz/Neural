@@ -172,6 +172,15 @@ class E2E(unittest.TestCase):
         self.assertEqual(len(self.evs("task")), 1)  # o frontend nem começou
         self.assertIn("não rodou", answer)
 
+    def test_stream_input_sends_the_task_as_one_json_line(self):
+        self.setup_fakes(gemini=(OK, lvl(1)))
+        self.cfg["warriors"]["gemini"]["stream_input"] = True
+        self.run_solve("tarefa com acento: ação")
+        sent = json.loads(self.calls("worker")[0]["stdin"])
+        self.assertEqual(sent["event"], "user")
+        self.assertTrue(sent["message"]["content"].endswith("tarefa com acento: ação"))
+        self.assertNotIn("tarefa com acento", " ".join(self.calls("worker")[0]["args"]))
+
     def test_unparseable_classification_falls_back_to_5(self):
         self.setup_fakes(gemini=(OK, "reply:lixo sem json"))
         self.assertEqual(self.run_solve()[0], 0)

@@ -53,6 +53,10 @@ class Units(unittest.TestCase):
         warm = '{"result": "ok", "usage": {"input_tokens": 9, "cache_creation_input_tokens": 7790, "cache_read_input_tokens": 15414, "output_tokens": 42}}'
         self.assertEqual(tokens_of({"json": "result"}, warm, ""), ("ok", "", 7841, 15414))  # cache separado
 
+    def test_tokens_of_agy_stream_json(self):
+        out = '{"event":"init","conversation_id":"e2","init":{"model":"gemini-4-hydrogen"}}\n{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","text_delta":"pong"}}\n{"event":"result","result":{"conversation_id":"e2","status":"SUCCESS","response":"pong\\n","usage":{"input_tokens":10014,"output_tokens":14,"thinking_tokens":12,"cache_read_tokens":0,"total_tokens":10028}}}'  # saída real do agy 2026-12 com --output-format stream-json
+        self.assertEqual(tokens_of({"json": "response"}, out, ""), ("pong\n", "", 10028, 0))
+
     def test_parse_subtasks(self):
         self.assertEqual(parse_subtasks('ok {"subtasks": ["a", " ", "b", "c"]}', 2), [("a", None, []), ("b", None, [])])
         self.assertEqual(parse_subtasks('{"subtasks": [{"task": "x", "level": 3}, {"task": "y", "level": 12}]}', 4),

@@ -3,14 +3,15 @@
     "gemini": {
       "cmd": [
         "agy",
-        "-p",
-        "{prompt}",
+        "--input-format",
+        "stream-json",
         "--output-format",
-        "json",
+        "stream-json",
         "--mode",
         "accept-edits",
         "--disable-slash-commands"
       ],
+      "stream_input": true,
       "json": "response",
       "install": "irm https://antigravity.google/cli/install.ps1 | iex   (macOS/Linux: curl -fsSL https://antigravity.google/cli/install.sh | bash)",
       "check": [

@@ -174,6 +174,12 @@ def tokens_of(spec, out, err):
             data = json.loads(out)
         except ValueError:
             data = None
+            for line in reversed(out.splitlines()):  # stream-json: a última linha {"event": "result"} tem o resumo
+                with contextlib.suppress(ValueError):
+                    ev = json.loads(line)
+                    if isinstance(ev, dict) and ev.get("event") == "result" and isinstance(ev.get("result"), dict):
+                        data = ev["result"]
+                        break
         if not isinstance(data, dict):
             return out, err, tokens, 0  # o CLI caiu antes de emitir o JSON: fica o texto cru
         usage = data.get("usage") or {}
@@ -227,9 +233,8 @@ def run_cli(warrior, args, prompt, cwd, timeout):
     if not exe:
         raise FileNotFoundError(f"CLI '{cmd[0]}' não está no PATH (instale e faça login, veja README.md)")
     env = clean_env()
-    # Prompt pelo stdin, salvo se o CLI só aceita argumento ({prompt}): só para .exe nativo,
-    # porque nos shims .cmd do npm o cmd.exe quebraria aspas.
-    # shortcut: argumento é limitado a ~32k caracteres no Windows; trocar por --input-format stream-json se estourar.
+    # Prompt pelo stdin; {prompt} no cmd (argumento) fica só para CLIs que não leem stdin: no Windows o argumento
+    # é limitado a ~32k caracteres e aparece na lista de processos.
     as_arg = "{prompt}" in cmd
     argv = [exe, *(prompt if a == "{prompt}" else a for a in cmd[1:]), *args]
     run = getattr(_ctx, "run", "")
@@ -242,6 +247,8 @@ def run_cli(warrior, args, prompt, cwd, timeout):
     try:
         if cancelled(run):  # o pedido chegou entre o teste acima e o registro do processo
             kill_tree(p)
+        if spec.get("stream_input"):  # agy: a tarefa vai pelo stdin, fora da lista de processos e do limite do argv
+            prompt = json.dumps({"event": "user", "message": {"content": prompt}}, ensure_ascii=False) + "\n"
         out, err = p.communicate(None if as_arg else prompt, timeout=timeout)
     except subprocess.TimeoutExpired:
         kill_tree(p)
