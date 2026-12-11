@@ -1,5 +1,6 @@
 """Neural: Gemini (Anjo) -> ChatGPT (Arcanjo) -> Claude (Serafim), via os CLIs logados nas assinaturas. Sem API."""
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -184,6 +185,40 @@ def tokens_of(spec, out, err):
     return out, err, tokens, cached
 
 
+PROCS, PARENTS, CANCELLED = {}, {}, set()  # por execução: processo vivo, execução-pai, pedidos de parada
+
+
+class Cancelled(Exception):
+    pass
+
+
+def cancelled(run):
+    """A execução, ou um pai dela (plano, estratégia), recebeu um pedido de parada."""
+    while run:
+        if run in CANCELLED:
+            return True
+        run = PARENTS.get(run)
+    return False
+
+
+def kill_tree(p):
+    # Matar só o cmd.exe do shim deixaria o node vivo, editando arquivos e segurando o pipe.
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+    else:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(p.pid, signal.SIGKILL)
+
+
+def cancel(run):
+    """Para a execução e as filhas dela agora; as que ainda estão na fila nem começam."""
+    CANCELLED.add(run)  # shortcut: o conjunto só cresce (um id por clique em Parar); limpar se virar serviço de longa duração
+    victims = [p for r, p in list(PROCS.items()) if cancelled(r)]
+    for p in victims:
+        kill_tree(p)
+    return len(victims)
+
+
 def run_cli(warrior, args, prompt, cwd, timeout):
     spec = CONFIG["warriors"][warrior]
     cmd = spec["cmd"]
@@ -197,19 +232,25 @@ def run_cli(warrior, args, prompt, cwd, timeout):
     # shortcut: argumento é limitado a ~32k caracteres no Windows; trocar por --input-format stream-json se estourar.
     as_arg = "{prompt}" in cmd
     argv = [exe, *(prompt if a == "{prompt}" else a for a in cmd[1:]), *args]
+    run = getattr(_ctx, "run", "")
+    if cancelled(run):
+        raise Cancelled
     p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
                          cwd=cwd, env=env, start_new_session=True)
+    PROCS[run] = p
     try:
+        if cancelled(run):  # o pedido chegou entre o teste acima e o registro do processo
+            kill_tree(p)
         out, err = p.communicate(None if as_arg else prompt, timeout=timeout)
     except subprocess.TimeoutExpired:
-        # Matar só o cmd.exe do shim deixaria o node vivo, editando arquivos e segurando o pipe.
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
-        else:
-            os.killpg(p.pid, signal.SIGKILL)
+        kill_tree(p)
         p.communicate()
         raise
+    finally:
+        PROCS.pop(run, None)
+    if cancelled(run):
+        raise Cancelled
     out, err, tokens, _ctx.cached = tokens_of(spec, out.strip(), err.strip())
     return p.returncode, out.strip(), err.strip(), tokens
 
@@ -277,12 +318,20 @@ def remember_level(task, level):
 
 def solve(task, cwd, level=None, parent=None, verify=None):
     with SLOTS:  # no máximo max_parallel execuções ao mesmo tempo; as outras esperam na fila
-        _ctx.run = uuid.uuid4().hex[:8]
+        _ctx.run = run = uuid.uuid4().hex[:8]
+        PARENTS[run] = parent
         try:
+            if cancelled(run):  # o plano foi cancelado com esta parte ainda na fila: nem aparece
+                return 1, "cancelada"
             return _solve(task, cwd, level, parent, verify)
+        except Cancelled:
+            emit("run_end", status="cancelled", attempts=0, final_level=None, tokens=0, answer="", ms=0)
+            return 1, "cancelada"
         except Exception as e:  # a live view e as estatísticas nunca ficam com uma execução "rodando" para sempre
             emit("run_end", status="error", attempts=0, final_level=None, tokens=0, answer=f"erro interno: {e}", ms=0)
             return 1, f"erro interno: {e}"
+        finally:
+            PARENTS.pop(run, None)
 
 
 def verify_ok(cmd, cwd):
@@ -305,6 +354,8 @@ def _solve(task, cwd, level, parent, verify=None):
     handoff, attempt, spent, t0 = "", 0, 0, time.time()
     context, rules = project_map(task, cwd), skills_block()
     while True:
+        if cancelled(_ctx.run):
+            raise Cancelled
         attempt += 1
         tier, agent = agent_for(level)
         who = dict(attempt=attempt, level=level, tier=tier["name"], warrior=tier["warrior"], agent=agent["name"])
@@ -442,7 +493,10 @@ def solve_strategy(task, cwd, level=None, name=None):
         _ctx.run = parent
         if code:
             break
-    emit("plan_end", status="ok" if code == 0 else "partial", subtasks=len(steps), answer=prev[-6000:])
+    if cancelled(parent):
+        code, prev = 1, ""
+    emit("plan_end", status="cancelled" if cancelled(parent) else "ok" if code == 0 else "partial",
+         subtasks=len(steps), answer=prev[-6000:])
     return code, prev
 
 
@@ -455,7 +509,7 @@ def solve_plan(task, cwd):
     try:
         _, out, _, tokens = run_cli(orch["warrior"], orch["args"], plan_prompt(n) + task, ROOT,
                                     CONFIG["classify_timeout_seconds"])
-    except (subprocess.TimeoutExpired, FileNotFoundError):
+    except (subprocess.TimeoutExpired, FileNotFoundError, Cancelled):
         out, tokens = "", None
     pairs = parse_subtasks(out, n) or [(task, None)]
     subs = [s for s, _ in pairs]
@@ -464,7 +518,10 @@ def solve_plan(task, cwd):
     _ctx.run = parent
     ok = all(code == 0 for code, _ in results)
     answer = "\n\n".join(f"[{i}] {sub}\n{res}" for i, (sub, (_, res)) in enumerate(zip(subs, results), 1))
-    emit("plan_end", status="ok" if ok else "partial", subtasks=len(subs), answer=answer[-6000:])
+    if cancelled(parent):
+        ok, answer = False, ""
+    emit("plan_end", status="cancelled" if cancelled(parent) else "ok" if ok else "partial",
+         subtasks=len(subs), answer=answer[-6000:])
     return (0 if ok else 1), answer
 
 
@@ -736,6 +793,10 @@ class View(BaseHTTPRequestHandler):
                 lv = data.get("level")
                 return self.reply(200, estimate(str(data.get("task", "")), data.get("strategy") or None,
                                                 int(lv) if lv and str(lv).isdigit() and 1 <= int(lv) <= 9 else None))
+            if self.path == "/cancel":
+                if not data.get("run"):
+                    raise ValueError("informe a execução")
+                return self.reply(200, {"ok": True, "killed": cancel(str(data["run"]))})
             if self.path == "/config":
                 return self.reply(200, save_config(data))
             if self.path == "/skills/install":

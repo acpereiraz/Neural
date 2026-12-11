@@ -312,6 +312,48 @@ class E2E(unittest.TestCase):
         self.run_solve()
         self.assertLess(__import__("time").time() - t, 15)
 
+    def wait_for(self, kind, n=1):
+        import time
+        for _ in range(200):
+            if self.events.exists() and len(self.evs(kind)) >= n:
+                return self.evs(kind)
+            time.sleep(0.05)
+        self.fail(f"evento {kind} não chegou")
+
+    def test_cancel_kills_the_cli_and_does_not_escalate(self):
+        import threading, time
+        self.setup_fakes(gemini=("spawn", lvl(1)))
+        th = threading.Thread(target=self.run_solve, kwargs={"level": 1})
+        th.start()
+        run = self.wait_for("dispatch")[0]["run"]
+        time.sleep(0.5)  # o processo já subiu
+        t = time.time()
+        self.assertEqual(neural.cancel(run), 1)
+        th.join(15)
+        self.assertFalse(th.is_alive())
+        self.assertLess(time.time() - t, 10)  # a árvore morreu: sem esperar os 30 s do neto
+        self.assertEqual(self.evs("run_end")[0]["status"], "cancelled")
+        self.assertEqual(len(self.evs("dispatch")), 1)  # parar não é falha: não sobe para a próxima IA
+
+    def test_cancel_parent_stops_running_and_queued_children(self):
+        import threading
+        self.cfg["max_parallel"] = 1
+        plan = 'reply:{"subtasks": ["parte A", "parte B"]}'
+        self.setup_fakes(gemini=("sleep", plan), chatgpt=("sleep", OK), claude=("sleep", OK))
+        with mock.patch.object(neural, "SLOTS", threading.BoundedSemaphore(1)):
+            out = []
+            th = threading.Thread(target=lambda: out.append(neural.solve_plan("tarefa grande", str(self.proj))))
+            with contextlib.redirect_stderr(io.StringIO()):
+                th.start()
+                self.wait_for("dispatch")
+                neural.cancel(self.evs("plan_start")[0]["run"])
+                th.join(15)
+        self.assertFalse(th.is_alive())
+        self.assertEqual(out[0][0], 1)
+        self.assertEqual(self.evs("plan_end")[0]["status"], "cancelled")
+        self.assertEqual(len(self.evs("task")), 1)  # a parte que estava na fila nem começou
+        self.assertEqual([e["status"] for e in self.evs("run_end")], ["cancelled"])
+
 
 if __name__ == "__main__":
     unittest.main()

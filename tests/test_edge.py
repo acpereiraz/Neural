@@ -113,6 +113,13 @@ class Http(Base):
     def test_post_unknown_route_is_404(self):
         self.assertEqual(self.req("POST", "/nada", {})[0], 404)
 
+    def test_post_cancel(self):
+        self.assertEqual(self.req("POST", "/cancel", {})[0], 400)
+        self.assertEqual(self.req("POST", "/cancel", {"run": "x"}, token=False)[0], 403)
+        self.addCleanup(neural.CANCELLED.discard, "nao-existe")
+        status, body = self.req("POST", "/cancel", {"run": "nao-existe"})
+        self.assertEqual((status, json.loads(body)), (200, {"ok": True, "killed": 0}))
+
     def test_post_task_dispatches_by_mode(self):
         base = {"task": "a\nb", "cwd": str(self.proj)}
         for mode, m in (("single", "solve_strategy"), ("plan", "solve_plan"), ("multi", "solve_many")):
