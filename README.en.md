@@ -392,6 +392,10 @@ tests/             37 tests and the fake CLI
 Each step becomes a line in `events.jsonl` (`task` → `classified` → `dispatch` → `result` … → `run_end`),
 which feeds the live view and `--stats`.
 
+## Roadmap
+
+What is missing, the ideas and the plan up to the installable Windows app (Electron) are in the [technical design document](docs/TDD.md) (Portuguese).
+
 ## License
 
 [MIT](LICENSE).

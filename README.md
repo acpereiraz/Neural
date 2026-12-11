@@ -389,6 +389,10 @@ tests/             37 testes e o CLI falso
 Cada passo vira uma linha em `events.jsonl` (`task` → `classified` → `dispatch` → `result` … → `run_end`), que
 alimenta a live view e o `--stats`.
 
+## Roteiro
+
+O que falta, as ideias e o plano até o app instalável para Windows (Electron) estão no [documento de design técnico](docs/TDD.md).
+
 ## Licença
 
 [MIT](LICENSE).
