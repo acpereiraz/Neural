@@ -9,7 +9,12 @@ import neural  # noqa: E402
 
 DIR = Path(__file__).parent / "contracts"
 # tokens novos e de cache medidos na gravação
-EXPECTED = {"agy-1.5.29": (10047, 0), "codex-0.176.0": (4347, 0), "claude-2.1.154": (13492, 0)}
+EXPECTED = {"agy-1.5.29": (10047, 0), "codex-0.176.0": (4347, 0), "claude-2.1.154": (13492, 0),
+            # streaming (S-01): "crie nota.txt com oi, leia e responda ok"
+            "agy-1.5.29-stream": (14660, 16132), "codex-0.176.0-stream": (4690, 27776),
+            "claude-2.1.154-stream": (6141, 21570)}
+ACTIONS = {"agy-1.5.29-stream": [("write_file", "nota.txt"), ("read_file", "nota.txt")],
+           "claude-2.1.154-stream": [("Write", "nota.txt"), ("Read", "nota.txt")]}
 
 
 class Contracts(unittest.TestCase):
@@ -19,7 +24,13 @@ class Contracts(unittest.TestCase):
             with self.subTest(d.relative_to(DIR).as_posix()):
                 out, err = ((d / k).read_text(encoding="utf-8").strip() for k in ("out", "err"))
                 answer, err, tokens, cached = neural.tokens_of(neural.CONFIG["warriors"][d.parent.name], out, err)
-                self.assertEqual(answer.strip(), "pong")
+                self.assertEqual(answer.strip(), "ok" if d.name.endswith("-stream") else "pong")
+                acts = [x for line in out.splitlines() for x in neural.actions_of(line)]
+                if d.name in ACTIONS:
+                    self.assertEqual(acts, ACTIONS[d.name])
+                elif d.name.endswith("-stream"):  # codex: o comando do PowerShell sem o caminho do executável
+                    self.assertEqual([k for k, _ in acts], ["command"])
+                    self.assertTrue(acts[0][1].startswith("Set-Content -LiteralPath 'nota.txt'"))
                 self.assertEqual(neural.status_of(0, answer, err), "ok")
                 self.assertEqual((tokens, cached), EXPECTED[d.name])
                 seen.add(d.parent.name)

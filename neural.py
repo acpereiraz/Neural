@@ -213,37 +213,89 @@ def status_of(rc, out, err):
     return next((kind for kind, pat in INFRA if re.search(pat, tail, re.I)), "error")
 
 
+def json_lines(out):
+    """Linhas JSON (objetos) da saída; o resto (texto, linha cortada) é ignorado."""
+    evs = []
+    for line in out.splitlines():
+        if line.lstrip().startswith("{"):
+            with contextlib.suppress(ValueError):
+                e = json.loads(line)
+                if isinstance(e, dict):
+                    evs.append(e)
+    return evs
+
+
 def tokens_of(spec, out, err):
     """Resposta, tokens novos e tokens lidos do cache. Cache conta bem menos no limite da assinatura, então fica
     separado: o prompt de sistema do Claude Code (~23 mil) é quase todo cache."""
-    # shortcut: o codex só imprime o total ('tokens used'); conta tudo como novo até ele separar o cache.
-    m = re.search(r"tokens used(?:\x1b\[[\d;]*m)?\s+([\d.,]+)", err)  # o codex novo pinta o rótulo com ANSI
-    tokens, cached = (int(re.sub(r"\D", "", m.group(1))) if m else None), 0
-    if spec.get("json"):
-        try:
-            data = json.loads(out)
-        except ValueError:
-            data = None
-            for line in reversed(out.splitlines()):  # stream-json: a última linha {"event": "result"} tem o resumo
-                with contextlib.suppress(ValueError):
-                    ev = json.loads(line)
-                    if isinstance(ev, dict) and ev.get("event") == "result" and isinstance(ev.get("result"), dict):
-                        data = ev["result"]
-                        break
-        if isinstance(data, dict) and data.get("event") == "result" and isinstance(data.get("result"), dict):
-            data = data["result"]  # stream-json de uma linha só
-        if not isinstance(data, dict):
-            return out, err, tokens, 0  # o CLI caiu antes de emitir o JSON: fica o texto cru
-        usage = data.get("usage") or {}
-        ints = {k: v for k, v in usage.items() if isinstance(v, int) and "token" in k}
-        cached = sum(v for k, v in ints.items() if "cache_read" in k or k.startswith("cached"))
-        total = usage.get("total_tokens") or sum(v for k, v in ints.items() if k.endswith("tokens") and k != "total_tokens")
-        tokens = (total - cached) if total else None
-        out, err = str(data.get(spec["json"]) or ""), "\n".join(filter(None, [err, str(data.get("error") or "")]))
-        denied = [d.get("display_name") or d.get("action") for d in data.get("denied_actions") or [] if isinstance(d, dict)]
-        if not out.strip() and denied:  # agy sem terminal nega comando e devolve vazio: sobe com o motivo, não mudo
-            out = f"ESCALAR: o CLI negou permissão para {', '.join(map(str, denied))} (o modo sem terminal não pergunta)"
-    return out, err, tokens, cached
+    m = re.search(r"tokens used(?:\x1b\[[\d;]*m)?\s+([\d.,]+)", err)  # codex em modo texto (versões antigas)
+    tokens = int(re.sub(r"\D", "", m.group(1))) if m else None
+    evs = json_lines(out)
+    turns = [e["usage"] for e in evs if e.get("type") == "turn.completed" and isinstance(e.get("usage"), dict)]
+    if turns:  # codex --json: input_tokens já inclui os do cache
+        said = [e["item"].get("text", "") for e in evs if e.get("type") == "item.completed"
+                and isinstance(e.get("item"), dict) and e["item"].get("type") == "agent_message"]
+        cached = sum(u.get("cached_input_tokens") or 0 for u in turns)
+        fresh = sum((u.get("input_tokens") or 0) + (u.get("output_tokens") or 0) for u in turns) - cached
+        return (said[-1] if said else ""), err, fresh, cached
+    if not spec.get("json"):
+        fails = [str(e.get("message") or (e.get("error") or {}).get("message", "")) for e in evs
+                 if e.get("type") in ("error", "turn.failed")]  # codex --json que caiu: o motivo vai para o status_of
+        return ("" if fails else out), "\n".join(filter(None, [err, *fails])), tokens, 0
+    data = next((e for e in reversed(evs) if e.get("event") == "result" or e.get("type") == "result"),
+                evs[0] if len(evs) == 1 else None)  # agy/claude stream-json; ou o JSON único do claude antigo
+    if data and data.get("event") == "result" and isinstance(data.get("result"), dict):
+        data = data["result"]
+    if not data:
+        return out, err, tokens, 0  # o CLI caiu antes de emitir o JSON: fica o texto cru
+    usage = data.get("usage") or {}
+    ints = {k: v for k, v in usage.items() if isinstance(v, int) and "token" in k}
+    cached = sum(v for k, v in ints.items() if "cache_read" in k or k.startswith("cached"))
+    if "total_tokens" in ints:  # agy: o total já vem sem o cache (medido: input + output, cache à parte)
+        fresh = ints["total_tokens"]
+    else:  # claude: soma tudo (cache_creation é token novo) menos o que foi lido do cache
+        fresh = sum(v for k, v in ints.items() if k.endswith("tokens")) - cached
+    out, err = str(data.get(spec["json"]) or ""), "\n".join(filter(None, [err, str(data.get("error") or "")]))
+    denied = [d.get("display_name") or d.get("action") for d in data.get("denied_actions") or [] if isinstance(d, dict)]
+    if not out.strip() and denied:  # agy sem terminal nega comando e devolve vazio: sobe com o motivo, não mudo
+        out = f"ESCALAR: o CLI negou permissão para {', '.join(map(str, denied))} (o modo sem terminal não pergunta)"
+    return out, err, (fresh or None), cached
+
+
+def short(v, n=90):
+    v = " ".join(str(v).split())
+    return v if len(v) <= n else v[:n - 1] + "…"
+
+
+def actions_of(line):
+    """S-01: o que a IA está fazendo agora, a partir de uma linha do streaming: [(ferramenta, alvo)]."""
+    try:
+        e = json.loads(line)
+    except ValueError:
+        return []
+    if not isinstance(e, dict):
+        return []
+    su = e.get("step_update")
+    if isinstance(su, dict) and su.get("step_type") == "tool" and su.get("state") == "ACTIVE":  # agy
+        params = (su.get("tool_info") or {}).get("parameters") or {}
+        target = next(iter(params.values()), "") if isinstance(params, dict) else ""
+        return [(su.get("tool_name", "tool"), Path(target).name if re.match(r"^[A-Za-z]:\\|/", str(target)) else short(target))]
+    if e.get("type") == "assistant":  # claude
+        out = []
+        for c in (e.get("message") or {}).get("content") or []:
+            if isinstance(c, dict) and c.get("type") == "tool_use":
+                inp = c.get("input") or {}
+                target = inp.get("file_path") or inp.get("command") or inp.get("pattern") or inp.get("path") or ""
+                out.append((c.get("name", "tool"), Path(target).name if inp.get("file_path") else short(target)))
+        return out
+    item = e.get("item")
+    if isinstance(item, dict):  # codex --json
+        if e.get("type") == "item.started" and item.get("type") == "command_execution":
+            cmd = re.sub(r'^"?[^"]*powershell(?:\.exe)?"?\s+-Command\s+', "", str(item.get("command", "")), flags=re.I)
+            return [("command", short(cmd.strip('"')))]
+        if e.get("type") == "item.completed" and item.get("type") == "file_change":
+            return [("edit", ", ".join(Path(str(c.get("path", ""))).name for c in item.get("changes") or []))]
+    return []
 
 
 PROCS, PARENTS, CANCELLED = {}, {}, set()  # por execução: processo vivo, execução-pai, pedidos de parada
@@ -306,11 +358,31 @@ def run_cli(warrior, args, prompt, cwd, timeout):
             kill_tree(p)
         if spec.get("stream_input"):  # agy: a tarefa vai pelo stdin, fora da lista de processos e do limite do argv
             prompt = json.dumps({"event": "user", "message": {"content": prompt}}, ensure_ascii=False) + "\n"
-        out, err = p.communicate(None if as_arg else prompt, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        kill_tree(p)
-        p.communicate()
-        raise
+        outs, errs = [], []
+
+        def pump(stream, into, live):
+            _ctx.run = run
+            for line in stream:
+                into.append(line)
+                for tool, target in (actions_of(line) if live else []):
+                    emit("action", warrior=warrior, tool=tool, target=target)  # S-01: o que a IA faz agora
+        readers = [threading.Thread(target=pump, args=(p.stdout, outs, True), daemon=True),
+                   threading.Thread(target=pump, args=(p.stderr, errs, False), daemon=True)]
+        for th in readers:
+            th.start()
+        with contextlib.suppress(OSError):  # o CLI pode fechar o stdin cedo
+            if not as_arg:
+                p.stdin.write(prompt)
+            p.stdin.close()
+        try:
+            p.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            kill_tree(p)
+            raise
+        finally:
+            for th in readers:
+                th.join(5)  # um neto que herdou o pipe não segura a resposta
+        out, err = "".join(outs), "".join(errs)
     finally:
         PROCS.pop(run, None)
     if cancelled(run):
@@ -320,7 +392,7 @@ def run_cli(warrior, args, prompt, cwd, timeout):
     return p.returncode, out.strip(), err.strip(), tokens
 
 
-SESSION = re.compile(r'(?:"(?:conversation|session)_id"\s*:\s*"|session id:\s*)([\w-]{8,})')
+SESSION = re.compile(r'(?:"(?:conversation|session|thread)_id"\s*:\s*"|session id:\s*)([\w-]{8,})')
 
 
 def session_of(text):

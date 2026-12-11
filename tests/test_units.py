@@ -64,6 +64,16 @@ class Units(unittest.TestCase):
         out = '{"event":"init","conversation_id":"e2","init":{"model":"gemini-4-hydrogen"}}\n{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","text_delta":"pong"}}\n{"event":"result","result":{"conversation_id":"e2","status":"SUCCESS","response":"pong\\n","usage":{"input_tokens":10014,"output_tokens":14,"thinking_tokens":12,"cache_read_tokens":0,"total_tokens":10028}}}'  # saída real do agy 2026-12 com --output-format stream-json
         self.assertEqual(tokens_of({"json": "response"}, out, ""), ("pong\n", "", 10028, 0))
 
+    def test_tokens_of_agy_total_already_excludes_cache(self):  # bug real: ficava negativo com cache
+        out = '{"event":"result","result":{"response":"ok","usage":{"input_tokens":14419,"output_tokens":241,"cache_read_tokens":16132,"total_tokens":14660}}}'
+        self.assertEqual(tokens_of({"json": "response"}, out, "")[2:], (14660, 16132))
+
+    def test_tokens_of_codex_json_failure_goes_to_err(self):
+        out = '{"type":"thread.started","thread_id":"t1"}\n{"type":"turn.failed","error":{"message":"You hit your usage limit"}}'
+        answer, err, _, _ = tokens_of({}, out, "")
+        self.assertEqual(answer, "")
+        self.assertEqual(neural.status_of(1, answer, err), "quota")
+
     def test_parse_subtasks(self):
         self.assertEqual(parse_subtasks('ok {"subtasks": ["a", " ", "b", "c"]}', 2), [("a", None, []), ("b", None, [])])
         self.assertEqual(parse_subtasks('{"subtasks": [{"task": "x", "level": 3}, {"task": "y", "level": 12}]}', 4),
@@ -77,12 +87,15 @@ class Units(unittest.TestCase):
 
     def test_session_of_each_cli_recorded_output(self):
         d = Path(__file__).parent / "contracts"
-        found = {p.parent.parent.name: neural.session_of((p.parent / "out").read_text(encoding="utf-8") + "\n"
+        found = {p.parent.name: neural.session_of((p.parent / "out").read_text(encoding="utf-8") + "\n"
                                                          + (p.parent / "err").read_text(encoding="utf-8"))
                  for p in d.glob("*/*/out")}
-        self.assertEqual(found, {"gemini": "4141e84d-76d8-4117-a389-ba5f8a1db0ea",
-                                 "chatgpt": "01a26589-6116-7622-b7ec-a8e5678b4731",
-                                 "claude": "71ab452a-f7cc-492a-9966-7e49a1564260"})
+        self.assertEqual(found, {"agy-1.5.29": "4141e84d-76d8-4117-a389-ba5f8a1db0ea",
+                                 "codex-0.176.0": "01a26589-6116-7622-b7ec-a8e5678b4731",
+                                 "claude-2.1.154": "71ab452a-f7cc-492a-9966-7e49a1564260",
+                                 "agy-1.5.29-stream": "221e13fb-ea03-4b48-a37c-98d65cb72c0e",
+                                 "codex-0.176.0-stream": "01a26590-994d-7772-9691-ec083e81457f",  # thread_id
+                                 "claude-2.1.154-stream": "93316daa-3444-4279-b4ca-4c86d5737da0"})
 
     def test_status_blocked(self):
         self.assertEqual(status_of(0, "BLOQUEADO: qual banco de dados?", ""), "blocked")

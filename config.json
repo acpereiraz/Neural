@@ -34,7 +34,8 @@
         "exec",
         "-s",
         "workspace-write",
-        "--skip-git-repo-check"
+        "--skip-git-repo-check",
+        "--json"
       ],
       "install": "npm install -g @openai/codex",
       "check": [
@@ -61,7 +62,8 @@
         "acceptEdits",
         "--strict-mcp-config",
         "--output-format",
-        "json",
+        "stream-json",
+        "--verbose",
         "--tools",
         "Read,Edit,Write,Bash,Glob,Grep"
       ],

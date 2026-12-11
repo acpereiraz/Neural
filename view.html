@@ -129,6 +129,7 @@
   .stop:hover { background:#24141a; }
   .stop.resume { border-color:#2b4a3a; color:#9fd7b5; }
   .stop.cont { border-color:#2b3a5a; color:#a9c1ee; }
+  .doing { color:var(--dim); font-family:ui-monospace,Consolas,monospace; font-size:11px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .stop.cont:hover { background:#141a26; }
   #follow { display:flex; align-items:center; gap:8px; font-size:12px; color:#a9c1ee; margin-bottom:6px; }
   #follow[hidden] { display:none; }
@@ -828,6 +829,7 @@ function runRow(r) {
   return `<div class="run"><div class="t" title="${esc(r.task)}">${esc(r.task)}</div><div class="meta">${st}`
     + (r.strategy ? `<span>${esc(r.strategy)}</span>` : "") + (r.level ? `<span>${t("level")} ${r.level}</span>` : "") + steps
     + (r.tokens ? `<span class="num">${fmt(r.tokens)} tok</span>` : "")
+    + (r.status === "run" && r.doing ? `<span class="doing" title="${esc(r.doing)}">${esc(r.doing)}</span>` : "")
     + (r.status === "run" && !r.parent && !r.demo ? `<button type="button" class="stop" data-run="${esc(r.id)}" title="${esc(t("stop_title"))}">${esc(t("stop"))}</button>` : "")
     + (r.plan && !r.strategy && !r.parent && !r.demo && !r.resumedBy && (r.status === "fail" || NEUTRAL.has(r.status))
       ? `<button type="button" class="stop resume" data-resume="${esc(r.id)}" title="${esc(t("resume_title"))}">${esc(t("resume"))}</button>` : "")
@@ -1079,6 +1081,9 @@ function onEvent(e) {
     case "context": log(t("ev_context", { n: fmt(e.chars) }), e.ts); break;
     case "skip": log(t("ev_skip", { agent: e.agent }), e.ts); break;
     case "waiting": log(t("ev_wait_" + e.reason), e.ts); break;
+    case "action":  // S-01: o que a IA está fazendo agora
+      if (r) r.doing = `${e.tool} ${e.target || ""}`.trim();
+      log(`${r?.steps.at(-1)?.agent || e.warrior}: ${e.tool} ${e.target || ""}`, e.ts); break;
     case "step_skipped": log(t("ev_step_skipped", { name: trName("sn_", e.name || t("step")) }), e.ts); break;
     case "dispatch": {
       const n = nodes[e.level], from = r && r.last ? r.last : "orch", edge = edges[from + ">" + e.level];
