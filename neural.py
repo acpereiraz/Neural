@@ -166,7 +166,7 @@ def tokens_of(spec, out, err):
     """Resposta, tokens novos e tokens lidos do cache. Cache conta bem menos no limite da assinatura, então fica
     separado: o prompt de sistema do Claude Code (~23 mil) é quase todo cache."""
     # shortcut: o codex só imprime o total ('tokens used'); conta tudo como novo até ele separar o cache.
-    m = re.search(r"tokens used\s+([\d.,]+)", err)
+    m = re.search(r"tokens used(?:\x1b\[[\d;]*m)?\s+([\d.,]+)", err)  # o codex novo pinta o rótulo com ANSI
     tokens, cached = (int(re.sub(r"\D", "", m.group(1))) if m else None), 0
     if spec.get("json"):
         try:
@@ -344,7 +344,7 @@ def _solve(task, cwd, level, parent, verify=None):
             pause_for_quota(tier["warrior"])
         # CLI que caiu sem dizer nada (rede, crash) não é culpa da tarefa: pula a IA sem motivo e sem gastar o Opus
         infra = status in ("quota", "auth", "missing") or (status == "error" and not out)
-        reason = re.sub(r"tokens used\s+[\d.,]+\s*$", "", out or err).strip()[-500:]
+        reason = re.sub(r"(?:\x1b\[[\d;]*m)?tokens used(?:\x1b\[[\d;]*m)?\s+[\d.,]+\s*$", "", out or err).strip()[-500:]
         _ctx.final = level
         if status == "ok" and classified and need != first:
             remember_level(task, need)

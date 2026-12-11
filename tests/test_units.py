@@ -47,6 +47,7 @@ class Units(unittest.TestCase):
         agy = '{"status": "ERROR", "response": "", "error": "quota exceeded", "usage": {"total_tokens": 7}}'
         self.assertEqual(tokens_of({"json": "response"}, agy, ""), ("", "quota exceeded", 7, 0))
         codex_err = "codex\npong\ntokens used\n6,587"
+        self.assertEqual(tokens_of({}, "ok", "x\n\x1b[2mtokens used\x1b[0m\n9,990")[2], 9990)  # codex com cor
         self.assertEqual(tokens_of({}, "pong", codex_err), ("pong", codex_err, 6587, 0))
         self.assertEqual(tokens_of({"json": "result"}, "crash antes do json", ""), ("crash antes do json", "", None, 0))
         warm = '{"result": "ok", "usage": {"input_tokens": 9, "cache_creation_input_tokens": 7790, "cache_read_input_tokens": 15414, "output_tokens": 42}}'
