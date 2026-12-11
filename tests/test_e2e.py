@@ -75,9 +75,9 @@ class E2E(unittest.TestCase):
     def test_quota_pauses_ai_for_next_runs(self):
         self.setup_fakes(gemini=("fail:429 quota", lvl(2)))
         self.run_solve("a")
-        self.run_solve("b")  # Gemini em pausa: não é chamado de novo
+        self.run_solve("b")  # Gemini em pausa: nem o orquestrador (Gemini) é chamado de novo
         self.assertEqual([c["tag"] for c in self.calls("worker")], ["gemini", "chatgpt", "chatgpt"])
-        self.assertEqual(len(self.evs("skip")), 1)
+        self.assertEqual(len(self.calls("classifier")), 1)
 
     def test_skills_are_injected_before_task(self):
         self.setup_fakes()
@@ -166,13 +166,49 @@ class E2E(unittest.TestCase):
         self.assertEqual([e["ok"] for e in self.evs("result")], [False, False, True])
 
     def test_all_fail_exit_1_last_chance_is_opus(self):
-        self.setup_fakes(gemini=("fail", lvl(1)), chatgpt=("fail", "fail"), claude=("fail", "fail"))
+        self.setup_fakes(gemini=(ESC, lvl(1)), chatgpt=(ESC, ESC), claude=(ESC, ESC))
         code, reason = self.run_solve()
         self.assertEqual(code, 1)
         self.assertEqual([d[0] for d in self.dispatched()], [1, 4, 7, 9])
-        self.assertEqual(len(self.calls("worker")), 4)
         self.assertEqual(self.evs("run_end")[0]["attempts"], 4)
+        self.assertIn("motivo-xyz", reason)
+
+    def test_silent_cli_crash_skips_ai_without_spending_opus(self):
+        self.setup_fakes(gemini=("fail", lvl(1)), chatgpt=("fail", "fail"), claude=("fail", "fail"))
+        code, reason = self.run_solve()
+        self.assertEqual(code, 1)
+        self.assertEqual([d[0] for d in self.dispatched()], [1, 4, 7])  # caiu sem resposta: não é culpa da tarefa
+        self.assertNotIn("Motivo", " ".join(c["stdin"] for c in self.calls("worker")))
         self.assertIn("boom", reason)
+
+    def test_escalar_can_jump_to_the_level_it_asks(self):
+        self.setup_fakes(gemini=("reply:ESCALAR: 8 precisa de muito contexto", lvl(1)))
+        self.assertEqual(self.run_solve()[0], 0)
+        self.assertEqual([d[0] for d in self.dispatched()], [1, 8])
+
+    def test_success_after_escalation_is_remembered(self):
+        self.setup_fakes(gemini=(ESC, lvl(2)))
+        self.run_solve("mesma")
+        self.run_solve("mesma")
+        self.assertEqual([d[0] for d in self.dispatched()], [2, 5, 5])  # 2ª vez vai direto ao nível que resolveu
+        self.assertEqual(len(self.calls("classifier")), 1)
+
+    def test_simple_task_is_triaged_locally(self):
+        self.setup_fakes()
+        self.run_solve("liste os arquivos .py")
+        self.assertEqual(self.calls("classifier"), [])
+        self.assertEqual(self.dispatched(), [(1, "gemini", "Hydrogen")])
+
+    def test_verify_cmd_failure_escalates(self):
+        self.setup_fakes(gemini=(OK, lvl(1)))
+        code, _ = self.run_verify(f'"{sys.executable}" -c "raise SystemExit(1)"')  # testes do projeto falham
+        self.assertEqual([d[0] for d in self.dispatched()], [1, 4, 7, 9])
+        self.assertEqual(self.evs("result")[0]["status"], "unverified")
+        self.assertEqual(code, 1)
+
+    def run_verify(self, cmd):
+        with contextlib.redirect_stderr(io.StringIO()):
+            return neural.solve("tarefa", str(self.proj), None, None, cmd)
 
     def test_handoff_reaches_next_ai(self):
         self.setup_fakes(gemini=(ESC, lvl(2)), chatgpt=(ESC, ESC))
@@ -213,7 +249,8 @@ class E2E(unittest.TestCase):
         self.assertEqual([d[0] for d in self.dispatched()], [1, 4])
         first = self.evs("result")[0]
         self.assertEqual((first["ok"], first["rc"], first["status"]), (False, -1, "timeout"))
-        self.assertIn("timed out", first["error"])
+        self.assertIn("Estourou o tempo", first["output"])
+        self.assertNotIn("argv", first["output"])
 
     def test_classifier_timeout_falls_back_to_5(self):
         self.cfg["classify_timeout_seconds"] = 2

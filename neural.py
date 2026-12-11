@@ -38,10 +38,13 @@ STRIP = re.compile(r"^(CLAUDE|ANTHROPIC_|OPENAI_|GOOGLE_GENAI_|GOOGLE_CLOUD_|"
                    r"(CODEX_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_APPLICATION_CREDENTIALS)$)", re.I)
 KEEP = {"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_OAUTH_TOKEN"}  # o token OAuth é do plano
 # Falhas de infraestrutura: não são culpa da tarefa, então não viram "motivo" para a próxima IA.
-INFRA = [("quota", r"usage limit|rate.?limit|\b429\b|RESOURCE_EXHAUSTED|quota|credit balance"),
-         ("auth", r"auth method|not logged in|log ?in again|/login|\b401\b|unauthori[sz]ed")]
+INFRA = [("quota", r"usage limit|rate.?limit (?:reached|exceeded|hit)|too many requests|\b429\b|RESOURCE_EXHAUSTED|"
+                   r"quota (?:exceeded|exhausted|reached)|exceeded your (?:current )?quota|credit balance"),
+         ("auth", r"auth method|not logged in|log ?in again|/login\b|\b401\b.{0,40}unauthori[sz]ed|unauthori[sz]ed.{0,40}\b401\b")]
+# Medido em 2026-12 com "pong" (tokens novos, sem cache): o piso de cada chamada quando ainda não há histórico.
+BASELINE = {"gemini": 10043, "chatgpt": 4361, "claude": 7841}
 WORKER_RULE = ("Você faz parte de uma equipe de IAs. Se a tarefa estiver além da sua capacidade, "
-               "responda apenas com uma linha começando por 'ESCALAR:' seguida do motivo. "
+               "responda apenas com uma linha 'ESCALAR: <nível 1-9 que ela exige> <motivo>'. "
                "Responda no idioma em que a tarefa foi escrita.\n\nTAREFA:\n")
 _ctx = threading.local()  # cada thread tem a própria execução (multitarefa)
 LOCK = threading.Lock()  # protege events.jsonl e state.json entre execuções paralelas
@@ -109,6 +112,23 @@ def project_map(task, cwd):
     return f"MAPA DO PROJETO (graphify, trecho relevante):\n{found}\n\n" if found else ""
 
 
+# Triagem local: pedidos curtos e simples vão direto ao nível 1 sem pagar a classificação (~10 mil tokens).
+SIMPLE = re.compile(r"^\W*(liste|listar|list|mostre|mostrar|show|qual|quais|what|which|o que|explique|explain|renomeie|"
+                    r"rename|conte|count|encontre|find|procure|search|leia|read|resuma|summari[sz]e|traduza|translate|"
+                    r"responda|answer|rode|run|execute|verifique|check|onde|where|como|how|diga|say|imprima|print)\b", re.I)
+HARD = re.compile(r"refator|refactor|arquitet|architect|bug|erro|error|falh|fail|segur|secur|test|migr|deploy|"
+                  r"banco|database|autentic|auth|perform|otimiz|optimi|concorr|race|deadlock|todo o projeto|"
+                  r"whole project|implement|crie|create|build|```", re.I)
+
+
+def triage(task):
+    """Nível 1 sem chamar ninguém quando a tarefa é curta, de uma linha, começa com um verbo simples e não tem
+    sinal de dificuldade. Na dúvida devolve None e o orquestrador decide."""
+    t = task.strip()
+    ok = CONFIG.get("triage", True) and len(t) <= 160 and "\n" not in t and SIMPLE.match(t) and not HARD.search(t)
+    return 1 if ok else None
+
+
 def agent_for(level):
     tier = CONFIG["tiers"][(level - 1) // 3]
     return tier, tier["agents"][(level - 1) % 3]
@@ -126,31 +146,46 @@ def next_level(level, infra=False):
     return 10 if infra or level == 9 else 9  # 10 = acabou
 
 
+def asked_level(out):
+    """Nível pedido no 'ESCALAR: <n> motivo', se houver."""
+    m = re.match(r"\W*ESCALAR:\s*([1-9])\b", out or "", re.I)
+    return int(m.group(1)) if m else None
+
+
 def status_of(rc, out, err):
     if rc == 0:
         return "escalate" if not out or re.match(r"\W*ESCALAR:", out, re.I) else "ok"
-    return next((kind for kind, pat in INFRA if re.search(pat, out + "\n" + err, re.I)), "error")
+    # Só o fim da saída: o texto de uma tarefa que fala de "quota" ou "401" não pode pausar a IA inteira.
+    tail = out[-600:] + "\n" + err[-1500:]
+    return next((kind for kind, pat in INFRA if re.search(pat, tail, re.I)), "error")
 
 
 def tokens_of(spec, out, err):
-    """Extrai resposta e total de tokens: JSON do agy/claude, rodapé 'tokens used' do codex."""
+    """Resposta, tokens novos e tokens lidos do cache. Cache conta bem menos no limite da assinatura, então fica
+    separado: o prompt de sistema do Claude Code (~23 mil) é quase todo cache."""
+    # shortcut: o codex só imprime o total ('tokens used'); conta tudo como novo até ele separar o cache.
     m = re.search(r"tokens used\s+([\d.,]+)", err)
-    tokens = int(re.sub(r"\D", "", m.group(1))) if m else None
+    tokens, cached = (int(re.sub(r"\D", "", m.group(1))) if m else None), 0
     if spec.get("json"):
         try:
             data = json.loads(out)
         except ValueError:
-            return out, err, tokens  # o CLI caiu antes de emitir JSON: fica o texto cru
+            data = None
+        if not isinstance(data, dict):
+            return out, err, tokens, 0  # o CLI caiu antes de emitir o JSON: fica o texto cru
         usage = data.get("usage") or {}
-        tokens = usage.get("total_tokens") or sum(v for k, v in usage.items()
-                                                  if k.endswith("tokens") and isinstance(v, int)) or None
+        ints = {k: v for k, v in usage.items() if isinstance(v, int) and "token" in k}
+        cached = sum(v for k, v in ints.items() if "cache_read" in k or k.startswith("cached"))
+        total = usage.get("total_tokens") or sum(v for k, v in ints.items() if k.endswith("tokens") and k != "total_tokens")
+        tokens = (total - cached) if total else None
         out, err = str(data.get(spec["json"]) or ""), "\n".join(filter(None, [err, str(data.get("error") or "")]))
-    return out, err, tokens
+    return out, err, tokens, cached
 
 
 def run_cli(warrior, args, prompt, cwd, timeout):
     spec = CONFIG["warriors"][warrior]
     cmd = spec["cmd"]
+    _ctx.cached = 0
     exe = shutil.which(cmd[0])
     if not exe:
         raise FileNotFoundError(f"CLI '{cmd[0]}' não está no PATH (instale e faça login, veja README.md)")
@@ -173,7 +208,7 @@ def run_cli(warrior, args, prompt, cwd, timeout):
             os.killpg(p.pid, signal.SIGKILL)
         p.communicate()
         raise
-    out, err, tokens = tokens_of(spec, out.strip(), err.strip())
+    out, err, tokens, _ctx.cached = tokens_of(spec, out.strip(), err.strip())
     return p.returncode, out.strip(), err.strip(), tokens
 
 
@@ -187,6 +222,14 @@ def classify(task):
     if hit:  # mesma tarefa já classificada: economiza a chamada inteira (~10 mil tokens no agy)
         emit("classified", level=hit, raw="(cache)", ms=int((time.time() - t) * 1000), tokens=0, cached=True)
         return hit
+    quick = triage(task)
+    if quick:
+        emit("classified", level=quick, raw="(triagem local)", ms=0, tokens=0, triaged=True)
+        return quick
+    if st.get("cooldown", {}).get(orch["warrior"], 0) > time.time():  # orquestrador sem cota: nem tenta
+        emit("classify_failed", rc=-1, output="", error="orquestrador sem cota")
+        emit("classified", level=5, raw="(orquestrador sem cota)", ms=0, tokens=0)
+        return 5
     try:
         # cwd=ROOT: fora do projeto o classificador não carrega GEMINI.md nem sai lendo arquivos (tokens à toa).
         rc, out, err, tokens = run_cli(orch["warrior"], orch["args"], rubric + task, ROOT,
@@ -194,6 +237,8 @@ def classify(task):
     except (subprocess.TimeoutExpired, FileNotFoundError) as e:
         rc, out, err, tokens = -1, "", str(e), None
     level = parse_level(out)
+    if level is None and status_of(rc, out, err) == "quota":
+        pause_for_quota(orch["warrior"])
     if level is None:
         emit("classify_failed", rc=rc, output=out[-1000:], error=err[-1000:])
         level = 5  # na dúvida, meio da escala; o escalonamento sobe se precisar
@@ -204,22 +249,59 @@ def classify(task):
             if len(cache) > 500:
                 cache.pop(next(iter(cache)))
         update_state(remember)
-    emit("classified", level=level, raw=out[-500:], ms=int((time.time() - t) * 1000), tokens=tokens)
+    emit("classified", level=level, raw=out[-500:], ms=int((time.time() - t) * 1000), tokens=tokens,
+         cache_tokens=getattr(_ctx, "cached", 0))
     return level
 
 
-def solve(task, cwd, level=None, parent=None):
+def pause_for_quota(warrior):
+    pause = time.time() + 60 * CONFIG.get("quota_cooldown_minutes", 30)
+    update_state(lambda s: s.setdefault("cooldown", {}).__setitem__(warrior, pause))
+
+
+def remember_level(task, level):
+    """Guarda o nível que de fato resolveu: a mesma tarefa de novo vai direto para ele."""
+    if not CONFIG.get("cache_classification", True):
+        return
+
+    def put(s):
+        cache = s.setdefault("classify_cache", {})
+        cache.pop(task_key(task), None)
+        cache[task_key(task)] = level
+        if len(cache) > 500:
+            cache.pop(next(iter(cache)))
+    update_state(put)
+
+
+def solve(task, cwd, level=None, parent=None, verify=None):
     with SLOTS:  # no máximo max_parallel execuções ao mesmo tempo; as outras esperam na fila
         _ctx.run = uuid.uuid4().hex[:8]
-        return _solve(task, cwd, level, parent)
+        try:
+            return _solve(task, cwd, level, parent, verify)
+        except Exception as e:  # a live view e as estatísticas nunca ficam com uma execução "rodando" para sempre
+            emit("run_end", status="error", attempts=0, final_level=None, tokens=0, answer=f"erro interno: {e}", ms=0)
+            return 1, f"erro interno: {e}"
 
 
-def _solve(task, cwd, level, parent):
+def verify_ok(cmd, cwd):
+    """Roda o comando de verificação do projeto (ex.: os testes). 0 tokens: um 'ok' falso não passa."""
+    try:
+        p = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=CONFIG["timeout_seconds"], env=clean_env())
+    except subprocess.TimeoutExpired:
+        return False, f"a verificação '{cmd}' passou do tempo"
+    return p.returncode == 0, (p.stdout + "\n" + p.stderr).strip()[-500:]
+
+
+def _solve(task, cwd, level, parent, verify=None):
     emit("task", task=task[:2000], cwd=str(cwd), parent=parent)
-    if level is None:
+    verify = verify if verify is not None else CONFIG.get("verify_cmd", "")
+    classified = level is None
+    if classified:
         level = classify(task)
+    first = level
     handoff, attempt, spent, t0 = "", 0, 0, time.time()
-    context = project_map(task, cwd)
+    context, rules = project_map(task, cwd), skills_block()
     while True:
         attempt += 1
         tier, agent = agent_for(level)
@@ -238,22 +320,31 @@ def _solve(task, cwd, level, parent):
         print(f"[{tier['name']} {level} / {agent['name']}] trabalhando...", file=sys.stderr)
         t = time.time()
         try:
-            rc, out, err, tokens = run_cli(tier["warrior"], agent["args"], skills_block() + context + WORKER_RULE + task + handoff,
+            rc, out, err, tokens = run_cli(tier["warrior"], agent["args"], rules + context + WORKER_RULE + task + handoff,
                                            cwd,
                                            CONFIG["timeout_seconds"])
             status = status_of(rc, out, err)
-        except subprocess.TimeoutExpired as e:
-            rc, out, err, tokens, status = -1, "", str(e), None, "timeout"
+            if status == "ok" and verify:
+                passed, log = verify_ok(verify, cwd)
+                if not passed:
+                    status, out = "unverified", f"A verificação '{verify}' falhou:\n{log}"
+        except subprocess.TimeoutExpired:
+            # o str() da exceção traz o argv, que no agy é o prompt inteiro: não serve de motivo
+            rc, out, err, tokens, status = -1, f"Estourou o tempo de {CONFIG['timeout_seconds']} s.", "", None, "timeout"
         except FileNotFoundError as e:
             rc, out, err, tokens, status = -1, "", str(e), None, "missing"
         emit("result", status=status, ok=status == "ok", rc=rc, ms=int((time.time() - t) * 1000), tokens=tokens,
-             output=out[-2000:], error=err[-1000:], **who)
+             cache_tokens=getattr(_ctx, "cached", 0), output=out[-2000:], error=err[-1000:], **who)
+        _ctx.cached = 0
         spent += tokens or 0
         if status == "quota":
-            pause = time.time() + 60 * CONFIG.get("quota_cooldown_minutes", 30)
-            update_state(lambda s: s.setdefault("cooldown", {}).__setitem__(tier["warrior"], pause))
-        infra = status in ("quota", "auth", "missing")
-        reason = (out or err)[-500:]
+            pause_for_quota(tier["warrior"])
+        # CLI que caiu sem dizer nada (rede, crash) não é culpa da tarefa: pula a IA sem motivo e sem gastar o Opus
+        infra = status in ("quota", "auth", "missing") or (status == "error" and not out)
+        reason = re.sub(r"tokens used\s+[\d.,]+\s*$", "", out or err).strip()[-500:]
+        _ctx.final = level
+        if status == "ok" and classified and level != first:
+            remember_level(task, level)
         if status == "ok" or next_level(level, infra) > 9:
             emit("run_end", status=status, attempts=attempt, final_level=level, tokens=spent,
                  answer=(out if status == "ok" else reason)[-4000:],
@@ -263,27 +354,40 @@ def _solve(task, cwd, level, parent):
         if not infra:
             # Só o motivo, não a saída inteira: a próxima IA não refaz o diagnóstico nem paga pelo texto todo.
             handoff = f"\n\nA tentativa anterior ({agent['name']}) não resolveu. Motivo: {reason}"
-        level = next_level(level, infra)
+        wanted = asked_level(out) if status == "escalate" else None
+        level = max(next_level(level, infra), wanted or 0) if (wanted or 0) <= 9 else next_level(level, infra)
 
 
-PLAN_RULE = ("Divida a TAREFA em no máximo {n} subtarefas INDEPENDENTES, que possam rodar em paralelo sem "
-             "mexer nos mesmos arquivos. Cada subtarefa deve ser autocontida. Se não fizer sentido dividir, "
-             "devolva só a tarefa original. Responda SOMENTE com JSON em uma linha: "
-             '{{"subtasks": ["...", "..."]}}' + "\n\nTAREFA:\n")
+PLAN_RULE = ("\nEm vez de um nível só: divida a TAREFA em no máximo {n} subtarefas INDEPENDENTES, que possam rodar "
+             "em paralelo sem mexer nos mesmos arquivos, cada uma autocontida, e dê o nível de cada uma pela escala "
+             "acima. Se não fizer sentido dividir, devolva só a tarefa original com o nível dela. Responda SOMENTE "
+             'com JSON em uma linha: {{"subtasks": [{{"task": "...", "level": 1}}]}}' + "\n\nTAREFA:\n")
+
+
+def plan_prompt(n):
+    """A escala da rubrica + o pedido de divisão: uma chamada só planeja e classifica todas as partes."""
+    scale = (ROOT / "rubrica.md").read_text(encoding="utf-8").split("Responda SOMENTE")[0]
+    return scale + PLAN_RULE.format(n=n)
 
 
 def parse_subtasks(text, n):
+    """[(texto, nível ou None)]; aceita também a lista simples de textos."""
     m = re.search(r"\{.*\}", text, re.S)
     try:
         subs = json.loads(m.group())["subtasks"] if m else []
     except (ValueError, KeyError, TypeError):
         subs = []
-    return [str(t).strip() for t in subs if str(t).strip()][:n] if isinstance(subs, list) else []
+    out = []
+    for item in subs if isinstance(subs, list) else []:
+        task, lv = (item.get("task"), item.get("level")) if isinstance(item, dict) else (item, None)
+        if str(task or "").strip():
+            out.append((str(task).strip(), lv if type(lv) is int and 1 <= lv <= 9 else None))
+    return out[:n]
 
 
 def solve_many(tasks, cwd, parent=None, levels=None):
     """Várias tarefas ao mesmo tempo, cada uma classificada (ou no nível dado) e roteada para a sua IA."""
-    with ThreadPoolExecutor(max(1, len(tasks))) as ex:
+    with ThreadPoolExecutor(max(1, min(len(tasks), CONFIG.get("max_parallel", 3)))) as ex:
         return list(ex.map(lambda t, lv: solve(t, cwd, lv, parent), tasks, levels or [None] * len(tasks)))
 
 
@@ -312,7 +416,7 @@ def solve_strategy(task, cwd, level=None, name=None):
     _ctx.run = parent = uuid.uuid4().hex[:8]
     emit("plan_start", task=task[:2000], cwd=str(cwd), strategy=name)
     emit("planned", subtasks=[s.get("name") or f"Etapa {i}" for i, s in enumerate(steps, 1)], strategy=name, tokens=0)
-    prev, code = "", 0
+    prev, code, base = "", 0, level
     for i, s in enumerate(steps):
         prompt = task if not (s.get("role") or prev) else (
             (s.get("role", "") + "\n\n") + "TAREFA ORIGINAL:\n" + task
@@ -322,7 +426,10 @@ def solve_strategy(task, cwd, level=None, name=None):
             code = min(c for c, _ in results)
             prev = "\n\n".join(f"[Proposta {j}]\n{o}" for j, (_, o) in enumerate(results, 1))
         else:
-            code, prev = solve(prompt, cwd, lv_of(s.get("level")) or (level if i == 0 else None), parent)
+            # etapa "auto" depois da 1ª herda o nível final da 1ª: reclassificar o prompt composto nunca bate no cache
+            _ctx.final = None
+            code, prev = solve(prompt, cwd, lv_of(s.get("level")) or base, parent)
+            base = base or getattr(_ctx, "final", None)
         _ctx.run = parent
         if code:
             break
@@ -337,13 +444,14 @@ def solve_plan(task, cwd):
     emit("plan_start", task=task[:2000], cwd=str(cwd))
     t = time.time()
     try:
-        _, out, _, tokens = run_cli(orch["warrior"], orch["args"], PLAN_RULE.format(n=n) + task, ROOT,
+        _, out, _, tokens = run_cli(orch["warrior"], orch["args"], plan_prompt(n) + task, ROOT,
                                     CONFIG["classify_timeout_seconds"])
     except (subprocess.TimeoutExpired, FileNotFoundError):
         out, tokens = "", None
-    subs = parse_subtasks(out, n) or [task]
-    emit("planned", subtasks=subs, tokens=tokens, ms=int((time.time() - t) * 1000))
-    results = solve_many(subs, cwd, parent)
+    pairs = parse_subtasks(out, n) or [(task, None)]
+    subs = [s for s, _ in pairs]
+    emit("planned", subtasks=subs, levels=[lv for _, lv in pairs], tokens=tokens, ms=int((time.time() - t) * 1000))
+    results = solve_many(subs, cwd, parent, [lv for _, lv in pairs])
     _ctx.run = parent
     ok = all(code == 0 for code, _ in results)
     answer = "\n\n".join(f"[{i}] {sub}\n{res}" for i, (sub, (_, res)) in enumerate(zip(subs, results), 1))
@@ -380,19 +488,21 @@ def read_events():
     if not EVENTS.exists():
         return []
     out = []
-    for line in EVENTS.read_text(encoding="utf-8", errors="replace").splitlines():
-        try:
-            out.append(json.loads(line))
-        except ValueError:
-            pass  # linha cortada por uma escrita em andamento
+    with EVENTS.open(encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass  # linha cortada por uma escrita em andamento
     return out
 
 
 def stats():
-    """Central de estatísticas: uso, gasto e economia de tokens, a partir do events.jsonl."""
+    """Central de estatísticas, só com o que está no events.jsonl: gasto, cache, economia e acerto da distribuição."""
     ev = read_events()
     tok, calls, ok_calls, ms = Counter(), Counter(), Counter(), Counter()
     levels, statuses, days = Counter(), Counter(), defaultdict(int)
+    first = defaultdict(lambda: [0, 0])  # nível inicial -> [execuções, resolvidas de primeira]
     runs = [e for e in ev if e["type"] == "run_end"]
     cls = [e for e in ev if e["type"] == "classified"]
     for e in ev:
@@ -404,28 +514,68 @@ def stats():
             ms[w] += e.get("ms") or 0
             statuses[e["status"]] += 1
             days[time.strftime("%Y-%m-%d", time.localtime(e["ts"]))] += e.get("tokens") or 0
-    paid = [e.get("tokens") or 0 for e in cls if not e.get("cached")]
-    avg_cls = sum(paid) / len(paid) if paid else 0
+            if e.get("attempt") == 1:
+                first[e["level"]][0] += 1
+                first[e["level"]][1] += e["status"] == "ok"
+    paid = [e["tokens"] for e in cls if e.get("tokens")]
+    plan = sum(e.get("tokens") or 0 for e in ev if e["type"] == "planned")
+    per_cls = sum(paid) / len(paid) if paid else BASELINE.get(CONFIG["orchestrator"]["warrior"], 0)
     hits = sum(1 for e in cls if e.get("cached"))
-    skips = [e for e in ev if e["type"] == "skip"]
-    per_call = {w: tok[w] / calls[w] if calls[w] else 0 for w in calls}
-    saved_skip = sum(per_call.get(e["warrior"], 0) for e in skips)
+    triaged = sum(1 for e in cls if e.get("triaged"))
     for e in cls:
         levels[e["level"]] += 1
-    total = sum(tok.values()) + sum(paid)
+    orch = sum(paid) + plan
     return {
         "runs": len(runs), "ok": sum(r["status"] == "ok" for r in runs),
         "avg_attempts": round(sum(r["attempts"] for r in runs) / len(runs), 2) if runs else 0,
-        "tokens_total": total, "tokens_orchestrator": sum(paid),
+        "tokens_total": sum(tok.values()) + orch, "tokens_orchestrator": orch,
+        "tokens_cache": sum(e.get("cache_tokens") or 0 for e in ev if e["type"] in ("result", "classified")),
         "warriors": {w: {"tokens": tok[w], "calls": calls[w], "ok": ok_calls[w],
                          "avg_ms": int(ms[w] / calls[w]) if calls[w] else 0} for w in CONFIG["warriors"]},
         "levels": {str(n): levels[n] for n in range(1, 10)},
+        "first_try": {str(n): {"runs": first[n][0], "ok": first[n][1]} for n in range(1, 10) if first[n][0]},
         "statuses": dict(statuses),
-        "saved": {"classify_cache_hits": hits, "classify_cache_tokens": int(hits * avg_cls),
-                  "quota_skips": len(skips), "quota_skip_tokens": int(saved_skip),
-                  "tokens": int(hits * avg_cls + saved_skip)},
+        "skips": sum(1 for e in ev if e["type"] == "skip"),
+        "saved": {"classify_cache_hits": hits, "classify_cache_tokens": int(hits * per_cls),
+                  "triaged": triaged, "triage_tokens": int(triaged * per_cls),
+                  "per_classification": int(per_cls), "tokens": int((hits + triaged) * per_cls)},
         "days": dict(sorted(days.items())[-14:]),
     }
+
+
+def estimate(task, strategy=None, level=None):
+    """Quanto a tarefa deve custar antes de rodar: médias reais do events.jsonl por nível/IA; sem histórico, o piso
+    medido (BASELINE). Não conta escalonamento: é o custo se der certo de primeira."""
+    per_level, per_w, cls = defaultdict(list), defaultdict(list), []
+    for e in read_events():
+        if e["type"] == "result" and e.get("tokens"):
+            per_level[e["level"]].append(e["tokens"])
+            per_w[e["warrior"]].append(e["tokens"])
+        elif e["type"] == "classified" and e.get("tokens"):
+            cls.append(e["tokens"])
+    avg = lambda xs: int(sum(xs) / len(xs)) if xs else None  # noqa: E731
+
+    def cost(lv):
+        w = agent_for(lv)[0]["warrior"]
+        return avg(per_level[lv]) or avg(per_w[w]) or BASELINE.get(w)
+
+    name = strategy or CONFIG.get("strategy") or "hierarquia"
+    steps = CONFIG.get("strategies", {}).get(name, {}).get("steps") or [{}]
+    start = level or (load_state().get("classify_cache", {}).get(task_key(task))
+                      if CONFIG.get("cache_classification", True) else None) or triage(task)
+    lv0 = steps[0].get("level", "auto")
+    parts, how = [], "triagem local" if not level and triage(task) else "cache" if start and not level else ""
+    if not start and lv0 == "auto" and "levels" not in steps[0]:
+        parts.append({"what": "classificação", "tokens": avg(cls) or BASELINE.get(CONFIG["orchestrator"]["warrior"])})
+    for i, st in enumerate(steps):
+        for v in st.get("levels") or [st.get("level", "auto")]:
+            lv = v if type(v) is int else start
+            parts.append({"what": (st.get("name") or "Executor") + (" · " + agent_for(lv)[1]["name"] if lv else ""),
+                          "level": lv, "tokens": cost(lv) if lv else avg([t for xs in per_level.values() for t in xs])})
+    known = [x["tokens"] for x in parts if x["tokens"]]
+    return {"strategy": name, "level": start, "how": how, "parts": parts,
+            "total": sum(known) if len(known) == len(parts) else None,
+            "samples": sum(len(x) for x in per_level.values())}
 
 
 def list_skills():
@@ -441,17 +591,35 @@ def list_skills():
 def save_config(data):
     """Grava no config.local.json só chaves que existem no padrão e com o mesmo tipo."""
     base = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-    local = json.loads(LOCAL.read_text(encoding="utf-8")) if LOCAL.exists() else {}
     for k, v in data.items():
         if k not in base or type(v) is not type(base[k]):
             raise ValueError(f"configuração inválida: {k}")
-    if "strategies" in data or "strategy" in data:
-        check_strategies(data.get("strategies", CONFIG.get("strategies", {})), data.get("strategy", CONFIG.get("strategy")))
-    local.update(data)
-    LOCAL.write_text(json.dumps(local, ensure_ascii=False, indent=2), encoding="utf-8")
-    CONFIG.clear()
-    CONFIG.update(load_config())
+    with LOCK:
+        local = json.loads(LOCAL.read_text(encoding="utf-8")) if LOCAL.exists() else {}
+        new = {**base, **local, **data}
+        check_structure(new)
+        check_strategies(new.get("strategies", {}), new.get("strategy"))
+        local.update(data)
+        LOCAL.write_text(json.dumps(local, ensure_ascii=False, indent=2), encoding="utf-8")
+        CONFIG.update(new)  # sem clear(): uma execução lendo o CONFIG nunca vê a chave sumir
     return {"ok": True, "config": CONFIG}
+
+
+def check_structure(cfg):
+    """Um tiers/warriors quebrado gravado pela página travaria todas as execuções, até depois de reiniciar."""
+    W, T, O = cfg.get("warriors"), cfg.get("tiers"), cfg.get("orchestrator")
+    good = isinstance(W, dict) and W and all(isinstance(w, dict) and isinstance(w.get("cmd"), list) and w["cmd"]
+                                              for w in W.values())
+    good = good and isinstance(T, list) and len(T) == 3 and all(
+        isinstance(t, dict) and t.get("warrior") in W and isinstance(t.get("agents"), list) and len(t["agents"]) == 3
+        and all(isinstance(a, dict) and a.get("name") and isinstance(a.get("args", []), list) for a in t["agents"])
+        for t in T)
+    good = good and isinstance(O, dict) and O.get("warrior") in W and isinstance(O.get("args", []), list)
+    if not good:
+        raise ValueError("estrutura inválida em warriors, tiers ou orchestrator (3 tiers de 3 agentes)")
+    for k in ("max_parallel", "timeout_seconds", "classify_timeout_seconds", "plan_max_subtasks"):
+        if cfg.get(k, 1) < 1:
+            raise ValueError(f"{k} precisa ser pelo menos 1")
 
 
 def install_skill(name, url):
@@ -461,12 +629,24 @@ def install_skill(name, url):
     url = re.sub(r"^https://github\.com/([^/]+/[^/]+)/blob/", r"https://raw.githubusercontent.com/\1/", url)
     if not url.startswith("https://raw.githubusercontent.com/"):
         raise ValueError("use uma URL do GitHub (github.com/.../blob/... ou raw.githubusercontent.com)")
-    with urllib.request.urlopen(url, timeout=20) as r:
-        body = r.read(200_001)
+    dest = SKILLS / name / "SKILL.md"
+    if dest.exists():  # sobrescrever trocaria em silêncio o texto de uma skill que pode estar ligada
+        raise ValueError(f"já existe a skill {name}; apague a pasta skills/{name} para reinstalar")
+    try:
+        with urllib.request.urlopen(url, timeout=20) as r:
+            if not r.geturl().startswith("https://raw.githubusercontent.com/"):
+                raise ValueError("o link redirecionou para fora do GitHub")
+            body = r.read(200_001)
+    except OSError as e:  # URLError e HTTPError herdam de OSError
+        raise ValueError(f"não deu para baixar: {e}") from None
     if len(body) > 200_000:
         raise ValueError("arquivo grande demais para virar skill")
-    (SKILLS / name).mkdir(parents=True, exist_ok=True)
-    (SKILLS / name / "SKILL.md").write_bytes(body)
+    try:
+        text = body.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("o arquivo não é texto UTF-8") from None
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(text, encoding="utf-8")
     return {"ok": True, "installed": name, "tokens": len(skill_text(name)) // 4}
 
 
@@ -474,7 +654,13 @@ class View(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def local_host(self):
+        # Host conferido em toda rota: barra DNS rebinding (um site que aponta o próprio domínio para 127.0.0.1)
+        return self.headers.get("Host", "").rsplit(":", 1)[0] in ("127.0.0.1", "localhost")
+
     def do_GET(self):
+        if not self.local_host():
+            return self.reply(403, {"error": "proibido"})
         if self.path in ("/stats", "/skills", "/config"):
             return self.reply(200, {"/stats": stats, "/skills": list_skills, "/config": lambda: CONFIG}[self.path]())
         if self.path != "/events":
@@ -520,14 +706,22 @@ class View(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        host = self.headers.get("Host", "").rsplit(":", 1)[0]
-        if self.headers.get("X-Neural-Token") != TOKEN or host not in ("127.0.0.1", "localhost"):
+        if self.headers.get("X-Neural-Token") != TOKEN or not self.local_host():
             return self.reply(403, {"error": "proibido"})
         try:
-            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            size = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= size <= 1_000_000:
+                return self.reply(413, {"error": "pedido grande demais"})
+            data = json.loads(self.rfile.read(size) or b"{}")
         except ValueError:
             return self.reply(400, {"error": "JSON inválido"})
+        if not isinstance(data, dict):
+            return self.reply(400, {"error": "JSON inválido"})
         try:
+            if self.path == "/estimate":
+                lv = data.get("level")
+                return self.reply(200, estimate(str(data.get("task", "")), data.get("strategy") or None,
+                                                int(lv) if lv and str(lv).isdigit() and 1 <= int(lv) <= 9 else None))
             if self.path == "/config":
                 return self.reply(200, save_config(data))
             if self.path == "/skills/install":
@@ -539,7 +733,7 @@ class View(BaseHTTPRequestHandler):
         try:
             task, cwd, level = str(data.get("task", "")).strip(), str(data.get("cwd") or os.getcwd()), data.get("level")
             level = int(level) if level else None
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             return self.reply(400, {"error": "JSON inválido"})
         strategy = data.get("strategy") or None
         if strategy is not None and strategy not in CONFIG.get("strategies", {}):
@@ -559,10 +753,14 @@ class View(BaseHTTPRequestHandler):
         return self.reply(202, {"ok": True, "mode": mode})
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = os.name != "nt"  # no Windows, reuse deixaria outro processo ocupar a mesma porta
+
+
 def serve(port):
     # Só localhost: o events.jsonl tem o texto das suas tarefas.
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), View)
-    httpd.daemon_threads = True
+    httpd = Server(("127.0.0.1", port), View)
     print(f"Live view em http://127.0.0.1:{port}  (Ctrl+C para sair)")
     try:
         httpd.serve_forever()
@@ -582,6 +780,8 @@ def main():
     ap.add_argument("--plan", action="store_true", help="o orquestrador divide a tarefa e roda as partes em paralelo")
     ap.add_argument("--doctor", action="store_true", help="confere se as 3 IAs estão instaladas e logadas")
     ap.add_argument("--stats", action="store_true", help="uso, gasto e economia de tokens")
+    ap.add_argument("--estimate", action="store_true", help="só estima quantos tokens a tarefa vai gastar, sem rodar")
+    ap.add_argument("--verify", help='comando que prova que deu certo (ex.: "pytest -q"); se falhar, a tarefa sobe')
     ap.add_argument("--serve", action="store_true", help="abre a live view 3D no navegador")
     ap.add_argument("--port", type=int, default=8765)
     a = ap.parse_args()
@@ -593,6 +793,10 @@ def main():
         return serve(a.port)
     if not a.tasks:
         ap.error("informe a tarefa, ou use --doctor / --stats / --serve")
+    if a.estimate:
+        return print(json.dumps(estimate(" ".join(a.tasks), a.strategy, a.level), ensure_ascii=False, indent=2))
+    if a.verify:
+        CONFIG["verify_cmd"] = a.verify
     if a.plan:
         code, out = solve_plan(" ".join(a.tasks), a.cwd)
     elif len(a.tasks) > 1:

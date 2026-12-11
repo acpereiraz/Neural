@@ -69,6 +69,8 @@
   "max_parallel": 3,
   "plan_max_subtasks": 4,
   "cache_classification": true,
+  "triage": true,
+  "verify_cmd": "",
   "quota_cooldown_minutes": 30,
   "graphify": true,
   "graphify_max_chars": 2000,

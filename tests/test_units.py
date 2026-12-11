@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import neural
-from neural import agent_for, next_level, parse_level, parse_subtasks, status_of, tokens_of
+from neural import agent_for, asked_level, next_level, parse_level, parse_subtasks, status_of, tokens_of, triage
 
 
 class Units(unittest.TestCase):
@@ -43,15 +43,19 @@ class Units(unittest.TestCase):
     def test_tokens_of(self):
         claude = ('{"result": "pong", "usage": {"input_tokens": 9, "cache_creation_input_tokens": 23040, '
                   '"cache_read_input_tokens": 0, "output_tokens": 40, "server_tool_use": {"x": 1}}}')
-        self.assertEqual(tokens_of({"json": "result"}, claude, ""), ("pong", "", 23089))
+        self.assertEqual(tokens_of({"json": "result"}, claude, ""), ("pong", "", 23089, 0))
         agy = '{"status": "ERROR", "response": "", "error": "quota exceeded", "usage": {"total_tokens": 7}}'
-        self.assertEqual(tokens_of({"json": "response"}, agy, ""), ("", "quota exceeded", 7))
+        self.assertEqual(tokens_of({"json": "response"}, agy, ""), ("", "quota exceeded", 7, 0))
         codex_err = "codex\npong\ntokens used\n6,587"
-        self.assertEqual(tokens_of({}, "pong", codex_err), ("pong", codex_err, 6587))
-        self.assertEqual(tokens_of({"json": "result"}, "crash antes do json", ""), ("crash antes do json", "", None))
+        self.assertEqual(tokens_of({}, "pong", codex_err), ("pong", codex_err, 6587, 0))
+        self.assertEqual(tokens_of({"json": "result"}, "crash antes do json", ""), ("crash antes do json", "", None, 0))
+        warm = '{"result": "ok", "usage": {"input_tokens": 9, "cache_creation_input_tokens": 7790, "cache_read_input_tokens": 15414, "output_tokens": 42}}'
+        self.assertEqual(tokens_of({"json": "result"}, warm, ""), ("ok", "", 7841, 15414))  # cache separado
 
     def test_parse_subtasks(self):
-        self.assertEqual(parse_subtasks('ok {"subtasks": ["a", " ", "b", "c"]}', 2), ["a", "b"])
+        self.assertEqual(parse_subtasks('ok {"subtasks": ["a", " ", "b", "c"]}', 2), [("a", None), ("b", None)])
+        self.assertEqual(parse_subtasks('{"subtasks": [{"task": "x", "level": 3}, {"task": "y", "level": 12}]}', 4),
+                         [("x", 3), ("y", None)])
         self.assertEqual(parse_subtasks("sem json", 3), [])
         self.assertEqual(parse_subtasks('{"subtasks": "não é lista"}', 3), [])
 
@@ -69,6 +73,18 @@ class Units(unittest.TestCase):
 
     def test_skill_text_strips_frontmatter(self):
         self.assertTrue(neural.skill_text("neural-core").startswith("- Vá direto"))
+
+    def test_triage_only_takes_obvious_tasks(self):
+        for easy in ("liste os arquivos .py", "What is in README.md?", "rode git status", "explique o que faz utils.py"):
+            self.assertEqual(triage(easy), 1, easy)
+        for hard in ("corrija o bug do login", "crie uma API de pagamentos", "refatore o módulo x",
+                     "liste e depois\nrefaça tudo", "explique " + "x" * 200, "adicione testes", "tarefa"):
+            self.assertIsNone(triage(hard), hard)
+
+    def test_asked_level(self):
+        self.assertEqual(asked_level("ESCALAR: 8 precisa de raciocínio longo"), 8)
+        self.assertIsNone(asked_level("ESCALAR: grande demais"))
+        self.assertIsNone(asked_level("resposta normal 8"))
 
 
 if __name__ == "__main__":
