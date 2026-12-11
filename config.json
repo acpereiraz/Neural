@@ -64,6 +64,9 @@
         "--output-format",
         "stream-json",
         "--verbose",
+        "--setting-sources",
+        "project,local",
+        "--disable-slash-commands",
         "--tools",
         "Read,Edit,Write,Bash,Glob,Grep"
       ],
