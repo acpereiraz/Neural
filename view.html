@@ -262,8 +262,8 @@
                               .tools .btn { padding:5px 7px; } #lang { max-width:84px; } footer .right { display:none; } }
   @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 
-  /* ===== §6.7 layout: navegação | conversa | inspetor, com divisórias (não cartões flutuando) ===== */
-  :root { --navw:260px; --inspw:420px; }
+  /* ===== §6.7 layout: navegação | cérebro (principal, com as abas do inspetor) | conversa ===== */
+  :root { --navw:260px; --convw:420px; }
   html, body { font:14px/1.5 var(--sans); }
   body[data-view="live"] .panel { border-radius:0; border:0; }
   #teams { top:52px; bottom:32px; left:0; width:var(--navw); padding:12px; display:flex; flex-direction:column; gap:10px;
@@ -274,26 +274,23 @@
   .grp { margin:4px 0 2px; font-size:12px; color:var(--dim); display:flex; gap:6px; }
   .grp b { color:var(--ink); font-weight:600; } .grp.need b { color:var(--warn); }
   #runs .run { font-size:13px; } #runs .run .meta { font-size:12px; }
-  #side { top:52px; bottom:32px; left:var(--navw); right:var(--inspw); width:auto; padding:0; display:flex; flex-direction:column;
-          background:var(--bg); }
-  #side > h2 { padding:12px max(24px, calc((100% - 760px) / 2)) 0; margin:0; font-size:15px; }
+  #side { top:52px; bottom:32px; left:auto; right:0; width:var(--convw); padding:0; display:flex; flex-direction:column;
+          background:var(--bg); border-left:1px solid var(--line); }
   #kpis { position:static; order:-1; width:auto; margin:0; border:0; border-bottom:1px solid var(--line); border-radius:0;
           background:var(--surface); justify-content:center; }
-  #chat { padding:12px max(24px, calc((100% - 760px) / 2)) 16px; margin:0; gap:12px; }
+  #chat { padding:12px 16px 16px; margin:0; gap:12px; }
   .msg { font-size:15px; line-height:22px; padding:10px 14px; }
   .msg .by { font-size:13px; line-height:18px; }
   .mdb code { font:13px var(--mono); } .mdb pre code { font:13px/20px var(--mono); }
   .msg.user { max-width:85%; }
-  #composer { padding:12px max(24px, calc((100% - 760px) / 2)) 12px; border-top:1px solid var(--line); background:var(--surface); }
+  #composer { padding:12px 16px; border-top:1px solid var(--line); background:var(--surface); }
   #composer textarea { font-size:15px; line-height:22px; }
   .btn, select { min-height:32px; }
-  #insp { top:52px; bottom:32px; right:0; width:var(--inspw); display:flex; flex-direction:column; background:var(--surface);
-          border-left:1px solid var(--line); }
+  #insp { top:52px; bottom:32px; left:var(--navw); right:var(--convw); width:auto; display:flex; flex-direction:column; background:var(--surface); }
   body:not([data-view="live"]) #insp { display:none; }
   .itabs { display:flex; gap:2px; padding:8px 10px 0; border-bottom:1px solid var(--line); }
   .itabs [role=tab] { background:none; border:0; border-bottom:2px solid transparent; color:var(--dim); padding:6px 10px 8px; cursor:pointer; font-size:13px; }
   .itabs [role=tab][aria-selected="true"] { color:var(--ink); border-bottom-color:var(--link); }
-  .itabs #inspBack { margin-left:auto; display:none; }
   #insp [role=tabpanel] { flex:1; min-height:0; overflow:auto; padding:12px; }
   #p-brain.brainbox { position:relative; padding:0 !important; overflow:hidden !important; color-scheme:dark;
     --bg:#05070c; --surface:#0a0e16; --surface-2:#0e131d; --line:#1a2030; --line-2:#262d3e; --ink:#e1e5ec; --dim:#8d96a8; --faint:#5f677a;
@@ -303,18 +300,16 @@
   #diffView { margin:0; font:12.5px/19px var(--mono); white-space:pre; overflow:auto; }
   #diffView .add { color:var(--ok); } #diffView .del { color:var(--bad); } #diffView .hunk { color:var(--dim); }
   #events { max-height:none; }
-  #navBtn, #inspBtn { display:none; }
+  #navBtn { display:none; }
   /* foco: só o cérebro, tela cheia */
-  body.focus #insp { opacity:1; pointer-events:auto; left:0; width:auto; border:0; }
+  body.focus #insp { opacity:1; pointer-events:auto; left:0; right:0; border:0; }
   body.focus .itabs { display:none; }
-  /* adaptativo: 1100–1439 estreita as colunas; abaixo de 1100 navegação e inspetor viram vistas por cima */
-  @media (max-width: 1439px) { :root { --navw:220px; --inspw:360px; } }
+  /* adaptativo: 1100–1439 estreita as colunas; abaixo de 1100 a Atividade vira uma vista por cima e o cérebro fica */
+  @media (max-width: 1439px) { :root { --navw:220px; --convw:360px; } }
   @media (max-width: 1099px) {
-    :root { --navw:0px; --inspw:0px; }
-    #navBtn, #inspBtn { display:inline-flex; }
+    :root { --navw:0px; --convw:340px; }
+    #navBtn { display:inline-flex; }
     #teams { display:none; } body.nav-open #teams { display:flex; width:300px; z-index:5; box-shadow:0 0 0 100vmax rgba(0,0,0,.35); }
-    #insp { display:none; } body.insp-open #insp, body.focus #insp { display:flex; left:0; width:auto; z-index:5; }
-    .itabs #inspBack { display:inline-flex; }
   }
 </style>
 <script type="importmap">
@@ -340,7 +335,6 @@
   </nav>
   <div class="tools">
     <button class="btn" type="button" id="navBtn" data-i18n="nav_btn"></button>
-    <button class="btn" type="button" id="inspBtn" data-i18n="insp_btn"></button>
     <button class="btn" type="button" id="themeBtn" data-i18n-title="theme_title"></button>
     <button class="btn" id="aiBtn" data-i18n-title="w_open"><i></i><span></span></button>
     <select id="lang" data-i18n-title="lang">
@@ -404,7 +398,6 @@
     <button role="tab" id="t-diff" aria-controls="p-diff" aria-selected="false" tabindex="-1" data-i18n="i_diff"></button>
     <button role="tab" id="t-teams" aria-controls="p-teams" aria-selected="false" tabindex="-1" data-i18n="i_teams"></button>
     <button role="tab" id="t-log" aria-controls="p-log" aria-selected="false" tabindex="-1" data-i18n="i_log"></button>
-    <button class="btn" type="button" id="inspBack" data-i18n="back"></button>
   </div>
   <div role="tabpanel" id="p-brain" class="brainbox" aria-labelledby="t-brain">
     <div id="scene" aria-hidden="true"></div>
@@ -708,7 +701,7 @@ function resize() {
   const w = host.clientWidth, h = host.clientHeight;  // o cérebro mora no inspetor, não na janela inteira
   if (!w || !h) return;  // aba escondida: redimensiona quando voltar
   renderer.setSize(w, h); labels.setSize(w, h); composer.setSize(w, h); bloom.setSize(w, h);
-  camera.aspect = w / h; camera.zoom = Math.min(1, camera.aspect / 1.1);  // coluna estreita: afasta, o cérebro cabe inteiro
+  camera.aspect = w / h; camera.zoom = Math.min(1, camera.aspect / 1.1);  // área estreita: afasta, o cérebro cabe inteiro
   camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(host); resize();
@@ -975,13 +968,10 @@ $("q").addEventListener("input", renderRuns);
 $("newTask").onclick = () => { setFollow(null); $("msg").value = ""; document.body.classList.remove("nav-open"); $("msg").focus(); };
 // inspetor: abas no padrão W3C (setas, Home, End); conteúdo pesado só ao ativar
 const TABS = ["brain", "diff", "teams", "log"];
-let inspOpener = null;
 function openTab(name, focus) {
   TABS.forEach(n => { const on = n === name; $("t-" + n).setAttribute("aria-selected", String(on)); $("t-" + n).tabIndex = on ? 0 : -1; $("p-" + n).hidden = !on; });
-  if (matchMedia("(max-width: 1099px)").matches) { inspOpener = inspOpener || document.activeElement; document.body.classList.add("insp-open"); }
   if (focus) $("t-" + name).focus();
 }
-function closeInsp() { document.body.classList.remove("insp-open"); inspOpener?.focus?.(); inspOpener = null; }
 document.querySelector(".itabs").addEventListener("click", e => { const b = e.target.closest("[role=tab]"); if (b) openTab(b.id.slice(2)); });
 document.querySelector(".itabs").addEventListener("keydown", e => {
   const i = TABS.indexOf(document.activeElement.id?.slice(2)); if (i < 0) return;
@@ -989,13 +979,10 @@ document.querySelector(".itabs").addEventListener("keydown", e => {
   if (j === undefined) return;
   e.preventDefault(); openTab(TABS[(j + TABS.length) % TABS.length], true);
 });
-$("inspBack").onclick = closeInsp;
-$("inspBtn").onclick = () => openTab("brain", true);
 $("navBtn").onclick = () => { document.body.classList.toggle("nav-open"); if (document.body.classList.contains("nav-open")) $("q").focus(); };
 addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  if (document.body.classList.contains("insp-open")) closeInsp();
-  else if (document.body.classList.contains("nav-open")) { document.body.classList.remove("nav-open"); $("navBtn").focus(); }
+  if (document.body.classList.contains("nav-open")) { document.body.classList.remove("nav-open"); $("navBtn").focus(); }
 });
 function showDiff(text) {
   $("diffView").innerHTML = text.split("\n").map(l => `<span class="${/^\+(?!\+\+)/.test(l) ? "add" : /^-(?!--)/.test(l) ? "del" : l.startsWith("@@") ? "hunk" : ""}">${esc(l)}</span>`).join("\n");
