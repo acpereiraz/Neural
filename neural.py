@@ -48,6 +48,9 @@ INFRA = [("quota", r"usage limit|rate.?limit (?:reached|exceeded|hit)|too many r
 BASELINE = {"gemini": 10043, "chatgpt": 4361, "claude": 7841}
 WORKER_RULE = ("Você faz parte de uma equipe de IAs. Se a tarefa estiver além da sua capacidade, "
                "responda apenas com uma linha 'ESCALAR: <nível 1-9 que ela exige> <motivo>'. "
+               "Se só o usuário pode destravar (uma decisão, senha, acesso ou arquivo que não existe), não adivinhe: "
+               "responda apenas com uma linha 'BLOQUEADO: <a pergunta para o usuário>'. "
+               "Ao terminar, diga em uma linha o que você verificou. "
                "Responda no idioma em que a tarefa foi escrita.\n\nTAREFA:\n")
 _ctx = threading.local()  # cada thread tem a própria execução (multitarefa)
 LOCK = threading.Lock()  # protege events.jsonl e state.json entre execuções paralelas
@@ -159,6 +162,8 @@ def asked_level(out):
 
 def status_of(rc, out, err):
     if rc == 0:
+        if re.match(r"\W*BLOQUEADO:", out or "", re.I):
+            return "blocked"  # falta algo que só o usuário dá: subir de IA só gastaria tokens
         return "escalate" if not out or re.match(r"\W*ESCALAR:", out, re.I) else "ok"
     # Só o fim da saída: o texto de uma tarefa que fala de "quota" ou "401" não pode pausar a IA inteira.
     tail = out[-600:] + "\n" + err[-1500:]
@@ -190,6 +195,9 @@ def tokens_of(spec, out, err):
         total = usage.get("total_tokens") or sum(v for k, v in ints.items() if k.endswith("tokens") and k != "total_tokens")
         tokens = (total - cached) if total else None
         out, err = str(data.get(spec["json"]) or ""), "\n".join(filter(None, [err, str(data.get("error") or "")]))
+        denied = [d.get("display_name") or d.get("action") for d in data.get("denied_actions") or [] if isinstance(d, dict)]
+        if not out.strip() and denied:  # agy sem terminal nega comando e devolve vazio: sobe com o motivo, não mudo
+            out = f"ESCALAR: o CLI negou permissão para {', '.join(map(str, denied))} (o modo sem terminal não pergunta)"
     return out, err, tokens, cached
 
 
@@ -412,6 +420,11 @@ def _solve(task, cwd, level, parent, verify=None):
         _ctx.final = level
         if status == "ok" and classified and need != first:
             remember_level(task, need)
+        if status == "blocked":  # para e pergunta; a resposta do usuário vira uma tarefa nova
+            question = re.sub(r"^\W*BLOQUEADO:\s*", "", out, flags=re.I).strip()[-2000:]
+            emit("run_end", status="blocked", attempts=attempt, final_level=level, tokens=spent, answer=question,
+                 ms=int((time.time() - t0) * 1000))
+            return 1, "BLOQUEADO: " + question
         if status == "ok" or next_level(level, infra) > 9:
             emit("run_end", status=status, attempts=attempt, final_level=level, tokens=spent,
                  answer=(out if status == "ok" else reason)[-4000:],
@@ -430,7 +443,9 @@ PLAN_RULE = ("\nEm vez de um nível só: divida a TAREFA em no máximo {n} subta
              "cada uma pela escala acima. Se uma parte precisa do resultado de outra, ponha em \"after\" os números "
              "(1, 2...) das partes ANTERIORES de que ela depende; as sem \"after\" rodam em paralelo e não podem "
              "mexer nos mesmos arquivos. Se não fizer sentido dividir, devolva só a tarefa original com o nível dela. "
-             'Responda SOMENTE com JSON em uma linha: {{"subtasks": [{{"task": "...", "level": 1, "after": []}}]}}'
+             'Em "done", diga em uma frase como saber que a parte ficou pronta (o que deve existir ou passar). '
+             'Responda SOMENTE com JSON em uma linha: '
+             '{{"subtasks": [{{"task": "...", "level": 1, "after": [], "done": "..."}}]}}'
              + "\n\nTAREFA:\n")
 
 
@@ -450,10 +465,12 @@ def parse_subtasks(text, n):
         subs = []
     out, pos = [], {}  # pos: número dado pelo modelo (1, 2...) -> índice depois de tirar as vazias
     for k, item in enumerate(subs if isinstance(subs, list) else [], 1):
-        task, lv, after = ((item.get("task"), item.get("level"), item.get("after")) if isinstance(item, dict)
-                           else (item, None, None))
+        task, lv, after, done = ((item.get("task"), item.get("level"), item.get("after"), item.get("done"))
+                                 if isinstance(item, dict) else (item, None, None, None))
         if not str(task or "").strip() or len(out) == n:
             continue
+        if isinstance(done, str) and done.strip():  # contra "declarar pronto cedo": o critério vai junto da parte
+            task = f"{str(task).strip()}\n\nPRONTO QUANDO: {done.strip()}"
         deps = sorted({pos[a] for a in after if type(a) is int and a in pos} if isinstance(after, list) else set())
         pos[k] = len(out)
         out.append((str(task).strip(), lv if type(lv) is int and 1 <= lv <= 9 else None, deps))

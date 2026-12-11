@@ -53,6 +53,13 @@ class Units(unittest.TestCase):
         warm = '{"result": "ok", "usage": {"input_tokens": 9, "cache_creation_input_tokens": 7790, "cache_read_input_tokens": 15414, "output_tokens": 42}}'
         self.assertEqual(tokens_of({"json": "result"}, warm, ""), ("ok", "", 7841, 15414))  # cache separado
 
+    def test_tokens_of_denied_permission_escalates_with_reason(self):
+        out = ('{"event":"result","result":{"status":"SUCCESS","response":"","usage":{"total_tokens":10398},'
+               '"denied_actions":[{"action":"command","display_name":"Bash"}]}}')  # saída real do agy, 2026-12-11
+        text = tokens_of({"json": "response"}, out, "")[0]
+        self.assertEqual(status_of(0, text, ""), "escalate")
+        self.assertIn("Bash", text)
+
     def test_tokens_of_agy_stream_json(self):
         out = '{"event":"init","conversation_id":"e2","init":{"model":"gemini-4-hydrogen"}}\n{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","text_delta":"pong"}}\n{"event":"result","result":{"conversation_id":"e2","status":"SUCCESS","response":"pong\\n","usage":{"input_tokens":10014,"output_tokens":14,"thinking_tokens":12,"cache_read_tokens":0,"total_tokens":10028}}}'  # saída real do agy 2026-12 com --output-format stream-json
         self.assertEqual(tokens_of({"json": "response"}, out, ""), ("pong\n", "", 10028, 0))
@@ -63,6 +70,15 @@ class Units(unittest.TestCase):
                          [("x", 3, []), ("y", None, [])])
         self.assertEqual(parse_subtasks("sem json", 3), [])
         self.assertEqual(parse_subtasks('{"subtasks": "não é lista"}', 3), [])
+
+    def test_parse_subtasks_done_goes_with_the_part(self):
+        plan = '{"subtasks": [{"task": "api", "done": "pytest passa"}, {"task": "web", "done": " "}]}'
+        self.assertEqual(parse_subtasks(plan, 4), [("api\n\nPRONTO QUANDO: pytest passa", None, []), ("web", None, [])])
+
+    def test_status_blocked(self):
+        self.assertEqual(status_of(0, "BLOQUEADO: qual banco de dados?", ""), "blocked")
+        self.assertEqual(status_of(0, "**BLOQUEADO:** falta a senha", ""), "blocked")
+        self.assertEqual(status_of(0, "feito; nada BLOQUEADO: tudo certo", ""), "ok")
 
     def test_parse_subtasks_dependencies(self):
         plan = ('{"subtasks": [{"task": "api", "after": []}, {"task": " "}, {"task": "web", "after": [1, 2, 4, "1"]},'

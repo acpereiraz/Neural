@@ -121,6 +121,10 @@
   .more { margin-top:6px; background:none; border:0; color:#8fb0ea; cursor:pointer; padding:0; font-size:12px; }
   .msg.muted { color:var(--dim); border-style:dashed; }
   .st-cancelled, .st-interrupted { color:var(--dim); }
+  .st-blocked { color:var(--warn); }
+  .msg.ask { border-color:#5a4a26; }
+  .msg.ask .ask-h { display:block; color:var(--warn); font-size:11.5px; margin-bottom:4px; }
+  .msg.ask .reply { margin-top:8px; }
   .stop { margin-left:auto; font-size:11px; padding:1px 8px; border-radius:4px; background:none; border:1px solid #4d252b; color:#e0a3aa; cursor:pointer; }
   .stop:hover { background:#24141a; }
   /* boas-vindas */
@@ -363,7 +367,7 @@ const I18N = {
     w_folder: "Escolher pasta", w_folder_none: "Nenhuma pasta escolhida ainda.", ai_chip: "{n}/{t} IAs",
     p_add: "Adicionar pasta…", p_remove: "Tirar esta pasta da lista", p_ask: "Caminho da pasta do projeto:", p_none: "Escolha a pasta do projeto.",
     copy: "Copiar", copied: "Copiado", md_more: "Mostrar tudo", md_less: "Mostrar menos",
-    stop: "Parar", stop_title: "Parar esta execução e as partes dela", st_cancelled: "cancelada",
+    stop: "Parar", stop_title: "Parar esta execução e as partes dela", st_blocked: "precisa de você", ask_h: "A IA precisa de uma resposta sua", reply: "Responder", reply_prefix: "Resposta:", notif_ask: "Precisa de você", st_cancelled: "cancelada",
     plan_after: "depois de {n}", notif_ok: "Tarefa concluída", notif_fail: "Tarefa não concluída", v_live: "Ao vivo", v_stats: "Estatísticas", v_config: "Configurações", v_skills: "Skills", lang: "Idioma",
     demo: "Demo", demo_title: "Simula duas execuções, sem gastar cota", focus: "Foco", focus_title: "Esconde os painéis (tecla H)",
     k_tokens: "tokens gastos", k_saved: "tokens economizados", k_runs: "execuções", k_ok: "sucesso", k_active: "agentes ativos",
@@ -424,7 +428,7 @@ const I18N = {
     w_folder: "Choose folder", w_folder_none: "No folder chosen yet.", ai_chip: "{n}/{t} AIs",
     p_add: "Add folder…", p_remove: "Remove this folder from the list", p_ask: "Project folder path:", p_none: "Choose the project folder.",
     copy: "Copy", copied: "Copied", md_more: "Show all", md_less: "Show less",
-    stop: "Stop", stop_title: "Stop this run and its parts", st_cancelled: "cancelled",
+    stop: "Stop", stop_title: "Stop this run and its parts", st_blocked: "needs you", ask_h: "The AI needs an answer from you", reply: "Reply", reply_prefix: "Answer:", notif_ask: "Needs you", st_cancelled: "cancelled",
     plan_after: "after {n}", notif_ok: "Task done", notif_fail: "Task not done", v_live: "Live", v_stats: "Stats", v_config: "Settings", v_skills: "Skills", lang: "Language",
     demo: "Demo", demo_title: "Simulates two runs without spending quota", focus: "Focus", focus_title: "Hides the panels (H key)",
     k_tokens: "tokens spent", k_saved: "tokens saved", k_runs: "runs", k_ok: "success", k_active: "active agents",
@@ -485,7 +489,7 @@ const I18N = {
     w_folder: "Elegir carpeta", w_folder_none: "Aún no hay carpeta elegida.", ai_chip: "{n}/{t} IAs",
     p_add: "Añadir carpeta…", p_remove: "Quitar esta carpeta de la lista", p_ask: "Ruta de la carpeta del proyecto:", p_none: "Elige la carpeta del proyecto.",
     copy: "Copiar", copied: "Copiado", md_more: "Mostrar todo", md_less: "Mostrar menos",
-    stop: "Parar", stop_title: "Parar esta ejecución y sus partes", st_cancelled: "cancelada",
+    stop: "Parar", stop_title: "Parar esta ejecución y sus partes", st_blocked: "te necesita", ask_h: "La IA necesita una respuesta tuya", reply: "Responder", reply_prefix: "Respuesta:", notif_ask: "Te necesita", st_cancelled: "cancelada",
     plan_after: "después de {n}", notif_ok: "Tarea terminada", notif_fail: "Tarea no terminada", v_live: "En vivo", v_stats: "Estadísticas", v_config: "Configuración", v_skills: "Skills", lang: "Idioma",
     demo: "Demo", demo_title: "Simula dos ejecuciones sin gastar cuota", focus: "Enfoque", focus_title: "Oculta los paneles (tecla H)",
     k_tokens: "tokens gastados", k_saved: "tokens ahorrados", k_runs: "ejecuciones", k_ok: "éxito", k_active: "agentes activos",
@@ -806,9 +810,9 @@ function renderCards() {
       return `<div class="agent ${on ? "on" : ""}"><i class="dot"></i><span>${esc(a)}</span><span class="what" title="${esc(what)}">${esc(what)}</span></div>`;
     }).join("") + `</div>`).join("");
 }
-function stepColor(s) { return s.status === "run" ? "var(--ink)" : NEUTRAL.has(s.status) ? "var(--dim)" : s.status === "ok" ? "var(--ok)" : /quota|auth|missing/.test(s.status) ? "var(--warn)" : "var(--bad)"; }
+function stepColor(s) { return s.status === "run" ? "var(--ink)" : NEUTRAL.has(s.status) ? "var(--dim)" : s.status === "ok" ? "var(--ok)" : /quota|auth|missing|blocked/.test(s.status) ? "var(--warn)" : "var(--bad)"; }
 function runRow(r) {
-  const label = r.status === "run" ? "working" : r.status === "ok" || NEUTRAL.has(r.status) ? r.status : "fail";
+  const label = r.status === "run" ? "working" : r.status === "ok" || r.status === "blocked" || NEUTRAL.has(r.status) ? r.status : "fail";
   const st = `<span class="st-${r.status}">${stName(label)}</span>`;
   const steps = r.steps.map(s => `<span style="color:${stepColor(s)}" title="${esc(stName(s.status === "run" ? "working" : s.status))}">${esc(s.agent)}</span>`).join("<span>→</span>");
   const kids = r.kids.map(id => runs.get(id)).filter(Boolean);
@@ -821,14 +825,25 @@ function runRow(r) {
 }
 const NEUTRAL = new Set(["cancelled", "interrupted"]);  // parou por pedido ou reinício: não é erro
 function endRun(r, e) {
-  const neutral = NEUTRAL.has(e.status), ok = e.status === "ok";
+  const neutral = NEUTRAL.has(e.status), ok = e.status === "ok", blocked = e.status === "blocked";
   if (r) {
-    r.status = ok ? "ok" : neutral ? e.status : "fail";
+    r.status = ok || blocked || neutral ? e.status : "fail";
     r.steps.forEach(st => { if (st.status === "run") st.status = e.status; });  // parada no meio: o passo não fica "trabalhando"
   }
   if (!e.demo && Date.now() / 1000 - e.ts < 15 && (!r || !r.parent))
-    window.neural?.notify?.(t(ok ? "notif_ok" : "notif_fail"), (r ? r.task : "").slice(0, 120));
-  return { ok, neutral };
+    window.neural?.notify?.(t(ok ? "notif_ok" : blocked ? "notif_ask" : "notif_fail"), (blocked ? e.answer : r ? r.task : "").slice(0, 120));
+  return { ok, neutral, blocked };
+}
+// BLOQUEADO: a IA parou para perguntar. "Responder" volta a tarefa ao composer com a resposta no fim.
+function ask(r, e) {
+  say("brain ask", e.answer || "", e.final_level ? agentName(e.final_level) : "");
+  const m = $("chat").lastElementChild, h = document.createElement("span");
+  h.className = "ask-h"; h.textContent = t("ask_h"); m.prepend(h);
+  if (!r || e.demo) return;
+  const root = r.parent && runs.get(r.parent) ? runs.get(r.parent) : r, b = document.createElement("button");
+  b.type = "button"; b.className = "btn reply"; b.textContent = t("reply");
+  b.onclick = () => { $("msg").value = `${root.task}\n\n${t("ask_h")}: ${e.answer}\n${t("reply_prefix")} `; $("msg").focus(); showEstimate(); };
+  m.append(b);
 }
 function renderRuns() {
   const top = [...runs.values()].filter(r => !r.parent || !runs.has(r.parent)).reverse().slice(0, 8);
@@ -1001,7 +1016,7 @@ function say(kind, text, by) {
   if (atEnd || kind === "user") c.scrollTop = c.scrollHeight;
   while ($("chat").children.length > 60) $("chat").firstChild.remove();
 }
-const STATUS_COLOR = { ok: 0x62bf8c, escalate: 0xdb6b75, error: 0xdb6b75, timeout: 0xdb6b75, quota: 0xd2ae60, auth: 0xd2ae60, missing: 0xd2ae60 };
+const STATUS_COLOR = { ok: 0x62bf8c, escalate: 0xdb6b75, error: 0xdb6b75, timeout: 0xdb6b75, quota: 0xd2ae60, auth: 0xd2ae60, missing: 0xd2ae60, blocked: 0xd2ae60 };
 let statsTimer = null;
 function refreshStats(now) {
   clearTimeout(statsTimer);
@@ -1061,10 +1076,11 @@ function onEvent(e) {
       log(t("ev_result", { agent: e.agent, status: stName(e.status), s: ((e.ms || 0) / 1000).toFixed(1) })
         + (e.tokens ? ` · ${fmt(e.tokens)} tok` : ""), e.ts); break; }
     case "run_end": {
-      const n = nodes[e.final_level], { ok, neutral } = endRun(r, e);
+      const n = nodes[e.final_level], { ok, neutral, blocked } = endRun(r, e);
       Object.values(nodes).forEach(x => x.work && x.work.delete(e.run));  // interrompida não manda result
       if (live && ok && n) { shockwave(n.g.position, new THREE.Color(0xe6d3a0), 7, 1500); cascade(n.seeds, new THREE.Color(0xe6d3a0), 9, 260); }
       if ((!r || !r.parent) && neutral) say("brain muted", stName(e.status));
+      else if (blocked) ask(r, e);
       else if (!r || !r.parent) say(ok ? "brain" : "brain fail", e.answer || stName(ok ? "ok" : "fail"),
         e.final_level ? `${agentName(e.final_level)} · ${fmt(e.tokens)} tokens · ${((e.ms || 0) / 1000).toFixed(1)}s` : "");
       if (!Object.values(nodes).some(busyState)) focusNode = null;

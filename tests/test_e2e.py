@@ -221,6 +221,15 @@ class E2E(unittest.TestCase):
         self.assertEqual(self.run_solve()[0], 0)
         self.assertEqual([d[0] for d in self.dispatched()], [1, 8])
 
+    def test_blocked_stops_and_asks_without_escalating(self):
+        self.setup_fakes(gemini=("reply:BLOQUEADO: qual banco de dados usar?", lvl(1)))
+        code, answer = self.run_solve()
+        self.assertEqual(code, 1)
+        self.assertEqual([d[0] for d in self.dispatched()], [1])  # nem o Opus nem ninguém mais
+        end = self.evs("run_end")[0]
+        self.assertEqual((end["status"], end["answer"]), ("blocked", "qual banco de dados usar?"))
+        self.assertIn("BLOQUEADO", self.calls("worker")[0]["stdin"])  # a regra ensina a saída
+
     def test_success_after_escalation_is_remembered(self):
         self.setup_fakes(gemini=(ESC, lvl(2)))
         self.run_solve("mesma")
