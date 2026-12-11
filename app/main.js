@@ -45,7 +45,9 @@ function openWindow() {
     backgroundColor: "#0b0d12", title: "Neural",
     titleBarStyle: "hidden", // a página desenha a barra; os botões do Windows continuam nativos (Snap funciona)
     titleBarOverlay: { color: "#0b0d12", symbolColor: "#c9cfdb", height: 52 },
-    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false,
+      // o Chromium do Electron não herda o idioma do Windows: a página escolhe pt/en/es por esta lista
+      additionalArguments: ["--neural-langs=" + app.getPreferredSystemLanguages().join(",")] },
   });
   win.removeMenu();
   // Nada de navegar para fora do core: links externos abrem no navegador do usuário.
@@ -59,7 +61,7 @@ function openWindow() {
     require("node:fs").writeFileSync(path.join(app.getPath("temp"), "neural-smoke.png"), img.toPNG());
     console.log("SMOKE_OK", path.join(app.getPath("temp"), "neural-smoke.png"));
     app.quit();
-  }, 2500));
+  }, +(process.env.NEURAL_SMOKE_MS || 2500)));
 }
 
 function openExternal(to) {

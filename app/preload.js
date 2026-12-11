@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("neural", {
   app: true,
+  langs: ((process.argv.find(a => a.startsWith("--neural-langs=")) || "").split("=")[1] || "").split(",").filter(Boolean),
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
   openPath: p => ipcRenderer.invoke("open-path", p),
   notify: (title, body) => ipcRenderer.invoke("notify", title, body),
