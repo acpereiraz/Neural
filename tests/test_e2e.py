@@ -167,6 +167,21 @@ class E2E(unittest.TestCase):
         self.assertIn("JÁ FEITO ANTES", front)
         self.assertIn("[1] backend\nfeito", front)
 
+    def test_continue_resumes_the_same_cli_session(self):
+        self.setup_fakes(chatgpt=('reply:{"session_id": "sess-1234-abcd"} pronto', OK))
+        self.cfg["warriors"]["chatgpt"]["resume"] = ["resume", "{session}", "-"]
+        self.assertEqual(self.run_solve("primeira", level=4)[0], 0)
+        old = self.evs("task")[0]["run"]
+        self.assertEqual(self.evs("result")[0]["session"], "sess-1234-abcd")
+        self.assertNotIn("resume", self.calls("worker")[0]["args"])  # a 1ª chamada não retoma nada
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(neural.continue_run(old, "e agora?")[0], 0)
+        self.assertEqual(self.calls("worker")[1]["args"][-3:], ["resume", "sess-1234-abcd", "-"])
+        self.assertEqual(self.evs("task")[1]["follows"], old)
+        self.assertEqual([d[0] for d in self.dispatched()], [4, 4])  # mesma IA, sem classificar
+        self.assertIsNone(neural.continuable("nada"))
+        self.assertIsNone(getattr(neural._ctx, "resume"))  # não vaza para a próxima tarefa da thread
+
     def test_resume_plan_reruns_only_unfinished_parts(self):
         plan = ('reply:{"subtasks": [{"task": "backend", "level": 1}, {"task": "frontend", "level": 9, "after": [1]},'
                 ' {"task": "docs", "level": 4}]}')

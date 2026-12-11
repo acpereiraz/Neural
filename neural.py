@@ -291,7 +291,9 @@ def run_cli(warrior, args, prompt, cwd, timeout):
     # Prompt pelo stdin; {prompt} no cmd (argumento) fica só para CLIs que não leem stdin: no Windows o argumento
     # é limitado a ~32k caracteres e aparece na lista de processos.
     as_arg = "{prompt}" in cmd
-    argv = [exe, *(prompt if a == "{prompt}" else a for a in cmd[1:]), *args]
+    resume = getattr(_ctx, "resume", None)  # C-01: continuar a sessão anterior, só no mesmo CLI
+    extra = [a.replace("{session}", resume[1]) for a in spec.get("resume", [])] if resume and resume[0] == warrior else []
+    argv = [exe, *(prompt if a == "{prompt}" else a for a in cmd[1:]), *args, *extra]
     run = getattr(_ctx, "run", "")
     if cancelled(run):
         raise Cancelled
@@ -313,8 +315,37 @@ def run_cli(warrior, args, prompt, cwd, timeout):
         PROCS.pop(run, None)
     if cancelled(run):
         raise Cancelled
+    _ctx.session = session_of(out + "\n" + err)
     out, err, tokens, _ctx.cached = tokens_of(spec, out.strip(), err.strip())
     return p.returncode, out.strip(), err.strip(), tokens
+
+
+SESSION = re.compile(r'(?:"(?:conversation|session)_id"\s*:\s*"|session id:\s*)([\w-]{8,})')
+
+
+def session_of(text):
+    """Id da sessão que o CLI abriu: agy conversation_id, claude session_id, codex 'session id:' no stderr."""
+    m = SESSION.search(text)
+    return m and m.group(1)
+
+
+def continuable(run):
+    """Execução que dá para continuar na mesma sessão: (pasta, guerreiro, nível, sessão) da última resposta."""
+    ev = [e for e in read_events() if e["run"] == run]  # shortcut: lê a tabela toda, como o resumable
+    start = next((e for e in ev if e["type"] == "task"), None)
+    last = next((e for e in reversed(ev) if e["type"] == "result" and e.get("session")
+                 and e.get("status") in ("ok", "blocked")), None)
+    return (start["cwd"], last["warrior"], last["level"], last["session"]) if start and last else None
+
+
+def continue_run(old, task):
+    """C-01: a pergunta seguinte vai para a mesma IA e retoma a sessão dela (contexto em cache, menos tokens novos)."""
+    cwd, warrior, level, session = continuable(old)
+    _ctx.resume, _ctx.follows = (warrior, session), old
+    try:
+        return solve(task, cwd, level)
+    finally:
+        _ctx.resume = _ctx.follows = None
 
 
 @functools.lru_cache(maxsize=None)
@@ -435,7 +466,7 @@ def verify_ok(cmd, cwd):
 
 
 def _solve(task, cwd, level, parent, verify=None):
-    emit("task", task=task[:2000], cwd=str(cwd), parent=parent)
+    emit("task", task=task[:2000], cwd=str(cwd), parent=parent, follows=getattr(_ctx, "follows", None))
     verify = verify if verify is not None else CONFIG.get("verify_cmd", "")
     classified = level is None
     if classified:
@@ -481,7 +512,7 @@ def _solve(task, cwd, level, parent, verify=None):
             rc, out, err, tokens, status = -1, f"Estourou o tempo de {CONFIG['timeout_seconds']} s.", "", None, "timeout"
         except FileNotFoundError as e:
             rc, out, err, tokens, status = -1, "", str(e), None, "missing"
-        emit("result", version=cli_version(tier["warrior"]), status=status, ok=status == "ok", rc=rc,
+        emit("result", version=cli_version(tier["warrior"]), session=getattr(_ctx, "session", None), status=status, ok=status == "ok", rc=rc,
              ms=int((time.time() - t) * 1000), tokens=tokens,
              cache_tokens=getattr(_ctx, "cached", 0), output=out[-2000:], error=err[-1000:], **who)
         _ctx.cached = 0
@@ -1006,6 +1037,9 @@ class View(BaseHTTPRequestHandler):
         if not task or not Path(cwd).is_dir() or (level is not None and not 1 <= level <= 9):
             return self.reply(400, {"error": "informe a tarefa e uma pasta de projeto que exista"})
         mode = data.get("mode", "single")
+        follows = str(data.get("follows") or "")
+        if follows and not continuable(follows):
+            return self.reply(400, {"error": "essa execução não tem sessão para continuar"})
         key = str(data.get("key") or "")[:64]
         if key:  # M-07: duplo clique ou retry com a mesma chave não gasta duas vezes
             digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
@@ -1018,7 +1052,9 @@ class View(BaseHTTPRequestHandler):
                 return self.reply(409, {"error": "chave de envio já usada com outro pedido"})
             if seen:
                 return self.reply(200, {"ok": True, "mode": mode, "duplicate": True})
-        if mode == "plan":
+        if follows:
+            work = lambda: continue_run(follows, task)  # noqa: E731
+        elif mode == "plan":
             work = lambda: solve_plan(task, cwd)  # noqa: E731
         elif mode == "multi":
             tasks = [t.strip() for t in task.splitlines() if t.strip()]

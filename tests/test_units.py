@@ -75,6 +75,15 @@ class Units(unittest.TestCase):
         plan = '{"subtasks": [{"task": "api", "done": "pytest passa"}, {"task": "web", "done": " "}]}'
         self.assertEqual(parse_subtasks(plan, 4), [("api\n\nPRONTO QUANDO: pytest passa", None, []), ("web", None, [])])
 
+    def test_session_of_each_cli_recorded_output(self):
+        d = Path(__file__).parent / "contracts"
+        found = {p.parent.parent.name: neural.session_of((p.parent / "out").read_text(encoding="utf-8") + "\n"
+                                                         + (p.parent / "err").read_text(encoding="utf-8"))
+                 for p in d.glob("*/*/out")}
+        self.assertEqual(found, {"gemini": "4141e84d-76d8-4117-a389-ba5f8a1db0ea",
+                                 "chatgpt": "01a26589-6116-7622-b7ec-a8e5678b4731",
+                                 "claude": "71ab452a-f7cc-492a-9966-7e49a1564260"})
+
     def test_status_blocked(self):
         self.assertEqual(status_of(0, "BLOQUEADO: qual banco de dados?", ""), "blocked")
         self.assertEqual(status_of(0, "**BLOQUEADO:** falta a senha", ""), "blocked")

@@ -22,6 +22,10 @@
       "version": [
         "agy",
         "--version"
+      ],
+      "resume": [
+        "--conversation",
+        "{session}"
       ]
     },
     "chatgpt": {
@@ -30,8 +34,7 @@
         "exec",
         "-s",
         "workspace-write",
-        "--skip-git-repo-check",
-        "-"
+        "--skip-git-repo-check"
       ],
       "install": "npm install -g @openai/codex",
       "check": [
@@ -43,6 +46,11 @@
       "version": [
         "codex",
         "--version"
+      ],
+      "resume": [
+        "resume",
+        "{session}",
+        "-"
       ]
     },
     "claude": {
@@ -69,6 +77,10 @@
       "version": [
         "claude",
         "--version"
+      ],
+      "resume": [
+        "--resume",
+        "{session}"
       ]
     }
   },
