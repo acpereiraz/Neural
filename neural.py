@@ -417,10 +417,12 @@ def _solve(task, cwd, level, parent, verify=None):
         need = need if infra else level
 
 
-PLAN_RULE = ("\nEm vez de um nível só: divida a TAREFA em no máximo {n} subtarefas INDEPENDENTES, que possam rodar "
-             "em paralelo sem mexer nos mesmos arquivos, cada uma autocontida, e dê o nível de cada uma pela escala "
-             "acima. Se não fizer sentido dividir, devolva só a tarefa original com o nível dela. Responda SOMENTE "
-             'com JSON em uma linha: {{"subtasks": [{{"task": "...", "level": 1}}]}}' + "\n\nTAREFA:\n")
+PLAN_RULE = ("\nEm vez de um nível só: divida a TAREFA em no máximo {n} subtarefas autocontidas e dê o nível de "
+             "cada uma pela escala acima. Se uma parte precisa do resultado de outra, ponha em \"after\" os números "
+             "(1, 2...) das partes ANTERIORES de que ela depende; as sem \"after\" rodam em paralelo e não podem "
+             "mexer nos mesmos arquivos. Se não fizer sentido dividir, devolva só a tarefa original com o nível dela. "
+             'Responda SOMENTE com JSON em uma linha: {{"subtasks": [{{"task": "...", "level": 1, "after": []}}]}}'
+             + "\n\nTAREFA:\n")
 
 
 def plan_prompt(n):
@@ -430,18 +432,23 @@ def plan_prompt(n):
 
 
 def parse_subtasks(text, n):
-    """[(texto, nível ou None)]; aceita também a lista simples de textos."""
+    """[(texto, nível ou None, [índices das partes de que depende])]; aceita também a lista simples de textos.
+    Dependência só para parte anterior: sem ciclo, e a ordem da lista já é uma ordem válida."""
     m = re.search(r"\{.*\}", text, re.S)
     try:
         subs = json.loads(m.group())["subtasks"] if m else []
     except (ValueError, KeyError, TypeError):
         subs = []
-    out = []
-    for item in subs if isinstance(subs, list) else []:
-        task, lv = (item.get("task"), item.get("level")) if isinstance(item, dict) else (item, None)
-        if str(task or "").strip():
-            out.append((str(task).strip(), lv if type(lv) is int and 1 <= lv <= 9 else None))
-    return out[:n]
+    out, pos = [], {}  # pos: número dado pelo modelo (1, 2...) -> índice depois de tirar as vazias
+    for k, item in enumerate(subs if isinstance(subs, list) else [], 1):
+        task, lv, after = ((item.get("task"), item.get("level"), item.get("after")) if isinstance(item, dict)
+                           else (item, None, None))
+        if not str(task or "").strip() or len(out) == n:
+            continue
+        deps = sorted({pos[a] for a in after if type(a) is int and a in pos} if isinstance(after, list) else set())
+        pos[k] = len(out)
+        out.append((str(task).strip(), lv if type(lv) is int and 1 <= lv <= 9 else None, deps))
+    return out
 
 
 def solve_many(tasks, cwd, parent=None, levels=None):
@@ -515,10 +522,26 @@ def solve_plan(task, cwd):
                                     CONFIG["classify_timeout_seconds"])
     except (subprocess.TimeoutExpired, FileNotFoundError, Cancelled):
         out, tokens = "", None
-    pairs = parse_subtasks(out, n) or [(task, None)]
-    subs = [s for s, _ in pairs]
-    emit("planned", subtasks=subs, levels=[lv for _, lv in pairs], tokens=tokens, ms=int((time.time() - t) * 1000))
-    results = solve_many(subs, cwd, parent, [lv for _, lv in pairs])
+    parts = parse_subtasks(out, n) or [(task, None, [])]
+    subs = [s for s, _, _ in parts]
+    emit("planned", subtasks=subs, levels=[lv for _, lv, _ in parts], deps=[d for _, _, d in parts], tokens=tokens,
+         ms=int((time.time() - t) * 1000))
+    futs = []
+
+    def part(i):
+        sub, lv, deps = parts[i]
+        done = [futs[j].result() for j in deps]  # j < i: já está rodando ou terminou, não trava a fila
+        if any(code for code, _ in done):
+            return 1, "não rodou: uma parte de que ela depende falhou"
+        if deps:  # o resultado do que veio antes, curto: a parte não refaz o trabalho nem paga pelo texto todo
+            sub += "\n\nJÁ FEITO ANTES (esta parte depende disso):\n" + "\n\n".join(
+                f"[{j + 1}] {subs[j]}\n{done[k][1][-1500:]}" for k, j in enumerate(deps))
+        return solve(sub, cwd, lv, parent)
+
+    with ThreadPoolExecutor(max(1, min(len(parts), CONFIG.get("max_parallel", 3)))) as ex:
+        for i in range(len(parts)):
+            futs.append(ex.submit(part, i))
+        results = [f.result() for f in futs]
     _ctx.run = parent
     ok = all(code == 0 for code, _ in results)
     answer = "\n\n".join(f"[{i}] {sub}\n{res}" for i, (sub, (_, res)) in enumerate(zip(subs, results), 1))

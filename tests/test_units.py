@@ -54,11 +54,17 @@ class Units(unittest.TestCase):
         self.assertEqual(tokens_of({"json": "result"}, warm, ""), ("ok", "", 7841, 15414))  # cache separado
 
     def test_parse_subtasks(self):
-        self.assertEqual(parse_subtasks('ok {"subtasks": ["a", " ", "b", "c"]}', 2), [("a", None), ("b", None)])
+        self.assertEqual(parse_subtasks('ok {"subtasks": ["a", " ", "b", "c"]}', 2), [("a", None, []), ("b", None, [])])
         self.assertEqual(parse_subtasks('{"subtasks": [{"task": "x", "level": 3}, {"task": "y", "level": 12}]}', 4),
-                         [("x", 3), ("y", None)])
+                         [("x", 3, []), ("y", None, [])])
         self.assertEqual(parse_subtasks("sem json", 3), [])
         self.assertEqual(parse_subtasks('{"subtasks": "não é lista"}', 3), [])
+
+    def test_parse_subtasks_dependencies(self):
+        plan = ('{"subtasks": [{"task": "api", "after": []}, {"task": " "}, {"task": "web", "after": [1, 2, 4, "1"]},'
+                ' {"task": "doc", "after": [4, 3, 1]}]}')
+        # a vazia some e a numeração é refeita; só valem dependências de partes anteriores que existem
+        self.assertEqual(parse_subtasks(plan, 4), [("api", None, []), ("web", None, [0]), ("doc", None, [0, 1])])
 
     def test_save_config_rejects_unknown_or_wrong_type(self):
         with self.assertRaises(ValueError):

@@ -146,6 +146,32 @@ class E2E(unittest.TestCase):
         self.assertEqual({e["parent"] for e in self.evs("task")}, {parent})
         self.assertIn("[2] parte B", answer)
 
+    def plan_with(self, plan, **fakes):
+        self.setup_fakes(**fakes)
+        self.cfg["warriors"]["gemini"]["cmd"][4] = plan
+        with contextlib.redirect_stderr(io.StringIO()):
+            return neural.solve_plan("tarefa grande", str(self.proj))
+
+    def test_plan_dependent_part_waits_and_gets_the_result(self):
+        plan = ('reply:{"subtasks": [{"task": "backend", "level": 1}, {"task": "frontend", "level": 4, "after": [1]},'
+                ' {"task": "docs", "level": 7}]}')
+        code, _ = self.plan_with(plan, gemini=("sleep1", "x"))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.evs("planned")[0]["deps"], [[], [0], []])
+        order = [(e["type"], e.get("level")) for e in self.evs() if e["type"] in ("result", "dispatch")]
+        self.assertLess(order.index(("result", 1)), order.index(("dispatch", 4)))  # frontend só depois do backend
+        self.assertLess(order.index(("dispatch", 7)), order.index(("result", 1)))  # docs não esperou ninguém
+        front = next(c["stdin"] for c in self.calls("worker") if "frontend" in c["stdin"])
+        self.assertIn("JÁ FEITO ANTES", front)
+        self.assertIn("[1] backend\nfeito", front)
+
+    def test_plan_part_does_not_run_when_its_dependency_failed(self):
+        plan = 'reply:{"subtasks": [{"task": "backend", "level": 9}, {"task": "frontend", "level": 1, "after": [1]}]}'
+        code, answer = self.plan_with(plan, claude=("fail", "fail"))
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.evs("task")), 1)  # o frontend nem começou
+        self.assertIn("não rodou", answer)
+
     def test_unparseable_classification_falls_back_to_5(self):
         self.setup_fakes(gemini=(OK, "reply:lixo sem json"))
         self.assertEqual(self.run_solve()[0], 0)
