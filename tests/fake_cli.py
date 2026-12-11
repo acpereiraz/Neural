@@ -10,7 +10,7 @@ import time
 sys.stdin.reconfigure(encoding="utf-8")  # parent sends utf-8
 sys.stdout.reconfigure(encoding="utf-8")
 tag, worker, classifier = sys.argv[1:4]
-prompt = sys.stdin.read()
+prompt = sys.stdin.read() or (sys.argv[4] if len(sys.argv) > 4 else "")  # {prompt} via argumento
 role = "worker" if prompt.startswith("Você faz parte") else "classifier"
 if os.environ.get("FAKE_LOG"):
     with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as f:

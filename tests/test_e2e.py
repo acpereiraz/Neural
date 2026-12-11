@@ -36,7 +36,7 @@ class E2E(unittest.TestCase):
 
     def setup_fakes(self, gemini=(OK, lvl(5)), chatgpt=(OK, OK), claude=(OK, OK)):
         for name, (worker, classifier) in dict(gemini=gemini, chatgpt=chatgpt, claude=claude).items():
-            self.cfg["warriors"][name]["cmd"] = [sys.executable, FAKE, name, worker, classifier]
+            self.cfg["warriors"][name] = {"cmd": [sys.executable, FAKE, name, worker, classifier]}  # fala texto
 
     def run_solve(self, task="tarefa", level=None):
         with contextlib.redirect_stderr(io.StringIO()):
@@ -149,6 +149,16 @@ class E2E(unittest.TestCase):
         self.run_solve(level=9)
         self.assertEqual(self.calls("classifier"), [])
         self.assertEqual([e["type"] for e in self.evs()], ["task", "dispatch", "result", "run_end"])
+
+    def test_prompt_as_argument_and_json_tokens(self):
+        # como o agy: prompt no argumento, resposta e tokens num envelope JSON
+        env = 'reply:{"response": "feito", "usage": {"total_tokens": 42}}'
+        self.setup_fakes()
+        self.cfg["warriors"]["gemini"] = {"cmd": [sys.executable, FAKE, "gemini", env, env, "{prompt}"], "json": "response"}
+        self.assertEqual(self.run_solve("minha-tarefa", level=1), (0, "feito"))
+        self.assertIn("minha-tarefa", self.calls("worker")[0]["stdin"])
+        self.assertEqual(self.evs("result")[0]["tokens"], 42)
+        self.assertEqual(self.evs("run_end")[0]["tokens"], 42)
 
     def test_classifier_missing_falls_back_to_5(self):
         self.setup_fakes()

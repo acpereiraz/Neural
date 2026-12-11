@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from neural import agent_for, next_level, parse_level, status_of
+from neural import agent_for, next_level, parse_level, status_of, tokens_of
 
 
 class Units(unittest.TestCase):
@@ -38,6 +38,16 @@ class Units(unittest.TestCase):
         self.assertEqual(status_of(1, "Credit balance is too low", ""), "quota")
         self.assertEqual(status_of(41, "Please set an Auth method", ""), "auth")
         self.assertEqual(status_of(1, "", "SyntaxError"), "error")
+
+    def test_tokens_of(self):
+        claude = ('{"result": "pong", "usage": {"input_tokens": 9, "cache_creation_input_tokens": 23040, '
+                  '"cache_read_input_tokens": 0, "output_tokens": 40, "server_tool_use": {"x": 1}}}')
+        self.assertEqual(tokens_of({"json": "result"}, claude, ""), ("pong", "", 23089))
+        agy = '{"status": "ERROR", "response": "", "error": "quota exceeded", "usage": {"total_tokens": 7}}'
+        self.assertEqual(tokens_of({"json": "response"}, agy, ""), ("", "quota exceeded", 7))
+        codex_err = "codex\npong\ntokens used\n6,587"
+        self.assertEqual(tokens_of({}, "pong", codex_err), ("pong", codex_err, 6587))
+        self.assertEqual(tokens_of({"json": "result"}, "crash antes do json", ""), ("crash antes do json", "", None))
 
 
 if __name__ == "__main__":

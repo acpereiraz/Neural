@@ -1,35 +1,130 @@
 {
   "warriors": {
-    "gemini": { "cmd": ["gemini", "-p", "Follow the instructions above.", "--approval-mode", "auto_edit", "-e", "none"] },
-    "chatgpt": { "cmd": ["codex", "exec", "-s", "workspace-write", "--skip-git-repo-check", "-"] },
-    "claude": { "cmd": ["claude", "-p", "--permission-mode", "acceptEdits", "--strict-mcp-config"] }
+    "gemini": {
+      "cmd": [
+        "agy",
+        "-p",
+        "{prompt}",
+        "--output-format",
+        "json",
+        "--mode",
+        "accept-edits",
+        "--disable-slash-commands"
+      ],
+      "json": "response"
+    },
+    "chatgpt": {
+      "cmd": [
+        "codex",
+        "exec",
+        "-s",
+        "workspace-write",
+        "--skip-git-repo-check",
+        "-"
+      ]
+    },
+    "claude": {
+      "cmd": [
+        "claude",
+        "-p",
+        "--permission-mode",
+        "acceptEdits",
+        "--strict-mcp-config",
+        "--output-format",
+        "json"
+      ],
+      "json": "result"
+    }
   },
-  "orchestrator": { "warrior": "gemini", "args": ["-m", "gemini-2.5-flash-lite"] },
+  "orchestrator": {
+    "warrior": "gemini",
+    "args": [
+      "--model",
+      "gemini-4-hydrogen-low"
+    ]
+  },
   "timeout_seconds": 1800,
   "classify_timeout_seconds": 120,
   "tiers": [
     {
-      "name": "Anjo", "warrior": "gemini",
+      "name": "Anjo",
+      "warrior": "gemini",
       "agents": [
-        { "name": "Hydrogen", "args": ["-m", "gemini-2.5-flash-lite"] },
-        { "name": "Carbon", "args": ["-m", "gemini-2.5-flash"] },
-        { "name": "Neon", "args": ["-m", "gemini-3-pro-preview"] }
+        {
+          "name": "Hydrogen",
+          "args": [
+            "--model",
+            "gemini-4-hydrogen-low"
+          ]
+        },
+        {
+          "name": "Carbon",
+          "args": [
+            "--model",
+            "gemini-4-carbon-medium"
+          ]
+        },
+        {
+          "name": "Neon",
+          "args": [
+            "--model",
+            "gemini-4-neon-high"
+          ]
+        }
       ]
     },
     {
-      "name": "Arcanjo", "warrior": "chatgpt",
+      "name": "Arcanjo",
+      "warrior": "chatgpt",
       "agents": [
-        { "name": "GPT-Low", "args": ["-c", "model_reasoning_effort=low"] },
-        { "name": "GPT-Medium", "args": ["-c", "model_reasoning_effort=medium"] },
-        { "name": "GPT-High", "args": ["-c", "model_reasoning_effort=high"] }
+        {
+          "name": "GPT-Low",
+          "args": [
+            "-c",
+            "model_reasoning_effort=low"
+          ]
+        },
+        {
+          "name": "GPT-Medium",
+          "args": [
+            "-c",
+            "model_reasoning_effort=medium"
+          ]
+        },
+        {
+          "name": "GPT-High",
+          "args": [
+            "-c",
+            "model_reasoning_effort=high"
+          ]
+        }
       ]
     },
     {
-      "name": "Serafim", "warrior": "claude",
+      "name": "Serafim",
+      "warrior": "claude",
       "agents": [
-        { "name": "Haiku", "args": ["--model", "haiku"] },
-        { "name": "Sonnet", "args": ["--model", "sonnet"] },
-        { "name": "Opus", "args": ["--model", "opus"] }
+        {
+          "name": "Haiku",
+          "args": [
+            "--model",
+            "haiku"
+          ]
+        },
+        {
+          "name": "Sonnet",
+          "args": [
+            "--model",
+            "sonnet"
+          ]
+        },
+        {
+          "name": "Opus",
+          "args": [
+            "--model",
+            "opus"
+          ]
+        }
       ]
     }
   ]

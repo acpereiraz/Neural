@@ -54,18 +54,39 @@ def status_of(rc, out, err):
     return next((kind for kind, pat in INFRA if re.search(pat, out + "\n" + err, re.I)), "error")
 
 
+def tokens_of(spec, out, err):
+    """Extrai resposta e total de tokens: JSON do agy/claude, rodapé 'tokens used' do codex."""
+    m = re.search(r"tokens used\s+([\d.,]+)", err)
+    tokens = int(re.sub(r"\D", "", m.group(1))) if m else None
+    if spec.get("json"):
+        try:
+            data = json.loads(out)
+        except ValueError:
+            return out, err, tokens  # o CLI caiu antes de emitir JSON: fica o texto cru
+        usage = data.get("usage") or {}
+        tokens = usage.get("total_tokens") or sum(v for k, v in usage.items()
+                                                  if k.endswith("tokens") and isinstance(v, int)) or None
+        out, err = str(data.get(spec["json"]) or ""), "\n".join(filter(None, [err, str(data.get("error") or "")]))
+    return out, err, tokens
+
+
 def run_cli(warrior, args, prompt, cwd, timeout):
-    cmd = CONFIG["warriors"][warrior]["cmd"]
+    spec = CONFIG["warriors"][warrior]
+    cmd = spec["cmd"]
     exe = shutil.which(cmd[0])
     if not exe:
         raise FileNotFoundError(f"CLI '{cmd[0]}' não está no PATH (instale e faça login, veja README.md)")
     env = {k: v for k, v in os.environ.items() if k.upper() in KEEP or not STRIP.match(k)}
-    # Prompt pelo stdin: nada de escaping de aspas no cmd.exe dos shims .cmd do npm.
-    p = subprocess.Popen([exe, *cmd[1:], *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    # Prompt pelo stdin, salvo se o CLI só aceita argumento ({prompt}): só para .exe nativo,
+    # porque nos shims .cmd do npm o cmd.exe quebraria aspas.
+    # shortcut: argumento é limitado a ~32k caracteres no Windows; trocar por --input-format stream-json se estourar.
+    as_arg = "{prompt}" in cmd
+    argv = [exe, *(prompt if a == "{prompt}" else a for a in cmd[1:]), *args]
+    p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
                          cwd=cwd, env=env, start_new_session=True)
     try:
-        out, err = p.communicate(prompt, timeout=timeout)
+        out, err = p.communicate(None if as_arg else prompt, timeout=timeout)
     except subprocess.TimeoutExpired:
         # Matar só o cmd.exe do shim deixaria o node vivo, editando arquivos e segurando o pipe.
         if os.name == "nt":
@@ -74,7 +95,8 @@ def run_cli(warrior, args, prompt, cwd, timeout):
             os.killpg(p.pid, signal.SIGKILL)
         p.communicate()
         raise
-    return p.returncode, out.strip(), err.strip()
+    out, err, tokens = tokens_of(spec, out.strip(), err.strip())
+    return p.returncode, out.strip(), err.strip(), tokens
 
 
 def classify(task):
@@ -84,14 +106,15 @@ def classify(task):
     t = time.time()
     try:
         # cwd=ROOT: fora do projeto o classificador não carrega GEMINI.md nem sai lendo arquivos (tokens à toa).
-        rc, out, err = run_cli(orch["warrior"], orch["args"], rubric + task, ROOT, CONFIG["classify_timeout_seconds"])
+        rc, out, err, tokens = run_cli(orch["warrior"], orch["args"], rubric + task, ROOT,
+                                       CONFIG["classify_timeout_seconds"])
     except (subprocess.TimeoutExpired, FileNotFoundError) as e:
-        rc, out, err = -1, "", str(e)
+        rc, out, err, tokens = -1, "", str(e), None
     level = parse_level(out)
     if level is None:
         emit("classify_failed", rc=rc, output=out[-1000:], error=err[-1000:])
         level = 5  # na dúvida, meio da escala; o escalonamento sobe se precisar
-    emit("classified", level=level, raw=out[-500:], ms=int((time.time() - t) * 1000))
+    emit("classified", level=level, raw=out[-500:], ms=int((time.time() - t) * 1000), tokens=tokens)
     return level
 
 
@@ -101,7 +124,7 @@ def solve(task, cwd, level=None):
     emit("task", task=task[:2000], cwd=str(cwd))
     if level is None:
         level = classify(task)
-    handoff, attempt, t0 = "", 0, time.time()
+    handoff, attempt, spent, t0 = "", 0, 0, time.time()
     while True:
         attempt += 1
         tier, agent = agent_for(level)
@@ -110,19 +133,21 @@ def solve(task, cwd, level=None):
         print(f"[{tier['name']} {level} / {agent['name']}] trabalhando...", file=sys.stderr)
         t = time.time()
         try:
-            rc, out, err = run_cli(tier["warrior"], agent["args"], WORKER_RULE + task + handoff, cwd,
-                                   CONFIG["timeout_seconds"])
+            rc, out, err, tokens = run_cli(tier["warrior"], agent["args"], WORKER_RULE + task + handoff, cwd,
+                                           CONFIG["timeout_seconds"])
             status = status_of(rc, out, err)
         except subprocess.TimeoutExpired as e:
-            rc, out, err, status = -1, "", str(e), "timeout"
+            rc, out, err, tokens, status = -1, "", str(e), None, "timeout"
         except FileNotFoundError as e:
-            rc, out, err, status = -1, "", str(e), "missing"
-        emit("result", status=status, ok=status == "ok", rc=rc, ms=int((time.time() - t) * 1000),
+            rc, out, err, tokens, status = -1, "", str(e), None, "missing"
+        emit("result", status=status, ok=status == "ok", rc=rc, ms=int((time.time() - t) * 1000), tokens=tokens,
              output=out[-2000:], error=err[-1000:], **who)
+        spent += tokens or 0
         infra = status in ("quota", "auth", "missing")
         reason = (out or err)[-500:]
         if status == "ok" or next_level(level, infra) > 9:
-            emit("run_end", status=status, attempts=attempt, final_level=level, ms=int((time.time() - t0) * 1000))
+            emit("run_end", status=status, attempts=attempt, final_level=level, tokens=spent,
+                 ms=int((time.time() - t0) * 1000))
             return (0, out) if status == "ok" else (1, reason)
         print(f"  {status}: indo para a próxima IA ({reason[:200]})", file=sys.stderr)
         if not infra:
