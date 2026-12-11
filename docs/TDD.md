@@ -343,6 +343,40 @@ acontece no chat, no diff e nos arquivos. Seguir a skill impeccable: nada de vis
 
 ---
 
+## 6.6 Ideias de fora, filtradas para o Neural (2026-12-11)
+
+Duas leituras avaliadas com a régua do projeto: **várias IAs pelos CLIs de assinatura, sem token de API, num
+app local de uma pessoa**. Entra o que serve a isso; fica de fora o que só faz sentido num serviço na nuvem.
+
+**Do `MULTI_AGENT_CORE_TDD.md`** (motor de workflow durável, multi-tenant, PostgreSQL):
+
+| ID | Adotar | Por quê, no nosso caso |
+|---|---|---|
+| M-01 | **Resposta `BLOQUEADO: <o que falta>`** ao lado do `ESCALAR`. A tarefa para e pergunta ao usuário, em vez de subir de nível | Uma tarefa que precisa de uma senha, de uma decisão ou de um arquivo que não existe hoje sobe até o Opus à toa. O artigo chama isso de `report_blocked`. |
+| M-02 | **Critério de pronto por parte do plano** (`"done": "..."`) e o executor diz o que verificou | O estudo de 1.642 execuções aponta "declarar sucesso cedo" e "requisito esquecido" entre as falhas mais comuns. O critério vai no prompt e na verificação. |
+| M-03 | **Retomar o plano interrompido sem refazer as partes prontas** | Os resultados de cada parte já estão no `events.jsonl`: retomar só o que faltou (é o "record/replay" do artigo, na versão local). Fecha o L-02. |
+| M-04 | **"Por que ainda está aberta?"** | Cada execução diz se espera a fila (SLOTS), uma dependência, uma IA com cota pausada ou um processo vivo. Execução sem nenhum desses é defeito, e um teste pega. |
+| M-05 | **Manifesto do prompt por chamada**: quantos caracteres de regras, skills, mapa do projeto, tarefa e passagem | É a base honesta do "para onde foram os tokens" (I-07), sem adivinhar. |
+| M-06 | **Medir plano × tarefa única** por tipo de tarefa | Segundo o estudo do Google, coordenar ajuda tarefas paralelizáveis e piora as sequenciais. A hierarquia (uma IA por vez) continua como padrão; plano e estratégias só viram padrão onde os dados mostrarem ganho. |
+| M-07 | **Envio idempotente**: o mesmo pedido em < 5 s não cria uma segunda execução | Duplo clique em Enviar hoje gasta duas vezes. |
+| M-08 | **Teste de propriedade do plano com dependências**: grafos aleatórios, cancelamentos e falhas; nenhuma parte começa com dependência sem terminar | É barato e pega o que os testes de caminho feliz não pegam. |
+
+Fica de fora (resolve problemas que não temos): PostgreSQL e outbox (o SQLite do ADR-3 basta para uma
+pessoa), multi-tenant, leases e gerações de worker (um processo só, até 3 CLIs em paralelo), reserva de gasto
+em unidades de cobrança (a assinatura não cobra por token, e o próprio artigo admite que sem teto do provedor não há
+teto garantido: aqui vale o orçamento de aviso do R-04), gateway de ferramentas (os CLIs são donos das
+ferramentas deles; o Neural controla só o modo de permissão, Z-04), metas de 10 execuções/s.
+
+**Do artigo da LaunchDarkly sobre grafos de agentes**:
+
+| ID | Adotar |
+|---|---|
+| U-25 | Métricas no próprio grafo: no mapa 2D, cada nó mostra chamadas, acerto, tempo médio e tokens (dados que as estatísticas já têm). |
+| U-35 | Estratégias como grafos reutilizáveis (nós e arestas) no editor visual (U-32), compartilhando a base do plano com dependências. |
+| R-07 | Troca automática quando a qualidade cai: se o acerto de primeira de um agente despenca, o nível inicial sobe (é o R-02 com gatilho). |
+
+---
+
 ## 7. Qualidade de engenharia
 
 | ID | Item |
