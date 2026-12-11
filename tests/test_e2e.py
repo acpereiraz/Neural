@@ -160,7 +160,8 @@ class E2E(unittest.TestCase):
         self.assertEqual(self.evs("planned")[0]["deps"], [[], [0], []])
         order = [(e["type"], e.get("level")) for e in self.evs() if e["type"] in ("result", "dispatch")]
         self.assertLess(order.index(("result", 1)), order.index(("dispatch", 4)))  # frontend só depois do backend
-        self.assertLess(order.index(("dispatch", 7)), order.index(("result", 1)))  # docs não esperou ninguém
+        self.assertEqual([k for k, _ in order], ["dispatch", "result"] * 3)  # G-03: uma parte escreve por vez
+        self.assertEqual(self.evs("waiting")[0]["reason"], "folder")
         front = next(c["stdin"] for c in self.calls("worker") if "frontend" in c["stdin"])
         self.assertIn("JÁ FEITO ANTES", front)
         self.assertIn("[1] backend\nfeito", front)

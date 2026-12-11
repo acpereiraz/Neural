@@ -110,6 +110,25 @@ class Http(Base):
         self.assertEqual(self.post({**ok, "level": 10}), 400)
         self.assertEqual(self.post({**ok, "level": "abc"}), 400)
 
+    def test_post_same_key_runs_once_changed_body_conflicts(self):
+        body = {"task": "x", "cwd": str(self.proj), "key": "k1"}
+        self.assertEqual([self.post(body), self.post(body)], [202, 200])
+        self.assertEqual(self.post({**body, "task": "y"}), 409)
+        self.assertEqual(self.post({**body, "key": "k2"}), 202)  # "rodar de novo" é outra chave
+        self.assertEqual(self.mocks["solve_strategy"].call_count, 2)
+
+    def test_events_resume_after_last_event_id(self):
+        first = b'{"type":"a"}\n'
+        neural.EVENTS.write_bytes(first + b'{"type":"b"}\n')
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=10)
+        c.request("GET", "/events", headers={"Host": f"127.0.0.1:{self.srv.server_port}",
+                                             "Last-Event-ID": str(len(first))})
+        r, buf = c.getresponse(), b""
+        while b"\n\n" not in buf:
+            buf += r.read1(1024)
+        c.close()
+        self.assertEqual(buf.split(b"\n\n")[0], b'id: %d\ndata: {"type":"b"}' % (len(first) + 13))
+
     def test_post_unknown_route_is_404(self):
         self.assertEqual(self.req("POST", "/nada", {})[0], 404)
 

@@ -56,6 +56,7 @@ _ctx = threading.local()  # cada thread tem a própria execução (multitarefa)
 LOCK = threading.Lock()  # protege events.jsonl e state.json entre execuções paralelas
 # A página do chat recebe este token; outro site aberto no navegador não consegue lê-lo para mandar tarefas.
 TOKEN = secrets.token_urlsafe(16)
+SUBMITS = {}  # shortcut: chaves de envio só na memória (somem ao reiniciar), vão para o SQLite do ADR-3
 SLOTS = threading.BoundedSemaphore(CONFIG.get("max_parallel", 3))  # execuções simultâneas
 
 
@@ -335,8 +336,20 @@ def remember_level(task, level):
     update_state(put)
 
 
+@contextlib.contextmanager
+def waiting(lock, reason):
+    """Pega o lock; se precisar esperar, diz por quê (M-04: execução aberta sempre tem motivo visível)."""
+    if not lock.acquire(blocking=False):
+        emit("waiting", reason=reason)
+        lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 def solve(task, cwd, level=None, parent=None, verify=None):
-    with SLOTS:  # no máximo max_parallel execuções ao mesmo tempo; as outras esperam na fila
+    with waiting(SLOTS, "queue"):  # no máximo max_parallel execuções ao mesmo tempo; as outras esperam na fila
         _ctx.run = run = uuid.uuid4().hex[:8]
         PARENTS[run] = parent
         try:
@@ -554,7 +567,7 @@ def solve_plan(task, cwd):
     subs = [s for s, _, _ in parts]
     emit("planned", subtasks=subs, levels=[lv for _, lv, _ in parts], deps=[d for _, _, d in parts], tokens=tokens,
          ms=int((time.time() - t) * 1000))
-    futs = []
+    futs, writer = [], threading.Lock()
 
     def part(i):
         sub, lv, deps = parts[i]
@@ -564,7 +577,10 @@ def solve_plan(task, cwd):
         if deps:  # o resultado do que veio antes, curto: a parte não refaz o trabalho nem paga pelo texto todo
             sub += "\n\nJÁ FEITO ANTES (esta parte depende disso):\n" + "\n\n".join(
                 f"[{j + 1}] {subs[j]}\n{done[k][1][-1500:]}" for k, j in enumerate(deps))
-        return solve(sub, cwd, lv, parent)
+        _ctx.run = parent
+        # G-03 fase 0: partes no mesmo checkout escrevem uma de cada vez (sem worktree, duas edições se atropelam)
+        with waiting(writer, "folder"):
+            return solve(sub, cwd, lv, parent)
 
     with ThreadPoolExecutor(max(1, min(len(parts), CONFIG.get("max_parallel", 3)))) as ex:
         for i in range(len(parts)):
@@ -826,7 +842,10 @@ class View(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
-        pos = 0
+        try:  # H-05: o EventSource reconecta mandando o último id (posição no arquivo) e não recebe tudo de novo
+            pos = max(0, int(self.headers.get("Last-Event-ID") or 0))
+        except ValueError:
+            pos = 0
         try:
             while True:
                 size = EVENTS.stat().st_size if EVENTS.exists() else 0
@@ -837,9 +856,9 @@ class View(BaseHTTPRequestHandler):
                         f.seek(pos)
                         chunk = f.read()
                     chunk = chunk[:chunk.rfind(b"\n") + 1]  # só linhas completas
-                    pos += len(chunk)
-                    for line in chunk.splitlines():
-                        self.wfile.write(b"data: " + line + b"\n\n")
+                    for line in chunk.split(b"\n")[:-1]:
+                        pos += len(line) + 1
+                        self.wfile.write(b"id: %d\ndata: " % pos + line.rstrip(b"\r") + b"\n\n")
                 else:
                     self.wfile.write(b": ping\n\n")
                 self.wfile.flush()
@@ -895,6 +914,16 @@ class View(BaseHTTPRequestHandler):
         if not task or not Path(cwd).is_dir() or (level is not None and not 1 <= level <= 9):
             return self.reply(400, {"error": "informe a tarefa e uma pasta de projeto que exista"})
         mode = data.get("mode", "single")
+        key = str(data.get("key") or "")[:64]
+        if key:  # M-07: duplo clique ou retry com a mesma chave não gasta duas vezes
+            digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+            with LOCK:
+                seen = SUBMITS.get(key)
+                SUBMITS.setdefault(key, digest)
+            if seen and seen != digest:
+                return self.reply(409, {"error": "chave de envio já usada com outro pedido"})
+            if seen:
+                return self.reply(200, {"ok": True, "mode": mode, "duplicate": True})
         if mode == "plan":
             work = lambda: solve_plan(task, cwd)  # noqa: E731
         elif mode == "multi":
