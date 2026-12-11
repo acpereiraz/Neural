@@ -214,6 +214,52 @@ class Edge(Base):
             self.assertEqual(neural.project_map("t", str(self.proj)), "")  # sem graphify-out
             run.assert_not_called()
 
+    def test_quota_jump_is_not_remembered_as_task_level(self):
+        # o Carbon sem cota empurrou para o Sol: a tarefa continua sendo nível 2 quando a cota voltar
+        self.setup_fakes(gemini=("fail:Error 429 RESOURCE_EXHAUSTED", lvl(2)))
+        self.assertEqual(self.guarded(lambda: neural.solve("mesma", str(self.proj)))[0], 0)
+        self.assertEqual(neural.load_state()["classify_cache"][neural.task_key("mesma")], 2)
+
+    def test_task_failure_then_quota_remembers_the_needed_level(self):
+        # Carbon falhou (5 é o que a tarefa pede), Sol sem cota, Sonnet resolveu: guarda 5, não 8
+        self.setup_fakes(gemini=("reply:ESCALAR: x", lvl(2)), chatgpt=("fail:usage limit reached", OK))
+        self.guarded(lambda: neural.solve("mesma", str(self.proj)))
+        self.assertEqual(neural.load_state()["classify_cache"][neural.task_key("mesma")], 5)
+
+    def test_triage_sends_fix_and_why_to_orchestrator(self):
+        for hard in ("explique por que o cálculo está errado", "rode o script e conserte o que quebrar",
+                     "liste as vulnerabilidades", "why does login fail", "resuma o código inteiro"):
+            self.assertIsNone(neural.triage(hard), hard)
+        self.assertEqual(neural.triage("liste os arquivos com prefixo x"), 1)  # \bfix não pega "prefixo"
+
+    def test_dupla_skips_reviewer_when_verify_passes(self):
+        self.setup_fakes(gemini=(OK, lvl(2)))
+        self.cfg["verify_cmd"] = f'"{sys.executable}" -c "pass"'
+        code, _ = self.guarded(lambda: neural.solve_strategy("t", str(self.proj), None, "dupla"))
+        self.assertEqual(code, 0)
+        self.assertEqual([c["role"] for c in self.calls()], ["classifier", "worker"])  # sem o Sonnet revisor
+        self.assertIn('"step_skipped"', self.events.read_text(encoding="utf-8"))
+        self.assertEqual([p["what"] for p in neural.estimate("t", "dupla", 2)["parts"]], ["Executor · Carbon"])
+
+    def test_dupla_keeps_reviewer_without_verify(self):
+        self.setup_fakes(gemini=(OK, lvl(2)))
+        self.guarded(lambda: neural.solve_strategy("t", str(self.proj), None, "dupla"))
+        self.assertEqual(len(self.calls("worker")), 2)
+
+    def test_estimate_says_cache_when_cache_beats_triage(self):
+        neural.update_state(lambda s: s.setdefault("classify_cache", {}).__setitem__(neural.task_key("liste x"), 4))
+        e = neural.estimate("liste x", "hierarquia")
+        self.assertEqual((e["level"], e["how"]), (4, "cache"))
+        self.assertEqual((neural.estimate("liste y", "hierarquia")["how"]), "triagem local")
+        self.assertEqual(neural.estimate("liste y", "economia", 7)["parts"][0]["level"], 7)  # --level vence a etapa
+
+    def test_stats_days_include_orchestrator_tokens(self):
+        rows = [{"type": "classified", "level": 2, "tokens": 100, "ts": 0},
+                {"type": "result", "warrior": "gemini", "status": "ok", "tokens": 50, "attempt": 1, "level": 2, "ts": 0}]
+        self.events.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        s = neural.stats()
+        self.assertEqual(sum(s["days"].values()), s["tokens_total"])
+
 
 if __name__ == "__main__":
     unittest.main()

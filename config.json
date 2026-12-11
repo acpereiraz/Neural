@@ -44,7 +44,9 @@
         "acceptEdits",
         "--strict-mcp-config",
         "--output-format",
-        "json"
+        "json",
+        "--tools",
+        "Read,Edit,Write,Bash,Glob,Grep"
       ],
       "json": "result",
       "install": "irm https://claude.ai/install.ps1 | iex   (macOS/Linux: curl -fsSL https://claude.ai/install.sh | bash)",
@@ -98,7 +100,7 @@
       ]
     },
     "dupla": {
-      "description": "Executor e revisor: a IA escolhida faz, o Claude Sonnet revisa, corrige e roda os testes.",
+      "description": "Executor e revisor: a IA escolhida faz, o Claude Sonnet revisa, corrige e roda os testes. Com verify_cmd, se a verificação passar, o revisor é pulado.",
       "steps": [
         {
           "name": "Executor",
@@ -107,6 +109,7 @@
         {
           "name": "Revisor",
           "level": 8,
+          "skip_if_verified": true,
           "role": "REVISOR. Revise no projeto o que a etapa anterior fez: corrija bugs e lacunas, rode os testes e diga em poucas linhas o que mudou."
         }
       ]

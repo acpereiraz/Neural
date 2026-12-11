@@ -297,7 +297,7 @@ const I18N = {
     live: "ao vivo", offline_s: "offline", f_line: "{r} em andamento · até {p} ao mesmo tempo · {e} eventos recebidos",
     ev_task: "Tarefa: {t}", ev_classified: "Orquestrador → nível {l}", ev_cached: " (cache, 0 tokens)",
     ev_dispatch: "{tier} {l} · {agent} começou", ev_result: "{agent}: {status} em {s}s", ev_end: "Fim: {status}, {n} tentativa(s)",
-    ev_plan: "Plano em {n} partes", ev_plan_end: "Plano concluído: {status}", ev_skip: "{agent} pulado: sem cota",
+    ev_plan: "Plano em {n} partes", ev_plan_end: "Plano concluído: {status}", ev_skip: "{agent} pulado: sem cota", ev_step_skipped: "{name} pulado: a verificação passou",
     ev_context: "Mapa do projeto: {n} caracteres", ev_classify_failed: "Triagem falhou, indo para o nível 5",
     s_total: "Tokens no total", s_orch: "Gastos na triagem", s_runs: "Execuções", s_success: "Taxa de sucesso",
     s_attempts: "Tentativas por execução", s_saved: "Tokens economizados", s_by_ai: "Por IA", s_ai: "IA", s_calls: "Chamadas",
@@ -344,7 +344,7 @@ const I18N = {
     live: "live", offline_s: "offline", f_line: "{r} running · up to {p} at once · {e} events received",
     ev_task: "Task: {t}", ev_classified: "Orchestrator → level {l}", ev_cached: " (cache, 0 tokens)",
     ev_dispatch: "{tier} {l} · {agent} started", ev_result: "{agent}: {status} in {s}s", ev_end: "Done: {status}, {n} attempt(s)",
-    ev_plan: "Plan in {n} parts", ev_plan_end: "Plan finished: {status}", ev_skip: "{agent} skipped: out of quota",
+    ev_plan: "Plan in {n} parts", ev_plan_end: "Plan finished: {status}", ev_skip: "{agent} skipped: out of quota", ev_step_skipped: "{name} skipped: verification passed",
     ev_context: "Project map: {n} characters", ev_classify_failed: "Triage failed, going to level 5",
     s_total: "Total tokens", s_orch: "Spent on triage", s_runs: "Runs", s_success: "Success rate",
     s_attempts: "Attempts per run", s_saved: "Tokens saved", s_by_ai: "By AI", s_ai: "AI", s_calls: "Calls",
@@ -391,7 +391,7 @@ const I18N = {
     live: "en vivo", offline_s: "sin conexión", f_line: "{r} en curso · hasta {p} a la vez · {e} eventos recibidos",
     ev_task: "Tarea: {t}", ev_classified: "Orquestador → nivel {l}", ev_cached: " (caché, 0 tokens)",
     ev_dispatch: "{tier} {l} · {agent} empezó", ev_result: "{agent}: {status} en {s}s", ev_end: "Fin: {status}, {n} intento(s)",
-    ev_plan: "Plan en {n} partes", ev_plan_end: "Plan terminado: {status}", ev_skip: "{agent} omitido: sin cuota",
+    ev_plan: "Plan en {n} partes", ev_plan_end: "Plan terminado: {status}", ev_skip: "{agent} omitido: sin cuota", ev_step_skipped: "{name} omitido: la verificación pasó",
     ev_context: "Mapa del proyecto: {n} caracteres", ev_classify_failed: "La clasificación falló, va al nivel 5",
     s_total: "Tokens en total", s_orch: "Gastados en la clasificación", s_runs: "Ejecuciones", s_success: "Tasa de éxito",
     s_attempts: "Intentos por ejecución", s_saved: "Tokens ahorrados", s_by_ai: "Por IA", s_ai: "IA", s_calls: "Llamadas",
@@ -847,6 +847,7 @@ function onEvent(e) {
     case "classify_failed": log(t("ev_classify_failed"), e.ts); break;
     case "context": log(t("ev_context", { n: fmt(e.chars) }), e.ts); break;
     case "skip": log(t("ev_skip", { agent: e.agent }), e.ts); break;
+    case "step_skipped": log(t("ev_step_skipped", { name: trName("sn_", e.name || t("step")) }), e.ts); break;
     case "dispatch": {
       const n = nodes[e.level], from = r && r.last ? r.last : "orch", edge = edges[from + ">" + e.level];
       n.work.set(e.run, r ? r.task : ""); n.arcEdge = edge || edges["orch>" + e.level]; focusNode = n;

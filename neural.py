@@ -118,7 +118,9 @@ SIMPLE = re.compile(r"^\W*(liste|listar|list|mostre|mostrar|show|qual|quais|what
                     r"responda|answer|rode|run|execute|verifique|check|onde|where|como|how|diga|say|imprima|print)\b", re.I)
 HARD = re.compile(r"refator|refactor|arquitet|architect|bug|erro|error|falh|fail|segur|secur|test|migr|deploy|"
                   r"banco|database|autentic|auth|perform|otimiz|optimi|concorr|race|deadlock|todo o projeto|"
-                  r"whole project|implement|crie|create|build|```", re.I)
+                  r"whole project|implement|crie|create|build|```|corrij|conserte|\bfix|quebr|broken|errad|wrong|"
+                  r"por ?qu[eê]|\bwhy\b|vulnerab|design|leak|vazament|thread|async|paralel|reescrev|rewrite|"
+                  r"inteir|entire|todos os arquivos|all files", re.I)
 
 
 def triage(task):
@@ -299,7 +301,7 @@ def _solve(task, cwd, level, parent, verify=None):
     classified = level is None
     if classified:
         level = classify(task)
-    first = level
+    first = need = level  # need: nível que a tarefa exigiu; pulos por cota/crash não contam
     handoff, attempt, spent, t0 = "", 0, 0, time.time()
     context, rules = project_map(task, cwd), skills_block()
     while True:
@@ -326,6 +328,7 @@ def _solve(task, cwd, level, parent, verify=None):
             status = status_of(rc, out, err)
             if status == "ok" and verify:
                 passed, log = verify_ok(verify, cwd)
+                _ctx.verified = passed
                 if not passed:
                     status, out = "unverified", f"A verificação '{verify}' falhou:\n{log}"
         except subprocess.TimeoutExpired:
@@ -343,8 +346,8 @@ def _solve(task, cwd, level, parent, verify=None):
         infra = status in ("quota", "auth", "missing") or (status == "error" and not out)
         reason = re.sub(r"tokens used\s+[\d.,]+\s*$", "", out or err).strip()[-500:]
         _ctx.final = level
-        if status == "ok" and classified and level != first:
-            remember_level(task, level)
+        if status == "ok" and classified and need != first:
+            remember_level(task, need)
         if status == "ok" or next_level(level, infra) > 9:
             emit("run_end", status=status, attempts=attempt, final_level=level, tokens=spent,
                  answer=(out if status == "ok" else reason)[-4000:],
@@ -356,6 +359,7 @@ def _solve(task, cwd, level, parent, verify=None):
             handoff = f"\n\nA tentativa anterior ({agent['name']}) não resolveu. Motivo: {reason}"
         wanted = asked_level(out) if status == "escalate" else None
         level = max(next_level(level, infra), wanted or 0) if (wanted or 0) <= 9 else next_level(level, infra)
+        need = need if infra else level
 
 
 PLAN_RULE = ("\nEm vez de um nível só: divida a TAREFA em no máximo {n} subtarefas INDEPENDENTES, que possam rodar "
@@ -416,8 +420,11 @@ def solve_strategy(task, cwd, level=None, name=None):
     _ctx.run = parent = uuid.uuid4().hex[:8]
     emit("plan_start", task=task[:2000], cwd=str(cwd), strategy=name)
     emit("planned", subtasks=[s.get("name") or f"Etapa {i}" for i, s in enumerate(steps, 1)], strategy=name, tokens=0)
-    prev, code, base = "", 0, level
+    prev, code, base, verified = "", 0, level, False
     for i, s in enumerate(steps):
+        if s.get("skip_if_verified") and verified:  # os testes já provaram o resultado: poupa o revisor (~23 mil)
+            emit("step_skipped", name=s.get("name"), reason="verify_cmd passou")
+            continue
         prompt = task if not (s.get("role") or prev) else (
             (s.get("role", "") + "\n\n") + "TAREFA ORIGINAL:\n" + task
             + (f"\n\nRESULTADO DA ETAPA ANTERIOR:\n{prev[-3000:]}" if prev else ""))
@@ -427,9 +434,11 @@ def solve_strategy(task, cwd, level=None, name=None):
             prev = "\n\n".join(f"[Proposta {j}]\n{o}" for j, (_, o) in enumerate(results, 1))
         else:
             # etapa "auto" depois da 1ª herda o nível final da 1ª: reclassificar o prompt composto nunca bate no cache
-            _ctx.final = None
-            code, prev = solve(prompt, cwd, lv_of(s.get("level")) or base, parent)
+            _ctx.final = _ctx.verified = None
+            # o nível dado pelo usuário vale para a 1ª etapa, como no caminho de etapa única
+            code, prev = solve(prompt, cwd, (level if i == 0 else None) or lv_of(s.get("level")) or base, parent)
             base = base or getattr(_ctx, "final", None)
+        verified = "levels" not in s and bool(getattr(_ctx, "verified", None))
         _ctx.run = parent
         if code:
             break
@@ -524,6 +533,9 @@ def stats():
     triaged = sum(1 for e in cls if e.get("triaged"))
     for e in cls:
         levels[e["level"]] += 1
+    for e in ev:
+        if e["type"] in ("classified", "planned") and e.get("tokens"):
+            days[time.strftime("%Y-%m-%d", time.localtime(e["ts"]))] += e["tokens"]
     orch = sum(paid) + plan
     return {
         "runs": len(runs), "ok": sum(r["status"] == "ok" for r in runs),
@@ -561,15 +573,17 @@ def estimate(task, strategy=None, level=None):
 
     name = strategy or CONFIG.get("strategy") or "hierarquia"
     steps = CONFIG.get("strategies", {}).get(name, {}).get("steps") or [{}]
-    start = level or (load_state().get("classify_cache", {}).get(task_key(task))
-                      if CONFIG.get("cache_classification", True) else None) or triage(task)
+    hit = load_state().get("classify_cache", {}).get(task_key(task)) if CONFIG.get("cache_classification", True) else None
+    start = level or hit or triage(task)  # a mesma ordem do classify(): cache antes da triagem
     lv0 = steps[0].get("level", "auto")
-    parts, how = [], "triagem local" if not level and triage(task) else "cache" if start and not level else ""
+    parts, how = [], "" if level else "cache" if hit else "triagem local" if start else ""
     if not start and lv0 == "auto" and "levels" not in steps[0]:
         parts.append({"what": "classificação", "tokens": avg(cls) or BASELINE.get(CONFIG["orchestrator"]["warrior"])})
     for i, st in enumerate(steps):
+        if st.get("skip_if_verified") and CONFIG.get("verify_cmd"):
+            continue  # se der certo de primeira, a verificação passa e a etapa é pulada
         for v in st.get("levels") or [st.get("level", "auto")]:
-            lv = v if type(v) is int else start
+            lv = level if i == 0 and level and "levels" not in st else v if type(v) is int else start
             parts.append({"what": (st.get("name") or "Executor") + (" · " + agent_for(lv)[1]["name"] if lv else ""),
                           "level": lv, "tokens": cost(lv) if lv else avg([t for xs in per_level.values() for t in xs])})
     known = [x["tokens"] for x in parts if x["tokens"]]
@@ -793,10 +807,10 @@ def main():
         return serve(a.port)
     if not a.tasks:
         ap.error("informe a tarefa, ou use --doctor / --stats / --serve")
-    if a.estimate:
-        return print(json.dumps(estimate(" ".join(a.tasks), a.strategy, a.level), ensure_ascii=False, indent=2))
     if a.verify:
         CONFIG["verify_cmd"] = a.verify
+    if a.estimate:
+        return print(json.dumps(estimate(" ".join(a.tasks), a.strategy, a.level), ensure_ascii=False, indent=2))
     if a.plan:
         code, out = solve_plan(" ".join(a.tasks), a.cwd)
     elif len(a.tasks) > 1:
