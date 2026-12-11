@@ -353,6 +353,10 @@ def _solve(task, cwd, level, parent, verify=None):
     first = need = level  # need: nível que a tarefa exigiu; pulos por cota/crash não contam
     handoff, attempt, spent, t0 = "", 0, 0, time.time()
     context, rules = project_map(task, cwd), skills_block()
+    # Linha de base: testes que já falhavam antes não podem mandar a tarefa até o Opus. 0 tokens.
+    base_ok = verify_ok(verify, cwd)[0] if verify else True
+    if verify:
+        emit("verify_baseline", ok=base_ok, cmd=verify)
     while True:
         if cancelled(_ctx.run):
             raise Cancelled
@@ -380,7 +384,7 @@ def _solve(task, cwd, level, parent, verify=None):
             if status == "ok" and verify:
                 passed, log = verify_ok(verify, cwd)
                 _ctx.verified = passed
-                if not passed:
+                if not passed and base_ok:  # quebrou o que passava antes: culpa desta tentativa
                     status, out = "unverified", f"A verificação '{verify}' falhou:\n{log}"
         except subprocess.TimeoutExpired:
             # o str() da exceção traz o argv, que no agy é o prompt inteiro: não serve de motivo

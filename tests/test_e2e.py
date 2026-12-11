@@ -201,10 +201,29 @@ class E2E(unittest.TestCase):
 
     def test_verify_cmd_failure_escalates(self):
         self.setup_fakes(gemini=(OK, lvl(1)))
-        code, _ = self.run_verify(f'"{sys.executable}" -c "raise SystemExit(1)"')  # testes do projeto falham
+        flag = self.tmp / "linha-de-base"  # passa na linha de base (cria o arquivo) e falha depois de cada tentativa
+        cmd = (f'"{sys.executable}" -c "import pathlib,sys; f=pathlib.Path(r\'{flag}\'); '
+               f'sys.exit(1) if f.exists() else f.touch()"')
+        code, _ = self.run_verify(cmd)  # a tarefa quebrou os testes do projeto
         self.assertEqual([d[0] for d in self.dispatched()], [1, 4, 7, 9])
         self.assertEqual(self.evs("result")[0]["status"], "unverified")
         self.assertEqual(code, 1)
+
+    def test_verify_already_failing_before_does_not_escalate(self):
+        self.setup_fakes(gemini=(OK, lvl(1)))
+        code, _ = self.run_verify(f'"{sys.executable}" -c "raise SystemExit(1)"')
+        self.assertEqual(code, 0)
+        self.assertEqual([d[0] for d in self.dispatched()], [1])  # antes subia até o Opus
+        self.assertEqual(self.evs("verify_baseline")[0]["ok"], False)
+
+    def test_verify_fixed_by_the_task_counts_as_verified(self):
+        flag = self.tmp / "consertado"  # 1ª execução (linha de base) falha e cria o arquivo; a 2ª passa
+        cmd = (f'"{sys.executable}" -c "import pathlib,sys; f=pathlib.Path(r\'{flag}\'); '
+               f'sys.exit(0) if f.exists() else (f.touch(), sys.exit(1))"')
+        self.setup_fakes(gemini=(OK, lvl(1)))
+        self.assertEqual(self.run_verify(cmd)[0], 0)
+        self.assertEqual(self.evs("verify_baseline")[0]["ok"], False)
+        self.assertTrue(neural._ctx.verified)
 
     def run_verify(self, cmd):
         with contextlib.redirect_stderr(io.StringIO()):
