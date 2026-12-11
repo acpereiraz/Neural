@@ -291,7 +291,7 @@ const I18N = {
     lvl_auto: "nível auto", send: "Enviar", queued: "Na fila. Acompanhe no cérebro.",
     offline: "Servidor fora do ar: rode python neural.py --serve",
     st_idle: "livre", st_thinking: "pensando", st_working: "trabalhando", st_ok: "ok", st_fail: "falhou", st_escalate: "escalou",
-    st_error: "erro", st_timeout: "tempo esgotado", st_quota: "sem cota", st_auth: "sem login", st_missing: "não instalada", st_partial: "parcial",
+    st_error: "erro", st_timeout: "tempo esgotado", st_quota: "sem cota", st_auth: "sem login", st_missing: "não instalada", st_partial: "parcial", st_interrupted: "interrompida",
     orch: "Orquestrador", orch_meta: "classifica de 1 a 9", level: "nível", auto: "auto", step: "Etapa",
     ph_idle: "Em repouso", ph_thinking: "Orquestrador analisando", ph_working: "{agents} trabalhando",
     live: "ao vivo", offline_s: "offline", f_line: "{r} em andamento · até {p} ao mesmo tempo · {e} eventos recebidos",
@@ -338,7 +338,7 @@ const I18N = {
     lvl_auto: "auto level", send: "Send", queued: "Queued. Watch it in the brain.",
     offline: "Server is down: run python neural.py --serve",
     st_idle: "idle", st_thinking: "thinking", st_working: "working", st_ok: "ok", st_fail: "failed", st_escalate: "escalated",
-    st_error: "error", st_timeout: "timed out", st_quota: "out of quota", st_auth: "not logged in", st_missing: "not installed", st_partial: "partial",
+    st_error: "error", st_timeout: "timed out", st_quota: "out of quota", st_auth: "not logged in", st_missing: "not installed", st_partial: "partial", st_interrupted: "interrupted",
     orch: "Orchestrator", orch_meta: "grades 1 to 9", level: "level", auto: "auto", step: "Step",
     ph_idle: "At rest", ph_thinking: "Orchestrator analyzing", ph_working: "{agents} working",
     live: "live", offline_s: "offline", f_line: "{r} running · up to {p} at once · {e} events received",
@@ -385,7 +385,7 @@ const I18N = {
     lvl_auto: "nivel auto", send: "Enviar", queued: "En cola. Síguelo en el cerebro.",
     offline: "Servidor caído: ejecuta python neural.py --serve",
     st_idle: "libre", st_thinking: "pensando", st_working: "trabajando", st_ok: "ok", st_fail: "falló", st_escalate: "escaló",
-    st_error: "error", st_timeout: "tiempo agotado", st_quota: "sin cuota", st_auth: "sin sesión", st_missing: "no instalada", st_partial: "parcial",
+    st_error: "error", st_timeout: "tiempo agotado", st_quota: "sin cuota", st_auth: "sin sesión", st_missing: "no instalada", st_partial: "parcial", st_interrupted: "interrumpida",
     orch: "Orquestador", orch_meta: "clasifica de 1 a 9", level: "nivel", auto: "auto", step: "Etapa",
     ph_idle: "En reposo", ph_thinking: "Orquestador analizando", ph_working: "{agents} trabajando",
     live: "en vivo", offline_s: "sin conexión", f_line: "{r} en curso · hasta {p} a la vez · {e} eventos recibidos",
@@ -866,6 +866,7 @@ function onEvent(e) {
     case "run_end": {
       const ok = e.status === "ok", n = nodes[e.final_level];
       if (r) r.status = ok ? "ok" : "fail";
+      Object.values(nodes).forEach(x => x.work && x.work.delete(e.run));  // interrompida não manda result
       if (live && ok && n) { shockwave(n.g.position, new THREE.Color(0xe6d3a0), 7, 1500); cascade(n.seeds, new THREE.Color(0xe6d3a0), 9, 260); }
       if (!r || !r.parent) say(ok ? "brain" : "brain fail", e.answer || stName(ok ? "ok" : "fail"),
         e.final_level ? `${agentName(e.final_level)} · ${fmt(e.tokens)} tokens · ${((e.ms || 0) / 1000).toFixed(1)}s` : "");

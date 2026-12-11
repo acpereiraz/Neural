@@ -261,5 +261,23 @@ class Edge(Base):
         self.assertEqual(sum(s["days"].values()), s["tokens_total"])
 
 
+
+class OrphanRuns(unittest.TestCase):
+    def test_server_start_closes_runs_left_open(self):
+        import tempfile
+        old = neural.EVENTS
+        with tempfile.TemporaryDirectory() as d:
+            neural.EVENTS = Path(d) / "events.jsonl"
+            try:
+                for run, kind in (("a", "task"), ("a", "run_end"), ("b", "task"), ("p", "plan_start")):
+                    neural._ctx.run = run
+                    neural.emit(kind)
+                neural.close_orphans()
+                ends = [(e["run"], e["type"], e.get("status")) for e in neural.read_events()[4:]]
+                self.assertEqual(ends, [("b", "run_end", "interrupted"), ("p", "plan_end", "interrupted")])
+            finally:
+                neural.EVENTS = old
+
+
 if __name__ == "__main__":
     unittest.main()

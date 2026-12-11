@@ -772,8 +772,21 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"  # no Windows, reuse deixaria outro processo ocupar a mesma porta
 
 
+def close_orphans():
+    """Execuções que um servidor anterior deixou no meio (Ctrl+C, reinício) nunca teriam fim: fecha como interrompidas."""
+    ev = read_events()
+    for start, end in (("task", "run_end"), ("plan_start", "plan_end")):
+        done = {e["run"] for e in ev if e["type"] == end}
+        for run in dict.fromkeys(e["run"] for e in ev if e["type"] == start and e["run"] not in done):
+            _ctx.run = run
+            extra = {"attempts": 0, "final_level": None, "tokens": 0, "ms": 0} if end == "run_end" else {"subtasks": 0}
+            emit(end, status="interrupted", answer="interrompida: o servidor foi reiniciado", **extra)
+    _ctx.run = ""
+
+
 def serve(port):
     # Só localhost: o events.jsonl tem o texto das suas tarefas.
+    close_orphans()
     httpd = Server(("127.0.0.1", port), View)
     print(f"Live view em http://127.0.0.1:{port}  (Ctrl+C para sair)")
     try:
