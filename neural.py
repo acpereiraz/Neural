@@ -1,6 +1,7 @@
 """Neural: Gemini (Anjo) -> ChatGPT (Arcanjo) -> Claude (Serafim), via os CLIs logados nas assinaturas. Sem API."""
 import argparse
 import contextlib
+import functools
 import hashlib
 import json
 import os
@@ -316,6 +317,22 @@ def run_cli(warrior, args, prompt, cwd, timeout):
     return p.returncode, out.strip(), err.strip(), tokens
 
 
+@functools.lru_cache(maxsize=None)
+def cli_version(warrior):
+    """D-05: versão do CLI no evento result, para ver o acerto por versão. Uma chamada por processo."""
+    cmd = CONFIG["warriors"].get(warrior, {}).get("version")
+    exe = cmd and shutil.which(cmd[0])
+    if not exe:
+        return None
+    try:
+        p = subprocess.run([exe, *cmd[1:]], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env=clean_env(), timeout=20)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    m = re.search(r"\d+\.\d+(?:\.\d+)?", p.stdout + p.stderr)
+    return m and m.group(0)
+
+
 def classify(task):
     orch = CONFIG["orchestrator"]
     rubric = (ROOT / "rubrica.md").read_text(encoding="utf-8")
@@ -464,7 +481,8 @@ def _solve(task, cwd, level, parent, verify=None):
             rc, out, err, tokens, status = -1, f"Estourou o tempo de {CONFIG['timeout_seconds']} s.", "", None, "timeout"
         except FileNotFoundError as e:
             rc, out, err, tokens, status = -1, "", str(e), None, "missing"
-        emit("result", status=status, ok=status == "ok", rc=rc, ms=int((time.time() - t) * 1000), tokens=tokens,
+        emit("result", version=cli_version(tier["warrior"]), status=status, ok=status == "ok", rc=rc,
+             ms=int((time.time() - t) * 1000), tokens=tokens,
              cache_tokens=getattr(_ctx, "cached", 0), output=out[-2000:], error=err[-1000:], **who)
         _ctx.cached = 0
         spent += tokens or 0

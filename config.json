@@ -18,7 +18,11 @@
         "agy",
         "models"
       ],
-      "login": "agy  (entre com sua conta Google)"
+      "login": "agy  (entre com sua conta Google)",
+      "version": [
+        "agy",
+        "--version"
+      ]
     },
     "chatgpt": {
       "cmd": [
@@ -35,7 +39,11 @@
         "login",
         "status"
       ],
-      "login": "codex login  (Sign in with ChatGPT)"
+      "login": "codex login  (Sign in with ChatGPT)",
+      "version": [
+        "codex",
+        "--version"
+      ]
     },
     "claude": {
       "cmd": [
@@ -57,7 +65,11 @@
         "status"
       ],
       "bad": "\"subscriptionType\": null",
-      "login": "claude auth login  (conta Pro/Max, não chave de API)"
+      "login": "claude auth login  (conta Pro/Max, não chave de API)",
+      "version": [
+        "claude",
+        "--version"
+      ]
     }
   },
   "orchestrator": {
