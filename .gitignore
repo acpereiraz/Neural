@@ -9,3 +9,4 @@ neural.db
 neural.db-*
 events.jsonl.imported
 shadow/
+attachments/

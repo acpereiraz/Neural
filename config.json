@@ -9,7 +9,9 @@
         "stream-json",
         "--mode",
         "accept-edits",
-        "--disable-slash-commands"
+        "--disable-slash-commands",
+        "--add-dir",
+        "{attach}"
       ],
       "stream_input": true,
       "json": "response",
@@ -67,6 +69,8 @@
         "--setting-sources",
         "project,local",
         "--disable-slash-commands",
+        "--add-dir",
+        "{attach}",
         "--tools",
         "Read,Edit,Write,Bash,Glob,Grep"
       ],

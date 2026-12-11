@@ -130,6 +130,13 @@
   .stop.resume { border-color:#2b4a3a; color:#9fd7b5; }
   .stop.cont { border-color:#2b3a5a; color:#a9c1ee; }
   .add { color:#7fc79a; } .del { color:#e08a92; }
+  #atts { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 0; }
+  #atts:empty { display:none; }
+  .att { display:inline-flex; align-items:center; gap:6px; font-size:11.5px; padding:2px 4px 2px 8px; border:1px solid var(--line); border-radius:4px; color:var(--ink); max-width:220px; }
+  .att span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .att small { color:var(--dim); }
+  .att button { background:none; border:0; color:var(--dim); cursor:pointer; }
+  #composer.drop { outline:1px dashed var(--dim); outline-offset:4px; }
   .doing { color:var(--dim); font-family:ui-monospace,Consolas,monospace; font-size:11px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .stop.cont:hover { background:#141a26; }
   #follow { display:flex; align-items:center; gap:8px; font-size:12px; color:#a9c1ee; margin-bottom:6px; }
@@ -304,6 +311,8 @@ Could not load three.js (the live view needs internet once to download it).</div
   <form id="composer">
     <div id="follow" hidden><span></span><button type="button" id="followX" aria-label="×">×</button></div>
     <textarea id="msg" rows="3" data-i18n-ph="msg_ph" required></textarea>
+    <div id="atts"></div>
+    <input type="file" id="attFile" multiple hidden>
     <div class="row">
       <select id="mode" data-i18n-title="mode">
         <option value="single" data-i18n="mode_single"></option>
@@ -319,6 +328,7 @@ Could not load three.js (the live view needs internet once to download it).</div
     <div class="row">
       <select id="cwd" data-i18n-title="cwd"></select>
       <button class="btn" type="button" id="projDel" data-i18n-title="p_remove" aria-label="">×</button>
+      <button class="btn" type="button" id="attBtn" data-i18n="attach" data-i18n-title="attach_title"></button>
       <button class="btn primary" id="send" data-i18n="send"></button>
     </div>
     <div id="est" aria-live="polite"></div>
@@ -378,7 +388,7 @@ const I18N = {
     w_folder: "Escolher pasta", w_folder_none: "Nenhuma pasta escolhida ainda.", ai_chip: "{n}/{t} IAs",
     p_add: "Adicionar pasta…", p_remove: "Tirar esta pasta da lista", p_ask: "Caminho da pasta do projeto:", p_none: "Escolha a pasta do projeto.",
     copy: "Copiar", copied: "Copiado", md_more: "Mostrar tudo", md_less: "Mostrar menos",
-    stop: "Parar", stop_title: "Parar esta execução e as partes dela", diff: "Diff", diff_title: "Ver o que esta execução mudou nos arquivos", undo: "Desfazer", undo_title: "Volta os arquivos que esta execução mudou (o que você editou depois fica)", files_n: "{n} arq.", undone: "Desfeito: {r} voltaram", undone_kept: "; {k} ficaram porque você editou depois",  cont: "Continuar", cont_title: "Pergunta seguinte para a mesma IA, na mesma sessão", follow_with: "Continuando com {agent}: {t}", resume: "Retomar", resume_title: "Roda de novo só as partes que não terminaram", ev_resumed: "Retomando: {n} parte(s) já pronta(s), não rodam de novo", st_blocked: "precisa de você", ask_h: "A IA precisa de uma resposta sua", reply: "Responder", reply_prefix: "Resposta:", notif_ask: "Precisa de você", st_cancelled: "cancelada",
+    stop: "Parar", stop_title: "Parar esta execução e as partes dela", attach: "Anexar", attach_title: "Anexar arquivos (ou arraste, ou cole um print)", att_remove: "Remover anexo", att_tokens: "anexos ~{t}",  diff: "Diff", diff_title: "Ver o que esta execução mudou nos arquivos", undo: "Desfazer", undo_title: "Volta os arquivos que esta execução mudou (o que você editou depois fica)", files_n: "{n} arq.", undone: "Desfeito: {r} voltaram", undone_kept: "; {k} ficaram porque você editou depois",  cont: "Continuar", cont_title: "Pergunta seguinte para a mesma IA, na mesma sessão", follow_with: "Continuando com {agent}: {t}", resume: "Retomar", resume_title: "Roda de novo só as partes que não terminaram", ev_resumed: "Retomando: {n} parte(s) já pronta(s), não rodam de novo", st_blocked: "precisa de você", ask_h: "A IA precisa de uma resposta sua", reply: "Responder", reply_prefix: "Resposta:", notif_ask: "Precisa de você", st_cancelled: "cancelada",
     plan_after: "depois de {n}", notif_ok: "Tarefa concluída", notif_fail: "Tarefa não concluída", v_live: "Ao vivo", v_stats: "Estatísticas", v_config: "Configurações", v_skills: "Skills", lang: "Idioma",
     demo: "Demo", demo_title: "Simula duas execuções, sem gastar cota", focus: "Foco", focus_title: "Esconde os painéis (tecla H)",
     k_tokens: "tokens gastos", k_saved: "tokens economizados", k_runs: "execuções", k_ok: "sucesso", k_active: "agentes ativos",
@@ -439,7 +449,7 @@ const I18N = {
     w_folder: "Choose folder", w_folder_none: "No folder chosen yet.", ai_chip: "{n}/{t} AIs",
     p_add: "Add folder…", p_remove: "Remove this folder from the list", p_ask: "Project folder path:", p_none: "Choose the project folder.",
     copy: "Copy", copied: "Copied", md_more: "Show all", md_less: "Show less",
-    stop: "Stop", stop_title: "Stop this run and its parts", diff: "Diff", diff_title: "See what this run changed in the files", undo: "Undo", undo_title: "Reverts the files this run changed (your later edits stay)", files_n: "{n} files", undone: "Undone: {r} reverted", undone_kept: "; {k} kept because you edited them afterwards",  cont: "Continue", cont_title: "Follow-up to the same AI, in the same session", follow_with: "Continuing with {agent}: {t}", resume: "Resume", resume_title: "Runs again only the parts that did not finish", ev_resumed: "Resuming: {n} part(s) already done, not run again", st_blocked: "needs you", ask_h: "The AI needs an answer from you", reply: "Reply", reply_prefix: "Answer:", notif_ask: "Needs you", st_cancelled: "cancelled",
+    stop: "Stop", stop_title: "Stop this run and its parts", attach: "Attach", attach_title: "Attach files (or drag them, or paste a screenshot)", att_remove: "Remove attachment", att_tokens: "attachments ~{t}",  diff: "Diff", diff_title: "See what this run changed in the files", undo: "Undo", undo_title: "Reverts the files this run changed (your later edits stay)", files_n: "{n} files", undone: "Undone: {r} reverted", undone_kept: "; {k} kept because you edited them afterwards",  cont: "Continue", cont_title: "Follow-up to the same AI, in the same session", follow_with: "Continuing with {agent}: {t}", resume: "Resume", resume_title: "Runs again only the parts that did not finish", ev_resumed: "Resuming: {n} part(s) already done, not run again", st_blocked: "needs you", ask_h: "The AI needs an answer from you", reply: "Reply", reply_prefix: "Answer:", notif_ask: "Needs you", st_cancelled: "cancelled",
     plan_after: "after {n}", notif_ok: "Task done", notif_fail: "Task not done", v_live: "Live", v_stats: "Stats", v_config: "Settings", v_skills: "Skills", lang: "Language",
     demo: "Demo", demo_title: "Simulates two runs without spending quota", focus: "Focus", focus_title: "Hides the panels (H key)",
     k_tokens: "tokens spent", k_saved: "tokens saved", k_runs: "runs", k_ok: "success", k_active: "active agents",
@@ -500,7 +510,7 @@ const I18N = {
     w_folder: "Elegir carpeta", w_folder_none: "Aún no hay carpeta elegida.", ai_chip: "{n}/{t} IAs",
     p_add: "Añadir carpeta…", p_remove: "Quitar esta carpeta de la lista", p_ask: "Ruta de la carpeta del proyecto:", p_none: "Elige la carpeta del proyecto.",
     copy: "Copiar", copied: "Copiado", md_more: "Mostrar todo", md_less: "Mostrar menos",
-    stop: "Parar", stop_title: "Parar esta ejecución y sus partes", diff: "Diff", diff_title: "Ver lo que esta ejecución cambió en los archivos", undo: "Deshacer", undo_title: "Revierte los archivos que esta ejecución cambió (lo que editaste después se queda)", files_n: "{n} arch.", undone: "Deshecho: {r} revertidos", undone_kept: "; {k} se quedaron porque los editaste después",  cont: "Continuar", cont_title: "Pregunta siguiente a la misma IA, en la misma sesión", follow_with: "Continuando con {agent}: {t}", resume: "Reanudar", resume_title: "Ejecuta de nuevo solo las partes que no terminaron", ev_resumed: "Reanudando: {n} parte(s) ya lista(s), no se repiten", st_blocked: "te necesita", ask_h: "La IA necesita una respuesta tuya", reply: "Responder", reply_prefix: "Respuesta:", notif_ask: "Te necesita", st_cancelled: "cancelada",
+    stop: "Parar", stop_title: "Parar esta ejecución y sus partes", attach: "Adjuntar", attach_title: "Adjuntar archivos (o arrástralos, o pega una captura)", att_remove: "Quitar adjunto", att_tokens: "adjuntos ~{t}",  diff: "Diff", diff_title: "Ver lo que esta ejecución cambió en los archivos", undo: "Deshacer", undo_title: "Revierte los archivos que esta ejecución cambió (lo que editaste después se queda)", files_n: "{n} arch.", undone: "Deshecho: {r} revertidos", undone_kept: "; {k} se quedaron porque los editaste después",  cont: "Continuar", cont_title: "Pregunta siguiente a la misma IA, en la misma sesión", follow_with: "Continuando con {agent}: {t}", resume: "Reanudar", resume_title: "Ejecuta de nuevo solo las partes que no terminaron", ev_resumed: "Reanudando: {n} parte(s) ya lista(s), no se repiten", st_blocked: "te necesita", ask_h: "La IA necesita una respuesta tuya", reply: "Responder", reply_prefix: "Respuesta:", notif_ask: "Te necesita", st_cancelled: "cancelada",
     plan_after: "después de {n}", notif_ok: "Tarea terminada", notif_fail: "Tarea no terminada", v_live: "En vivo", v_stats: "Estadísticas", v_config: "Configuración", v_skills: "Skills", lang: "Idioma",
     demo: "Demo", demo_title: "Simula dos ejecuciones sin gastar cuota", focus: "Enfoque", focus_title: "Oculta los paneles (tecla H)",
     k_tokens: "tokens gastados", k_saved: "tokens ahorrados", k_runs: "ejecuciones", k_ok: "éxito", k_active: "agentes activos",
@@ -801,8 +811,9 @@ function shockwave(at, color, size = 3, dur = 1100) {
 const $ = id => document.getElementById(id);
 const runs = new Map();
 let connected = false, focusNode = null, evCount = 0;
+const shownTask = s => (s || "").split("\n\nARQUIVOS ANEXADOS")[0];  // a lista de anexos é para a IA, não para a tela
 function newRun(id, d) {
-  const r = { id, task: d.task || "", parent: d.parent || null, status: "run", steps: [], last: null, level: null, tokens: 0,
+  const r = { id, task: shownTask(d.task), parent: d.parent || null, status: "run", steps: [], last: null, level: null, tokens: 0,
               kids: [], strategy: d.strategy || null };
   runs.set(id, r);
   if (r.parent && runs.has(r.parent)) runs.get(r.parent).kids.push(id);
@@ -1071,7 +1082,7 @@ function onEvent(e) {
       log(t("ev_plan_end", { status: stName(ok ? "ok" : "partial") }), e.ts); refreshStats(); break; }
     case "task":
       r = newRun(e.run, e);
-      if (!e.parent) say("user", e.task);
+      if (!e.parent) say("user", shownTask(e.task));
       if (live) { shockwave(nodes.orch.g.position, new THREE.Color(ORCH), 3); cascade(nodes.orch.seeds, new THREE.Color(ORCH), 4); }
       log(t("ev_task", { t: e.task.slice(0, 140) }), e.ts); break;
     case "classify_start":
@@ -1215,7 +1226,31 @@ $("wPick").onclick = addProject;
 $("wStart").onclick = () => { localStorage.setItem("neural.welcomed", "1"); $("welcome").close(); };
 $("msg").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("composer").requestSubmit(); } });
 $("mode").addEventListener("change", () => { const single = $("mode").value === "single"; $("strat").hidden = !single; $("lvl").disabled = !single; });
-let sendKey = null, follow = null;
+let sendKey = null, follow = null, atts = [];
+// A-01: anexos. Os bytes vão crus para /attach; a tarefa leva só os caminhos (a IA lê com as ferramentas dela).
+const attTokens = a => /\.(png|jpe?g|gif|webp|bmp)$/i.test(a.name) ? 1500 : Math.round(a.size / 4);  // shortcut: imagem ~1,5 mil, resto tamanho/4
+function renderAtts() {
+  $("atts").innerHTML = atts.map((a, i) => `<span class="att" title="${esc(a.name)}"><span>${esc(a.name)}</span><small>${compact(a.size)}B</small><button type="button" data-att="${i}" aria-label="${esc(t("att_remove"))}">×</button></span>`).join("");
+  sendKey = null; showEstimate();
+}
+async function addFiles(files) {
+  for (const f of files) {
+    try {
+      const r = await fetch("/attach", { method: "POST", headers: { "X-Neural-Token": TOKEN, "X-File-Name": encodeURIComponent(f.name || "print.png") }, body: f });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+      if (!atts.some(a => a.path === j.path)) atts.push(j);
+    } catch (err) { formMsg(`${f.name}: ${err.message}`, false); }
+  }
+  renderAtts();
+}
+$("attBtn").onclick = () => $("attFile").click();
+$("attFile").onchange = e => { addFiles([...e.target.files]); e.target.value = ""; };
+$("atts").addEventListener("click", e => { const b = e.target.closest("[data-att]"); if (b) { atts.splice(+b.dataset.att, 1); renderAtts(); } });
+$("msg").addEventListener("paste", e => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
+["dragenter", "dragover"].forEach(k => $("composer").addEventListener(k, e => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); $("composer").classList.add("drop"); } }));
+["dragleave", "drop"].forEach(k => $("composer").addEventListener(k, () => $("composer").classList.remove("drop")));
+$("composer").addEventListener("drop", e => { if (e.dataTransfer?.files.length) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
 function setFollow(r) {
   follow = r ? r.id : null; $("follow").hidden = !r; sendKey = null;
   if (r) $("follow").firstElementChild.textContent = t("follow_with", { agent: r.steps.at(-1)?.agent || "", t: r.task.slice(0, 60) });
@@ -1231,8 +1266,8 @@ $("composer").addEventListener("submit", async ev => {
   $("send").disabled = true;
   sendKey ||= crypto.randomUUID();  // M-07: mesmo envio (duplo clique, retry) = mesma chave; editar o texto gera outra
   try {
-    await post("/task", { key: sendKey, follows: follow, task, cwd, mode, level: mode === "single" && $("lvl").value || null, strategy: mode === "single" ? $("strat").value || null : null });
-    $("msg").value = ""; sendKey = null; setFollow(null); formMsg(t("queued"), true);
+    await post("/task", { key: sendKey, follows: follow, attachments: atts.map(a => a.path), task, cwd, mode, level: mode === "single" && $("lvl").value || null, strategy: mode === "single" ? $("strat").value || null : null });
+    $("msg").value = ""; sendKey = null; setFollow(null); atts = []; renderAtts(); formMsg(t("queued"), true);
   } catch (err) { formMsg(err instanceof TypeError ? t("offline") : err.message, false); }
   $("send").disabled = false;
 });
@@ -1248,7 +1283,8 @@ function showEstimate() {
       const how = e.how === "triagem local" ? t("est_triage") : e.how === "cache" ? t("est_cache") : "";
       $("est").textContent = t("est_line", { t: compact(e.total) }) + " · "
         + e.parts.map(x => `${x.what === "classificação" ? t("est_cls") : trName("sn_", x.what.split(" · ")[0])}${x.what.includes(" · ") ? " · " + x.what.split(" · ")[1] : ""} ${compact(x.tokens)}`).join(" + ")
-        + (how ? " · " + how : "") + (e.samples ? "" : " · " + t("est_floor"));
+        + (how ? " · " + how : "") + (e.samples ? "" : " · " + t("est_floor"))
+        + (atts.length ? " · " + t("att_tokens", { t: compact(atts.reduce((s, a) => s + attTokens(a), 0)) }) : "");
     } catch { $("est").textContent = ""; }
   }, 450);
 }
