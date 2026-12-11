@@ -144,6 +144,29 @@
   .skill details { grid-column:1 / -1; font-size:12px; color:var(--dim); }
   .skill pre { white-space:pre-wrap; color:#bac1cf; background:var(--surface-2); padding:8px; border-radius:6px; max-height:200px; overflow:auto; font:11.5px/1.45 var(--mono); }
   .tag { font-size:11px; color:var(--dim); border:1px solid var(--line-2); border-radius:4px; padding:0 5px; margin-left:6px; }
+  #map2d { position:fixed; top:52px; bottom:32px; left:0; right:0; display:none; transition: opacity .25s ease-out; }
+  body.mode2d #map2d { display:block; } body.mode2d #scene { display:none; }
+  body[data-view="live"]:not(.focus) #map2d { top:118px; left:316px; right:356px; }
+  body:not([data-view="live"]) #map2d { opacity:.2; }
+  #map2d svg { width:100%; height:100%; display:block; }
+  .ring { fill:none; stroke:#1a2030; } .ring.faint { stroke:#161c2a; stroke-dasharray:2 6; }
+  .spark { fill:#56669a; opacity:.45; }
+  #map2d.orch-on .spark { animation: twinkle 1.6s ease-in-out infinite; }
+  @keyframes twinkle { 50% { opacity:1; fill:#a99fd4; } }
+  .mlink { fill:none; stroke:#222a3b; stroke-width:1.2; }
+  .mlink.on { stroke:var(--c); stroke-width:2.4; stroke-dasharray:6 6; animation: flow .8s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset:-12; } }
+  .mnode circle.core { fill:var(--surface); stroke:var(--c); stroke-width:1.6; }
+  .mnode.on circle.core { fill:var(--c); }
+  .mnode circle.pulse { fill:none; stroke:var(--c); opacity:0; }
+  .mnode.on circle.pulse { animation: ping 1.4s ease-out infinite; }
+  @keyframes ping { from { r:8px; opacity:.7; } to { r:30px; opacity:0; } }
+  .mname { fill:var(--ink); font-size:21px; font-weight:600; }
+  .dept .mname { font-size:24px; }
+  .msub { fill:var(--dim); font-size:17px; }
+  .mnode.on .msub { fill:var(--ink); }
+  .mnode.fail .msub { fill:var(--bad); } .mnode.warn .msub { fill:var(--warn); } .mnode.ok .msub { fill:var(--ok); }
+  @media (max-width: 980px) { body[data-view="live"]:not(.focus) #map2d { left:0; right:0; top:52px; bottom:56vh; } }
   .label { pointer-events:none; padding-left:14px; white-space:nowrap; }
   .label b { display:block; font-size:12px; font-weight:600; color:var(--ink); text-shadow:0 1px 3px #000, 0 0 2px #000; }
   .label span { font-size:11px; text-shadow:0 1px 3px #000, 0 0 2px #000; }
@@ -153,6 +176,9 @@
   @media (max-width: 1150px) { .kpi:nth-child(n+3) { display:none; } }
   @media (max-width: 980px) { #teams, #kpis, .brand small { display:none; } #side { left:16px; width:auto; top:auto; height:55vh; }
                               .grid2 { grid-template-columns:1fr; } }
+  @media (max-width: 720px) { header { gap:8px; padding:0 10px; overflow-x:auto; } .brand > span { display:none; }
+                              #views { margin-left:0; } #views button { padding:6px 7px; } .tools { gap:4px; }
+                              .tools .btn { padding:5px 7px; } #lang { max-width:84px; } footer .right { display:none; } }
   @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 <script type="importmap">
@@ -162,6 +188,7 @@
 </head>
 <body data-view="live">
 <div id="scene" aria-hidden="true"></div>
+<div id="map2d" aria-hidden="true"></div>
 <div id="fallback">Não foi possível carregar o three.js (a live view precisa de internet para baixá-lo uma vez).<br>
 Could not load three.js (the live view needs internet once to download it).</div>
 
@@ -184,6 +211,7 @@ Could not load three.js (the live view needs internet once to download it).</div
     <select id="lang" data-i18n-title="lang">
       <option value="pt">Português</option><option value="en">English</option><option value="es">Español</option>
     </select>
+    <button class="btn" id="dimBtn"></button>
     <button class="btn" id="demo" data-i18n="demo" data-i18n-title="demo_title"></button>
     <button class="btn" id="focusBtn" data-i18n="focus" data-i18n-title="focus_title"></button>
   </div>
@@ -249,7 +277,7 @@ window.__neural = true;
 // ================= idiomas =================
 const I18N = {
   pt: {
-    v_live: "Ao vivo", v_stats: "Estatísticas", v_config: "Configurações", v_skills: "Skills", lang: "Idioma",
+    to2d: "Ver em 2D", to3d: "Ver em 3D", dim_title: "Alterna entre o cérebro 3D e o mapa 2D (tecla V)", v_live: "Ao vivo", v_stats: "Estatísticas", v_config: "Configurações", v_skills: "Skills", lang: "Idioma",
     demo: "Demo", demo_title: "Simula duas execuções, sem gastar cota", focus: "Foco", focus_title: "Esconde os painéis (tecla H)",
     k_tokens: "tokens gastos", k_saved: "tokens economizados", k_runs: "execuções", k_ok: "sucesso", k_active: "agentes ativos",
     h_teams: "Equipes", h_runs: "Execuções", h_events: "Eventos", h_chat: "Chat com o cérebro",
@@ -296,7 +324,7 @@ const I18N = {
     demo_answer: "(demo) API criada: rotas /payments, validação, 14 testes passando e README atualizado.", demo_answer2: "(demo) 7 arquivos .py encontrados.",
   },
   en: {
-    v_live: "Live", v_stats: "Stats", v_config: "Settings", v_skills: "Skills", lang: "Language",
+    to2d: "2D view", to3d: "3D view", dim_title: "Switches between the 3D brain and the 2D map (V key)", v_live: "Live", v_stats: "Stats", v_config: "Settings", v_skills: "Skills", lang: "Language",
     demo: "Demo", demo_title: "Simulates two runs without spending quota", focus: "Focus", focus_title: "Hides the panels (H key)",
     k_tokens: "tokens spent", k_saved: "tokens saved", k_runs: "runs", k_ok: "success", k_active: "active agents",
     h_teams: "Teams", h_runs: "Runs", h_events: "Events", h_chat: "Chat with the brain",
@@ -343,7 +371,7 @@ const I18N = {
     demo_answer: "(demo) API built: /payments routes, validation, 14 tests passing and README updated.", demo_answer2: "(demo) 7 .py files found.",
   },
   es: {
-    v_live: "En vivo", v_stats: "Estadísticas", v_config: "Configuración", v_skills: "Skills", lang: "Idioma",
+    to2d: "Ver en 2D", to3d: "Ver en 3D", dim_title: "Alterna entre el cerebro 3D y el mapa 2D (tecla V)", v_live: "En vivo", v_stats: "Estadísticas", v_config: "Configuración", v_skills: "Skills", lang: "Idioma",
     demo: "Demo", demo_title: "Simula dos ejecuciones sin gastar cuota", focus: "Enfoque", focus_title: "Oculta los paneles (tecla H)",
     k_tokens: "tokens gastados", k_saved: "tokens ahorrados", k_runs: "ejecuciones", k_ok: "éxito", k_active: "agentes activos",
     h_teams: "Equipos", h_runs: "Ejecuciones", h_events: "Eventos", h_chat: "Chat con el cerebro",
@@ -692,7 +720,76 @@ function kpis() {
   $("kRuns").textContent = fmt(stats ? stats.runs : 0);
   $("kOk").textContent = stats && stats.runs ? Math.round(stats.ok / stats.runs * 100) + "%" : "–";
 }
-function renderLive() { refreshLabels(); renderCards(); renderRuns(); footer(); kpis(); }
+function renderLive() { refreshLabels(); renderCards(); renderRuns(); footer(); kpis(); map2dUpdate(); }
+// ================= visão 2D (mapa) =================
+const DEPT_ANGLE = { gemini: -90, chatgpt: 30, claude: 150 };
+const polar = (r, deg) => [r * Math.cos(deg * Math.PI / 180), r * Math.sin(deg * Math.PI / 180)];
+const xy = ([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`;
+const SPARKS = Array.from({ length: 170 }, () => [polar(92 * Math.sqrt(Math.random()), Math.random() * 360), 0.8 + Math.random() * 1.6, Math.random() * 3]);
+let mode2d = localStorage.getItem("neural.mode") === "2d";
+function label(x, y, cos, name, subId, cls = "") {
+  const anchor = cos < -0.05 ? "end" : "start", dx = cos < -0.05 ? -20 : 20;
+  return `<text class="mname ${cls}" x="${(x + dx).toFixed(1)}" y="${(y - 3).toFixed(1)}" text-anchor="${anchor}">${esc(name)}</text>`
+    + `<text class="msub" id="${subId}" x="${(x + dx).toFixed(1)}" y="${(y + 20).toFixed(1)}" text-anchor="${anchor}"></text>`;
+}
+function buildMap() {
+  let s = `<svg viewBox="-620 -395 1240 730" preserveAspectRatio="xMidYMid meet"><circle class="ring" r="300"/><circle class="ring faint" r="200"/>`;
+  s += SPARKS.map(([[x, y], r, d]) => `<circle class="spark" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" style="animation-delay:${d.toFixed(2)}s"/>`).join("");
+  tiers.forEach((tr, i) => {
+    const A = DEPT_ANGLE[tr.warrior] ?? (-90 + i * 120), D = polar(200, A), c = `var(--${tr.warrior})`;
+    s += `<path id="m-l-${i}" class="mlink" style="--c:${c}" d="M0 0 L${xy(D)}"/>`;
+    tr.agents.forEach((a, k) => {
+      const ang = A + (k - 1) * 28, P = polar(335, ang);
+      s += `<path id="m-la-${i * 3 + k + 1}" class="mlink" style="--c:${c}" d="M${xy(D)} Q${xy(polar(285, ang))} ${xy(P)}"/>`;
+    });
+  });
+  s += `<g id="m-orch" class="mnode" style="--c:var(--orch)"><circle class="pulse" r="6"/><circle class="core" r="15"/>`
+    + `<text class="mname" y="128" text-anchor="middle">${esc(t("orch"))}</text><text class="msub" id="m-sub-orch" y="150" text-anchor="middle"></text></g>`;
+  tiers.forEach((tr, i) => {
+    const A = DEPT_ANGLE[tr.warrior] ?? (-90 + i * 120), [x, y] = polar(200, A), c = `var(--${tr.warrior})`;
+    s += `<g id="m-d-${i}" class="mnode dept" style="--c:${c}"><circle class="pulse" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6"/>`
+      + `<circle class="core" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12"/>${label(x, y, Math.cos(A * Math.PI / 180) || 1, AI[tr.warrior], "m-sub-d" + i)}</g>`;
+    tr.agents.forEach((a, k) => {
+      const L = i * 3 + k + 1, ang = A + (k - 1) * 28, [ax, ay] = polar(335, ang);
+      s += `<g id="m-a-${L}" class="mnode" style="--c:${c}"><circle class="pulse" cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="6"/>`
+        + `<circle class="core" cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="8"/>${label(ax, ay, Math.cos(ang * Math.PI / 180), a, "m-sub-" + L)}</g>`;
+    });
+  });
+  $("map2d").innerHTML = s + "</svg>";
+  map2dUpdate();
+}
+const short = (s, n = 28) => s.length > n ? s.slice(0, n - 1) + "…" : s;
+function statusClass(st) { return st === "ok" ? "ok" : /quota|auth|missing/.test(st) ? "warn" : st === "idle" ? "" : "fail"; }
+function map2dUpdate() {
+  if (!$("map2d").firstChild) return;
+  const orch = nodes.orch, oOn = busyState(orch);
+  $("map2d").classList.toggle("orch-on", oOn);
+  $("m-orch").setAttribute("class", "mnode" + (oOn ? " on" : ""));
+  $("m-sub-orch").textContent = oOn ? short([...orch.work.values()].pop() || t("st_thinking")) : `${t("orch_meta")} · ${stName("idle")}`;
+  tiers.forEach((tr, i) => {
+    let any = false, tok = 0;
+    for (let k = 0; k < 3; k++) {
+      const L = i * 3 + k + 1, n = nodes[L], on = busyState(n);
+      any ||= on; tok += n.tokens;
+      $("m-a-" + L).setAttribute("class", "mnode " + (on ? "on" : statusClass(n.last)));
+      $("m-la-" + L).setAttribute("class", "mlink" + (on ? " on" : ""));
+      $("m-sub-" + L).textContent = on ? short([...n.work.values()].pop() || stName("working"))
+        : stName(n.last) + (n.tokens ? ` · ${fmt(n.tokens)} tok` : "");
+    }
+    $("m-d-" + i).setAttribute("class", "mnode dept" + (any ? " on" : ""));
+    $("m-l-" + i).setAttribute("class", "mlink" + (any ? " on" : ""));
+    $("m-sub-d" + i).textContent = `${tr.name} · ${t("level")} ${i * 3 + 1}–${i * 3 + 3}` + (tok ? ` · ${compact(tok)} tok` : "");
+  });
+}
+function setMode(is2d) {
+  mode2d = is2d; localStorage.setItem("neural.mode", is2d ? "2d" : "3d");
+  document.body.classList.toggle("mode2d", is2d);
+  $("dimBtn").textContent = t(is2d ? "to3d" : "to2d");
+  if (is2d) buildMap();
+}
+$("dimBtn").onclick = () => setMode(!mode2d);
+addEventListener("keydown", e => { if (e.key.toLowerCase() === "v" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) setMode(!mode2d); });
+
 function log(text, ts) {
   const li = document.createElement("li"), tm = document.createElement("time");
   tm.textContent = new Date(ts * 1000).toLocaleTimeString(LOCALE[lang]);
@@ -885,6 +982,7 @@ function renderConfig() {
 function applyConfig(c) {
   cfg = c;
   tiers = c.tiers.map(x => ({ name: x.name, warrior: x.warrior, agents: x.agents.map(a => a.name) }));
+  if (mode2d) buildMap();
   fillStrategies(); renderLive();
 }
 $("page").addEventListener("click", async ev => {
@@ -948,6 +1046,7 @@ function applyLang() {
   document.querySelectorAll("[data-i18n-ph]").forEach(el => el.placeholder = t(el.dataset.i18nPh));
   document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); el.setAttribute("aria-label", el.title); });
   $("lang").value = lang;
+  $("dimBtn").title = t("dim_title"); $("dimBtn").setAttribute("aria-label", t("dim_title")); setMode(mode2d);
   if (!$("chat").children.length || $("chat").querySelector(".empty"))
     $("chat").innerHTML = `<p class="empty">${t("chat_empty")}</p>`;
   renderLive();
@@ -997,6 +1096,7 @@ const tmp = new THREE.Color(), spark = new THREE.Color(0x8f9fcc), target = new T
 const clock = new THREE.Clock();
 let lastZap = 0;
 function frame() {
+  if (mode2d) { requestAnimationFrame(frame); return; }   // 2D: a cena 3D não gasta GPU
   const tt = clock.getElapsedTime(), now = performance.now();
   lens.uniforms.time.value = tt; lens.uniforms.kick.value *= 0.92;
   neuronMat.size = 0.15 + 0.008 * Math.sin(tt * 1.2);     // o cérebro "respira", de leve

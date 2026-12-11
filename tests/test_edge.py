@@ -1,0 +1,219 @@
+import contextlib
+import copy
+import http.client
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import neural
+
+FAKE = str(Path(__file__).resolve().parent / "fake_cli.py")
+OK = "reply:feito"
+
+
+def lvl(n):
+    return f'reply:{{"level": {n}}}'
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.events, self.log, self.proj = self.tmp / "events.jsonl", self.tmp / "log.jsonl", self.tmp / "proj"
+        self.proj.mkdir()
+        self.cfg = copy.deepcopy(neural.CONFIG)
+        self.cfg["timeout_seconds"] = 20
+        self.cfg.update(graphify=False, skills=[])
+        for p in (mock.patch.object(neural, "CONFIG", self.cfg), mock.patch.object(neural, "EVENTS", self.events),
+                  mock.patch.object(neural, "STATE", self.tmp / "state.json"),
+                  mock.patch.object(neural, "LOCAL", self.tmp / "config.local.json"),
+                  mock.patch.dict(os.environ, {"FAKE_LOG": str(self.log)})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def setup_fakes(self, gemini=(OK, lvl(5)), chatgpt=(OK, OK), claude=(OK, OK)):
+        for name, (worker, classifier) in dict(gemini=gemini, chatgpt=chatgpt, claude=claude).items():
+            self.cfg["warriors"][name] = {"cmd": [sys.executable, FAKE, name, worker, classifier]}
+
+    def calls(self, role=None):
+        files = sorted(self.log.parent.glob(self.log.name + ".*"), key=lambda p: int(p.name.split(".")[-2]))
+        rows = [json.loads(p.read_text(encoding="utf-8")) for p in files]
+        return [r for r in rows if role is None or r["role"] == role]
+
+    def guarded(self, fn, timeout=40):
+        """Roda fn numa thread; deadlock vira falha em vez de travar a suíte."""
+        box = {}
+        def target():
+            with contextlib.redirect_stderr(io.StringIO()):
+                box["r"] = fn()
+        t = threading.Thread(target=target, daemon=True)
+        t.start()
+        t.join(timeout)
+        self.assertFalse(t.is_alive(), "deadlock")
+        return box["r"]
+
+
+class Http(Base):
+    def setUp(self):
+        super().setUp()
+        self.mocks = {n: mock.patch.object(neural, n, return_value=(0, "x")).start()
+                      for n in ("solve", "solve_strategy", "solve_plan", "solve_many")}
+        self.addCleanup(mock.patch.stopall)
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), neural.View)
+        self.srv.daemon_threads = True
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+
+    def req(self, method, path, body=None, token=True, host=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=10)
+        c.putrequest(method, path, skip_host=True)
+        c.putheader("Host", host or f"127.0.0.1:{self.srv.server_port}")
+        if token:
+            c.putheader("X-Neural-Token", neural.TOKEN)
+        data = body if isinstance(body, bytes) else json.dumps(body or {}).encode()
+        c.putheader("Content-Length", str(len(data)))
+        c.endheaders(data)
+        r = c.getresponse()
+        out = r.read()
+        c.close()
+        return r.status, out
+
+    def post(self, body, **kw):
+        return self.req("POST", "/task", body, **kw)[0]
+
+    def test_post_without_token_is_403(self):
+        self.assertEqual(self.post({"task": "x", "cwd": str(self.proj)}, token=False), 403)
+
+    def test_post_wrong_host_is_403(self):
+        self.assertEqual(self.post({"task": "x", "cwd": str(self.proj)}, host="evil.com"), 403)
+        self.assertEqual(self.post({"task": "x", "cwd": str(self.proj)}, host="evil.com:80"), 403)
+
+    def test_post_invalid_json_is_400(self):
+        self.assertEqual(self.post(b"{nao json"), 400)
+
+    def test_post_bad_cwd_task_level_strategy_is_400(self):
+        ok = {"task": "x", "cwd": str(self.proj)}
+        self.assertEqual(self.post({**ok, "cwd": str(self.tmp / "nao-existe")}), 400)
+        self.assertEqual(self.post({**ok, "strategy": "inexistente"}), 400)
+        self.assertEqual(self.post({**ok, "task": "  "}), 400)
+        self.assertEqual(self.post({**ok, "level": 10}), 400)
+        self.assertEqual(self.post({**ok, "level": "abc"}), 400)
+
+    def test_post_unknown_route_is_404(self):
+        self.assertEqual(self.req("POST", "/nada", {})[0], 404)
+
+    def test_post_task_dispatches_by_mode(self):
+        base = {"task": "a\nb", "cwd": str(self.proj)}
+        for mode, m in (("single", "solve_strategy"), ("plan", "solve_plan"), ("multi", "solve_many")):
+            self.assertEqual(self.post({**base, "mode": mode}), 202)
+            for _ in range(50):
+                if self.mocks[m].called:
+                    break
+                time.sleep(0.1)
+            self.assertTrue(self.mocks[m].called, mode)
+        self.assertEqual(self.mocks["solve_many"].call_args[0][0], ["a", "b"])
+
+    def test_get_json_endpoints(self):
+        for path in ("/stats", "/skills", "/config"):
+            status, body = self.req("GET", path)
+            self.assertEqual(status, 200, path)
+            json.loads(body)
+
+    def test_get_root_injects_token(self):
+        status, body = self.req("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(neural.TOKEN.encode(), body)
+        self.assertNotIn(b"__NEURAL_TOKEN__", body)
+
+    def test_get_unknown_is_404(self):
+        self.assertEqual(self.req("GET", "/nada")[0], 404)
+
+
+class Edge(Base):
+    def test_solve_many_with_one_slot_finishes(self):
+        self.setup_fakes(gemini=(OK, lvl(1)))
+        with mock.patch.object(neural, "SLOTS", threading.BoundedSemaphore(1)):
+            res = self.guarded(lambda: neural.solve_many(["a", "b", "c"], str(self.proj)))
+        self.assertEqual([c for c, _ in res], [0, 0, 0])
+
+    def test_parallel_strategy_with_one_slot_finishes(self):
+        self.setup_fakes()
+        with mock.patch.object(neural, "SLOTS", threading.BoundedSemaphore(1)):
+            code, _ = self.guarded(lambda: neural.solve_strategy("t", str(self.proj), None, "conselho"))
+        self.assertEqual(code, 0)
+
+    def test_plan_with_one_slot_finishes(self):
+        plan = 'reply:{"subtasks": ["A", "B", "C"]}'
+        self.setup_fakes(gemini=(OK, plan))
+        with mock.patch.object(neural, "SLOTS", threading.BoundedSemaphore(1)):
+            code, answer = self.guarded(lambda: neural.solve_plan("grande", str(self.proj)))
+        self.assertEqual(code, 0)
+        self.assertIn("[3] C", answer)
+
+    def test_expired_cooldown_does_not_skip_ai(self):
+        self.setup_fakes()
+        neural.STATE.write_text(json.dumps({"cooldown": {"gemini": time.time() - 100}}), encoding="utf-8")
+        self.assertEqual(self.guarded(lambda: neural.solve("t", str(self.proj), 2)), (0, "feito"))
+        self.assertEqual([c["tag"] for c in self.calls("worker")], ["gemini"])
+
+    def test_active_cooldown_skips_ai(self):
+        self.setup_fakes()
+        neural.STATE.write_text(json.dumps({"cooldown": {"gemini": time.time() + 600}}), encoding="utf-8")
+        self.guarded(lambda: neural.solve("t", str(self.proj), 2))
+        self.assertEqual([c["tag"] for c in self.calls("worker")], ["chatgpt"])
+
+    def test_cache_disabled_classifies_every_time(self):
+        self.cfg["cache_classification"] = False
+        self.setup_fakes(gemini=(OK, lvl(2)))
+        self.guarded(lambda: neural.solve("mesma", str(self.proj)))
+        self.guarded(lambda: neural.solve("mesma", str(self.proj)))
+        self.assertEqual(len(self.calls("classifier")), 2)
+
+    def test_stats_missing_or_empty_events(self):
+        for write in (False, True):
+            if write:
+                self.events.write_text("", encoding="utf-8")
+            s = neural.stats()
+            self.assertEqual((s["runs"], s["ok"], s["avg_attempts"], s["tokens_total"]), (0, 0, 0, 0))
+            self.assertEqual(s["saved"]["tokens"], 0)
+            self.assertEqual(s["days"], {})
+
+    def test_stats_ignores_truncated_line(self):
+        self.events.write_text('{"type": "run_end", "status": "ok", "attempts": 2}\n{"type": "run_en', encoding="utf-8")
+        s = neural.stats()
+        self.assertEqual((s["runs"], s["ok"], s["avg_attempts"]), (1, 1, 2))
+
+    def test_save_config_rejects_bool_for_int(self):
+        with self.assertRaises(ValueError):
+            neural.save_config({"max_parallel": True})
+        self.assertFalse(neural.LOCAL.exists())
+
+    def test_save_config_valid_writes_local_and_reloads(self):
+        before = neural.CONFIG["timeout_seconds"]
+        neural.save_config({"timeout_seconds": before + 7})
+        self.assertEqual(json.loads(neural.LOCAL.read_text(encoding="utf-8"))["timeout_seconds"], before + 7)
+        self.assertEqual(neural.CONFIG["timeout_seconds"], before + 7)
+
+    def test_project_map_empty_without_graphify_or_output(self):
+        self.cfg["graphify"] = True
+        with mock.patch.object(neural.shutil, "which", return_value=None):
+            self.assertEqual(neural.project_map("t", str(self.proj)), "")
+        with mock.patch.object(neural.shutil, "which", return_value="graphify"), \
+                mock.patch.object(neural.subprocess, "run") as run:
+            self.assertEqual(neural.project_map("t", str(self.proj)), "")  # sem graphify-out
+            run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
