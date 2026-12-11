@@ -98,5 +98,19 @@ class Units(unittest.TestCase):
         self.assertIsNone(asked_level("resposta normal 8"))
 
 
+class CheckClis(unittest.TestCase):
+    def test_missing_and_logged_in_and_masked(self):
+        import neural
+        from unittest import mock
+        cfg = {"warriors": {"a": {"cmd": ["nao-existe-xyz"], "check": ["x"], "install": "i", "login": "l"},
+                            "b": {"cmd": [sys.executable], "check": ["x", "-c", "print('logado como eu@x.com')"]}}}
+        with mock.patch.object(neural, "CONFIG", cfg):
+            a, b = neural.check_clis()
+        self.assertEqual((a["found"], a["ok"], a["install"]), (False, False, "i"))
+        self.assertEqual((b["found"], b["ok"]), (True, True))
+        self.assertIn("<e-mail>", b["detail"])
+        self.assertNotIn("eu@x.com", b["detail"])
+
+
 if __name__ == "__main__":
     unittest.main()

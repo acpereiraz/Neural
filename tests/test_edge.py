@@ -113,6 +113,13 @@ class Http(Base):
     def test_post_unknown_route_is_404(self):
         self.assertEqual(self.req("POST", "/nada", {})[0], 404)
 
+    def test_get_doctor_lists_each_ai(self):
+        rows = [{"name": "gemini", "cli": "agy", "found": False, "ok": False, "detail": "", "install": "x", "login": "y"}]
+        with mock.patch.object(neural, "check_clis", return_value=rows):
+            status, body = self.req("GET", "/doctor")
+            self.assertEqual((status, json.loads(body)), (200, rows))
+            self.assertEqual(self.req("GET", "/doctor", host="evil.com")[0], 403)
+
     def test_post_cancel(self):
         self.assertEqual(self.req("POST", "/cancel", {})[0], 400)
         self.assertEqual(self.req("POST", "/cancel", {"run": "x"}, token=False)[0], 403)

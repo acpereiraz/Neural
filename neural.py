@@ -20,10 +20,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).parent
-LOCAL = ROOT / "config.local.json"  # o que você muda pela página; fica fora do git
-STATE = ROOT / "state.json"  # cache de classificação e IAs pausadas por cota
-SKILLS = ROOT / "skills"
-EVENTS = ROOT / "events.jsonl"  # feed da live view; contém o texto das tarefas, não publique
+# O app (Electron) aponta NEURAL_HOME para a pasta de dados do usuário: atualizar o app não apaga o histórico.
+DATA = Path(os.environ.get("NEURAL_HOME") or ROOT)
+LOCAL = DATA / "config.local.json"  # o que você muda pela página; fica fora do git
+STATE = DATA / "state.json"  # cache de classificação e IAs pausadas por cota
+SKILLS = ROOT / "skills"  # shortcut: skills instaladas pela página ficam na pasta do app; mover para DATA no instalador com atualização
+EVENTS = DATA / "events.jsonl"  # feed da live view; contém o texto das tarefas, não publique
 
 
 def load_config():
@@ -559,27 +561,38 @@ def solve_plan(task, cwd):
     return (0 if ok else 1), answer
 
 
+def check_clis():
+    """Para cada IA: o CLI está instalado? Está logado? Usado pelo --doctor e pela tela de boas-vindas do app."""
+    out = []
+    for name, spec in CONFIG["warriors"].items():
+        row = {"name": name, "cli": spec["cmd"][0], "install": spec.get("install", ""), "login": spec.get("login", ""),
+               "found": False, "ok": False, "detail": ""}
+        exe = shutil.which(spec["cmd"][0])
+        if exe:
+            try:
+                p = subprocess.run([exe, *spec["check"][1:]], capture_output=True, text=True, encoding="utf-8",
+                                   errors="replace", env=clean_env(), timeout=60)
+                text, rc = " ".join((p.stdout + " " + p.stderr).split()), p.returncode
+            except subprocess.TimeoutExpired:
+                text, rc = "sem resposta em 60s", -1
+            # e-mail mascarado: não vaza a conta em print de tela ou issue
+            row.update(found=True, ok=not (rc != 0 or re.search(spec.get("bad", r"$^"), text)),
+                       detail=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<e-mail>", text)[:160])
+        out.append(row)
+    return out
+
+
 def doctor():
     """Diz o que falta instalar ou logar, IA por IA."""
-    ok = True
-    for name, spec in CONFIG["warriors"].items():
-        exe = shutil.which(spec["cmd"][0])
-        if not exe:
-            ok = False
-            print(f"[X] {name}: '{spec['cmd'][0]}' não encontrado. Instale: {spec['install']}")
-            continue
-        try:
-            p = subprocess.run([exe, *spec["check"][1:]], capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", env=clean_env(), timeout=60)
-            text, rc = " ".join((p.stdout + " " + p.stderr).split()), p.returncode
-        except subprocess.TimeoutExpired:
-            text, rc = "sem resposta em 60s", -1
-        bad = rc != 0 or re.search(spec.get("bad", r"$^"), text)
-        ok = ok and not bad
-        shown = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<e-mail>", text)  # não vaza a conta em print de tela ou issue
-        print(f"[{'X' if bad else 'OK'}] {name}: {shown[:110]}")
-        if bad:
-            print(f"     faça login: {spec['login']}")
+    rows = check_clis()
+    for r in rows:
+        if not r["found"]:
+            print(f"[X] {r['name']}: '{r['cli']}' não encontrado. Instale: {r['install']}")
+        else:
+            print(f"[{'OK' if r['ok'] else 'X'}] {r['name']}: {r['detail'][:110]}")
+            if not r["ok"]:
+                print(f"     faça login: {r['login']}")
+    ok = all(r["ok"] for r in rows)
     print("\nTudo pronto." if ok else "\nCorrija os itens [X] e rode de novo: python neural.py --doctor")
     return 0 if ok else 1
 
@@ -766,8 +779,9 @@ class View(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.reply(403, {"error": "proibido"})
-        if self.path in ("/stats", "/skills", "/config"):
-            return self.reply(200, {"/stats": stats, "/skills": list_skills, "/config": lambda: CONFIG}[self.path]())
+        if self.path in ("/stats", "/skills", "/config", "/doctor"):
+            return self.reply(200, {"/stats": stats, "/skills": list_skills, "/config": lambda: CONFIG,
+                                    "/doctor": check_clis}[self.path]())
         if self.path != "/events":
             name, kind = {"/": ("view.html", "text/html")}.get(self.path, (None, "text/plain"))
             page = (ROOT / name).read_bytes().replace(b"__NEURAL_TOKEN__", TOKEN.encode()) if name else None
@@ -883,7 +897,9 @@ def serve(port):
     # Só localhost: o events.jsonl tem o texto das suas tarefas.
     close_orphans()
     httpd = Server(("127.0.0.1", port), View)
+    port = httpd.server_port  # --port 0: o sistema escolhe uma porta livre (o app usa assim)
     print(f"Live view em http://127.0.0.1:{port}  (Ctrl+C para sair)")
+    print(f"NEURAL_PORT={port}", flush=True)  # o app lê esta linha para saber onde abrir
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
