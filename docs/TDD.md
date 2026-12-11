@@ -6,6 +6,8 @@
 > **o hub para trabalhar com Gemini, ChatGPT e Claude juntos**, instalável no Windows.
 > Cada item tem o porquê, como fazer e o critério de aceite (o teste que prova que ficou pronto).
 
+A direção visual aprovada, o print de referência e os critérios de aceite da interface estão no [TDD da Neural V2](TDD-V2.md).
+
 **Forma de entrega.** A pessoa baixa o instalador do Neural para Windows, abre um projeto e conecta os CLIs oficiais de Gemini (Antigravity/`agy`), ChatGPT (Codex/`codex`) e Claude (`claude`) com suas próprias contas. A distribuição desktop dispensa conta, assinatura e servidor hospedado do Neural. Histórico, estratégias, anexos e diffs ficam na máquina. Ao chamar uma IA, seu CLI se comunica com o provedor e pode transmitir o contexto autorizado da tarefa. A disponibilidade e as cotas dependem da conta de cada provedor. Um serviço hospedado é uma decisão futura, fora do roteiro desta versão.
 
 ---

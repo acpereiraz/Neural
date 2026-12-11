@@ -2,6 +2,7 @@
 const { app, BrowserWindow, dialog, ipcMain, shell, Notification } = require("electron");
 const { spawn, execFile } = require("node:child_process");
 const path = require("node:path");
+const fs = require("node:fs");
 
 const SMOKE = process.argv.includes("--smoke"); // npm run smoke: abre, tira um print e fecha (teste de fumaça)
 const CORE_DIR = app.isPackaged ? path.join(process.resourcesPath, "core") : path.join(__dirname, "..");
@@ -42,9 +43,10 @@ function openWindow() {
   if (win) return win.loadURL(url);
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600, show: false,
-    backgroundColor: "#0b0d12", title: "Neural",
+    backgroundColor: "#131418", title: "Neural",
+    icon: app.isPackaged ? undefined : path.join(__dirname, "..", "build", "icon.png"),  // empacotado: o ícone vem do .exe
     titleBarStyle: "hidden", // a página desenha a barra; os botões do Windows continuam nativos (Snap funciona)
-    titleBarOverlay: { color: "#070a10", symbolColor: "#c9cfdb", height: 52 },  // a página manda o tema certo ao abrir
+    titleBarOverlay: { color: "#00000000", symbolColor: "#c9cfdb", height: 52 },
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false,
       // o Chromium do Electron não herda o idioma do Windows: a página escolhe pt/en/es por esta lista
       additionalArguments: ["--neural-langs=" + app.getPreferredSystemLanguages().join(",")] },
@@ -71,6 +73,38 @@ function openExternal(to) {
   if (/^https?:\/\//.test(to)) shell.openExternal(to);
 }
 
+// O core muda de porta a cada abertura. As preferências do projeto pertencem ao app.
+const projectFile = () => path.join(app.getPath("userData"), "projects.json");
+function projectPreferences(data) {
+  if (!data || typeof data !== "object") return null;
+  return Object.fromEntries(["neural.projects", "neural.cwd", "neural.welcomed"]
+    .filter(key => typeof data[key] === "string").map(key => [key, data[key]]));
+}
+ipcMain.on("project-state", event => {
+  try { event.returnValue = projectPreferences(JSON.parse(fs.readFileSync(projectFile(), "utf8"))); }
+  catch { event.returnValue = null; }
+});
+ipcMain.on("save-projects", (event, data) => {
+  const prefs = projectPreferences(data);
+  try {
+    if (!prefs) throw Error("invalid preferences");
+    fs.writeFileSync(projectFile() + ".tmp", JSON.stringify(prefs));
+    fs.renameSync(projectFile() + ".tmp", projectFile());
+    event.returnValue = true;
+  } catch (err) { console.error("project preferences:", err.message); event.returnValue = false; }
+});
+ipcMain.handle("connect-cli", (_event, provider) => {
+  const commands = new Map([["gemini", "agy"], ["claude", "claude auth login"], ["chatgpt", "codex login"]]);
+  if (process.platform !== "win32" || !commands.has(provider)) return false;
+  // Login interativo do provedor em um terminal próprio, sem argumentos vindos do renderer.
+  const child = spawn(process.env.ComSpec || "cmd.exe", ["/d", "/k", commands.get(provider)], {
+    cwd: app.getPath("home"), detached: true, stdio: "ignore", windowsHide: false,
+  });
+  return new Promise(resolve => {
+    child.once("error", () => resolve(false));
+    child.once("spawn", () => { child.unref(); resolve(true); });
+  });
+});
 ipcMain.handle("pick-folder", async () => {
   const r = await dialog.showOpenDialog(win, { properties: ["openDirectory"], title: "Escolha a pasta do projeto" });
   return r.canceled ? null : r.filePaths[0];
@@ -82,8 +116,7 @@ ipcMain.handle("notify", (_e, title, body) => {
 
 // os botões do Windows (minimizar, fechar) acompanham o tema da página
 ipcMain.handle("theme", (_e, dark) => {
-  win?.setTitleBarOverlay?.(dark ? { color: "#070a10", symbolColor: "#c9cfdb", height: 52 }
-                                 : { color: "#ffffff", symbolColor: "#20242b", height: 52 });
+  win?.setTitleBarOverlay?.({ color: "#00000000", symbolColor: dark ? "#c9cfdb" : "#20242b", height: 52 });
 });
 
 app.whenReady().then(startCore);

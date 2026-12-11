@@ -4,112 +4,284 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Neural</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2317181d'/%3E%3Cg transform='translate(12 14.5) scale(.625)'%3E%3Cpath fill='%23aaafff' d='M0 0h15v56H0zm49 0h15v56H49z'/%3E%3Cpath fill='%23858ddd' d='M0 0h16l48 56H48z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
+  /* ===== Neural V2 (docs/TDD-V2.md): grafite, ação principal em lilás, três painéis ===== */
   :root { color-scheme: dark;
-    --bg:#05070c; --surface:#0a0e16; --surface-2:#0e131d; --line:#1a2030; --line-2:#262d3e;
-    --ink:#e1e5ec; --dim:#8d96a8; --faint:#5f677a;
-    --gemini:#7397dc; --chatgpt:#4fb39a; --claude:#d38b60; --orch:#a99fd4;
-    --ok:#62bf8c; --bad:#db6b75; --warn:#d2ae60;
-    --ink-2:#c2c8d4; --link:#94baff; --user-bg:#151b2a; --code-bg:#080b12; --code-inline:#151b28;
-    --sel:#2c3a5c; --focus:#94baff; --head-bg:#070a10;
-    --sans: "Source Sans 3", system-ui, "Segoe UI", sans-serif;
-    --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace; }
-  /* §6.7: tema claro. O cérebro 3D continua escuro (é uma tela, como um monitor dentro do inspetor). */
+    --bg:#131418; --surface:#131418; --surface-2:#1c1d22; --raise:#23242a; --line:#2a2b31; --line-2:#3a3b43;
+    --ink:#f1f1f4; --ink-2:#d6d7de; --dim:#a3a5b0; --faint:#6f717c;
+    --primary:#a9adf7; --on-primary:#15162a; --primary-2:#bfc2ff;
+    --gemini:#7b93ff; --chatgpt:#e9eaef; --claude:#e8825a; --orch:#c8c6ff;
+    --ok:#5ccf7a; --bad:#e8686f; --warn:#f0b43c; --link:#b5b9ff;
+    --sel:#2a2b31; --focus:#babdff; --head-bg:#131418;
+    --code-bg:#111216; --code-inline:#1f2026; --user-bg:#1c1d22;
+    --add-bg:#24402c; --del-bg:#4a2a2d; --kw:#8fa2ff; --ty:#6fd3c6; --str:#e9b47a; --com:#7d8090;
+    --sans: "Segoe UI Variable Text", "Segoe UI", "Source Sans 3", system-ui, sans-serif;
+    --mono: "Cascadia Mono", "IBM Plex Mono", Consolas, ui-monospace, monospace;
+    --navw:280px; --revw:clamp(380px, 38vw, 600px); --agentw:260px; }
   :root[data-theme="light"] { color-scheme: light;
-    --bg:#f7f8fa; --surface:#ffffff; --surface-2:#f0f2f5; --line:#e2e5ea; --line-2:#cdd2da;
-    --ink:#20242b; --dim:#515b68; --faint:#7a8390; --ink-2:#3a414c;
-    --gemini:#3a66b8; --chatgpt:#1f8a6e; --claude:#b0612f; --orch:#6e5fb0;
-    --ok:#2e7d50; --bad:#b43a45; --warn:#8a6414; --link:#2455a4;
-    --user-bg:#e8eef8; --code-bg:#f3f5f8; --code-inline:#eef1f5; --sel:#cfddf5; --focus:#2455a4; --head-bg:#ffffff; }
+    --bg:#f6f6f8; --surface:#ffffff; --surface-2:#f1f1f5; --raise:#ebebf1; --line:#e3e3ea; --line-2:#cfd0d9;
+    --ink:#1d1e24; --ink-2:#33353d; --dim:#5b5e6a; --faint:#8a8d99;
+    --primary:#5b5fd6; --on-primary:#ffffff; --primary-2:#4a4ec4;
+    --gemini:#4a64e0; --chatgpt:#2a2c33; --claude:#c4643a; --orch:#6e5fb0;
+    --ok:#2e8a4e; --bad:#c23d47; --warn:#a8740f; --link:#4a4ec4;
+    --sel:#e9e9f2; --focus:#4a4ec4; --head-bg:#ffffff;
+    --code-bg:#fafafc; --code-inline:#eeeef3; --user-bg:#f1f1f5;
+    --add-bg:#dcf1e1; --del-bg:#f8dcde; --kw:#4a4ec4; --ty:#17806f; --str:#a35a12; --com:#8a8d99; }
   @font-face { font-family:"Source Sans 3"; font-weight:400; font-display:swap; src:url(/vendor/fonts/source-sans-3-latin-400-normal.woff2) format("woff2"); }
   @font-face { font-family:"Source Sans 3"; font-weight:600; font-display:swap; src:url(/vendor/fonts/source-sans-3-latin-600-normal.woff2) format("woff2"); }
   @font-face { font-family:"IBM Plex Mono"; font-weight:400; font-display:swap; src:url(/vendor/fonts/ibm-plex-mono-latin-400-normal.woff2) format("woff2"); }
-  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
-  [hidden] { display: none !important; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:13px/1.5 var(--sans); overflow:hidden; }
-  ::selection { background:var(--sel); }
+  * { box-sizing:border-box; scrollbar-width:thin; scrollbar-color:var(--line-2) transparent; }
+  [hidden] { display:none !important; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:15px/1.45 var(--sans); overflow:hidden; }
+  body { display:grid; grid-template-rows:52px minmax(0,1fr); }
+  ::selection { background:color-mix(in srgb, var(--primary) 35%, transparent); }
   button, select, input, textarea { font:inherit; color:var(--ink); }
   :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
-  .num { font-variant-numeric: tabular-nums; }
-  #scene { position:fixed; inset:0; transition: opacity .25s ease-out; }
-  #scene canvas { display:block; }
-  body:not([data-view="live"]) #scene { opacity:.2; }
-  .panel { position:fixed; background:var(--surface); border:1px solid var(--line); border-radius:8px;
-           transition: opacity .2s ease-out, transform .2s ease-out; }
-  body.focus .panel, body.focus #kpis { opacity:0; pointer-events:none; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ic { width:22px; height:22px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+  .ic.sm { width:18px; height:18px; }
+  .pv { width:26px; height:26px; flex:none; }
+  h1, h2, h3 { margin:0; font-weight:600; letter-spacing:-.01em; }
 
-  header { position:fixed; top:0; left:0; right:0; height:52px; display:flex; align-items:center; gap:18px; padding:0 18px;
-           z-index:3; border-bottom:1px solid var(--line); background:var(--head-bg); }
-  .brand { display:flex; align-items:center; gap:10px; font-weight:600; font-size:15px; }
-  .brand small { color:var(--dim); font-weight:400; font-size:12px; }
-  #views { display:flex; gap:2px; margin-left:10px; }
-  #views button { background:none; border:0; color:var(--dim); padding:7px 12px; border-radius:6px; cursor:pointer; }
-  #views button:hover { color:var(--ink); }
-  #views button[aria-selected="true"] { color:var(--ink); background:var(--surface-2); }
-  .tools { margin-left:auto; display:flex; gap:8px; align-items:center; }
-  .btn { background:var(--surface-2); border:1px solid var(--line-2); border-radius:6px; padding:6px 12px; cursor:pointer; font-size:12.5px; white-space:nowrap; }
+  /* ---- barra superior: marca, projeto, branch; os botões do Windows ficam por cima, à direita ---- */
+  header { grid-row:1; display:flex; align-items:center; gap:18px; padding:0 20px; background:var(--head-bg);
+           border-bottom:1px solid var(--line); min-width:0; z-index:4; }
+  body.app header { -webkit-app-region:drag; padding-right:150px; }
+  body.app header button, body.app header select { -webkit-app-region:no-drag; }
+  .brand { display:flex; align-items:center; gap:12px; font-size:19px; font-weight:600; white-space:nowrap; }
+  .brand svg { width:24px; height:21px; color:var(--ink); }
+  .vsep { width:1px; height:28px; background:var(--line); flex:none; }
+  .crumb { display:flex; align-items:center; gap:10px; font-size:17px; color:var(--dim); white-space:nowrap; min-width:0; }
+  .crumb b { color:var(--ink); font-weight:600; overflow:hidden; text-overflow:ellipsis; }
+  #branch { display:flex; align-items:center; gap:8px; font-size:16px; color:var(--ink-2); white-space:nowrap; }
+  .icon-btn { display:inline-grid; place-items:center; width:38px; height:38px; border:0; border-radius:8px; background:none; color:var(--dim); cursor:pointer; flex:none; }
+  .icon-btn:hover { background:var(--raise); color:var(--ink); }
+  #navBtn { display:none; margin-left:-8px; }
+
+  #app { grid-row:2; display:grid; grid-template-columns:var(--navw) minmax(0,1fr); min-height:0; }
+  #main { grid-column:2; min-width:0; min-height:0; display:grid; }  /* navegação recolhida sai do grid: o centro não pode cair na coluna dela */
+  .screen { min-height:0; min-width:0; display:grid; }
+
+  /* ---- navegação esquerda ---- */
+  #nav { display:flex; flex-direction:column; gap:6px; padding:24px 14px 16px; border-right:1px solid var(--line); background:var(--surface); min-height:0; overflow:hidden; }
+  .nav-new { display:flex; align-items:center; gap:14px; height:50px; padding:0 16px; border:1px solid var(--line-2); border-radius:8px;
+             background:var(--surface-2); color:var(--ink); font-size:17px; cursor:pointer; margin-bottom:16px; }
+  .nav-new:hover { border-color:var(--faint); }
+  .nav-item { display:flex; align-items:center; gap:14px; min-height:44px; padding:0 14px; border:0; border-radius:8px; background:none;
+              color:var(--ink); font-size:17px; text-align:left; cursor:pointer; width:100%; min-width:0; }
+  .nav-item:hover { background:color-mix(in srgb, var(--sel) 70%, transparent); }
+  .nav-item[aria-current="true"], .nav-item[aria-pressed="true"] { background:var(--sel); }
+  .nav-item .ic { color:var(--ink-2); }
+  .nav-item .tt { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .badge { min-width:26px; height:26px; padding:0 7px; border-radius:6px; background:var(--raise); color:var(--ink); font-size:14px; font-weight:600;
+           display:inline-grid; place-items:center; margin-left:auto; }
+  .badge:empty { display:none; }
+  #nav hr { border:0; border-top:1px solid var(--line); margin:10px 8px; width:auto; }
+  .proj-row { position:relative; display:flex; align-items:center; gap:14px; min-height:44px; padding:0 14px; border-radius:8px; }
+  .proj-row:hover { background:color-mix(in srgb, var(--sel) 70%, transparent); }
+  .proj-row .ic { color:var(--ink-2); }
+  .proj-row b { flex:1; min-width:0; font-size:17px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .proj-row select { position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; }
+  .proj-row:focus-within { outline:2px solid var(--focus); outline-offset:-2px; }
+  #runs { display:flex; flex-direction:column; gap:2px; overflow:auto; min-height:0; flex:0 1 auto; margin:2px -4px 4px; padding:0 4px; }
+  #runs .nav-item { font-size:16px; min-height:44px; }
+  .rdot { width:8px; height:8px; border-radius:50%; flex:none; background:var(--c, var(--faint)); }
+  .rdot.run { --c:var(--primary); animation:beat 1.2s ease-in-out infinite; }
+  .rdot.need { --c:var(--warn); } .rdot.fail { --c:var(--bad); }
+  @keyframes beat { 50% { opacity:.3; } }
+  .nav-empty { padding:6px 14px; }
+  .nav-foot { margin-top:auto; display:flex; flex-direction:column; gap:4px; }
+  .core { cursor:default; color:var(--ink); }
+  .core:hover { background:none; }
+  .core i { width:12px; height:12px; border-radius:50%; background:var(--warn); margin:0 5px; flex:none; }
+  .core.on i { background:var(--ok); }
+
+  /* ---- conversa (centro) ---- */
+  #chatScreen { grid-template-columns:minmax(0,1fr) var(--revw); }
+  #conv { display:flex; flex-direction:column; min-height:0; min-width:0; padding:26px 28px 22px; }
+  .conv-head { display:flex; align-items:flex-start; gap:16px; }
+  .conv-head > div:first-child { flex:1; min-width:0; }
+  #convTitle, .brain-head h1 { font-size:30px; line-height:1.2; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .state { display:flex; align-items:center; gap:12px; margin:8px 0 0; font-size:17px; color:var(--ink-2); min-width:0; }
+  .state span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .state i { width:13px; height:13px; border-radius:50%; background:var(--c, var(--faint)); flex:none; }
+  .menu { position:relative; }
+  .menu summary { list-style:none; } .menu summary::-webkit-details-marker { display:none; }
+  .menu > div { position:absolute; right:0; top:42px; min-width:220px; background:var(--surface-2); border:1px solid var(--line-2); border-radius:10px;
+                padding:6px; z-index:6; box-shadow:0 12px 32px rgba(0,0,0,.35); display:flex; flex-direction:column; }
+  .menu > div button { text-align:left; background:none; border:0; border-radius:6px; padding:9px 12px; cursor:pointer; font-size:15px; }
+  .menu > div button:hover { background:var(--raise); }
+  .menu > div button.danger { color:var(--bad); }
+  #chat { flex:1; overflow:auto; min-height:0; margin:22px -8px 12px 0; padding-right:8px; display:flex; flex-direction:column; }
+  .empty { color:var(--dim); font-size:15px; margin:0; max-width:60ch; }
+  .who { display:grid; grid-template-columns:48px minmax(0,1fr); gap:0 18px; align-items:start; }
+  .avatar { width:48px; height:48px; border-radius:50%; background:var(--raise); display:grid; place-items:center; color:var(--ink-2); }
+  .who .nm { display:flex; align-items:baseline; gap:14px; font-size:17px; }
+  .who .nm b { font-weight:600; } .who .nm span { color:var(--dim); font-size:15px; }
+  .who .tx { font-size:17px; margin-top:4px; white-space:pre-wrap; word-break:break-word; }
+  .turn + .turn { margin-top:26px; padding-top:22px; border-top:1px solid var(--line); }
+  .tl { margin:22px 0 0 24px; }
+  .tl .step { display:grid; grid-template-columns:56px minmax(0,1fr); gap:0 22px; }
+  .tl .pic { width:56px; height:56px; border-radius:50%; background:var(--raise); display:grid; place-items:center; position:relative; }
+  .tl .pic.run { box-shadow:0 0 0 2px var(--primary); }
+  .tl .step:not(:last-child) .pic::after { content:""; position:absolute; left:50%; top:66px; height:34px; border-left:1.5px solid var(--line-2); }
+  .tl .step:not(:last-child) { padding-bottom:44px; }
+  .tl .nm { display:flex; align-items:baseline; gap:14px; font-size:17px; margin-top:4px; }
+  .tl .nm b { font-weight:600; } .tl .nm span { color:var(--dim); font-size:15px; }
+  .tl .tx { font-size:17px; margin-top:3px; color:var(--ink-2); overflow-wrap:anywhere; }
+  .tl .tx .doing { font:14px var(--mono); color:var(--dim); }
+  .tl .tx.bad { color:var(--bad); } .tl .tx.warn { color:var(--warn); }
+  .answer { margin:24px 0 0 98px; font-size:16px; line-height:1.55; }
+  .answer .by { display:block; color:var(--dim); font-size:14px; margin-top:8px; }
+  .answer.fail { color:var(--ink-2); border-left:2px solid var(--bad); padding-left:14px; }
+  .ask { margin:24px 0 0 98px; border:1px solid color-mix(in srgb, var(--warn) 50%, transparent); border-radius:10px; padding:14px 16px; }
+  .ask .ask-h { display:block; color:var(--warn); font-size:14px; font-weight:600; margin-bottom:6px; }
+  .ask .btn { margin-top:12px; }
+  .rcard { display:flex; align-items:center; gap:20px; width:100%; margin-top:26px; padding:22px 6px 8px; border:0; border-top:1px solid var(--line);
+           background:none; text-align:left; cursor:pointer; color:var(--ink); }
+  .rcard:hover .rbox, .rcard[aria-expanded="true"] .rbox { background:var(--line-2); }
+  .rbox { width:56px; height:56px; border-radius:10px; background:var(--raise); display:grid; place-items:center; flex:none; }
+  .rcard b { display:block; font-size:18px; font-weight:600; }
+  .rcard .sub { color:var(--dim); font-size:16px; }
+  .rcard > .ic { margin-left:auto; color:var(--ink-2); }
+  .more { margin-top:6px; background:none; border:0; color:var(--link); cursor:pointer; padding:0; font-size:14px; }
+
+  /* composer */
+  #composer { flex:none; }
+  .cbox { display:flex; align-items:flex-end; gap:10px; border:1px solid var(--line-2); border-radius:10px; padding:9px 9px 9px 12px; background:var(--surface); }
+  .cbox:focus-within { border-color:var(--faint); }
+  #composer.drop .cbox { outline:1px dashed var(--primary); outline-offset:3px; }
+  #msg { flex:1; min-width:0; resize:none; overflow-y:auto; scrollbar-width:none; border:0; background:none; padding:7px 4px; font-size:17px; line-height:24px; max-height:220px; outline:none; }
+  #msg::placeholder { color:var(--faint); }
+  #route { height:40px; border:1px solid var(--line-2); border-radius:7px; background:var(--surface); padding:0 10px; font-size:15px; max-width:190px; }
+  .send { width:50px; height:40px; border:0; border-radius:7px; background:var(--primary); color:var(--on-primary); display:grid; place-items:center; cursor:pointer; flex:none; }
+  .send:hover { background:var(--primary-2); } .send:disabled { opacity:.55; cursor:default; }
+  .cbox .icon-btn { height:40px; }
+  .cfoot { display:flex; gap:12px; justify-content:space-between; font-size:13px; color:var(--dim); min-height:18px; margin-top:6px; }
+  #formmsg { text-align:right; } .okmsg { color:var(--ok); } .errmsg { color:var(--bad); }
+  #follow { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--link); margin-bottom:8px; }
+  #follow span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #follow button { background:none; border:0; color:var(--dim); cursor:pointer; font-size:16px; }
+  #atts { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px; }
+  #atts:empty { display:none; }
+  .att { display:inline-flex; align-items:center; gap:6px; font-size:13px; padding:3px 4px 3px 10px; border:1px solid var(--line-2); border-radius:6px; max-width:240px; }
+  .att span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .att small { color:var(--dim); }
+  .att button { background:none; border:0; color:var(--dim); cursor:pointer; }
+
+  /* ---- revisão (direita) ---- */
+  #review { display:flex; flex-direction:column; min-height:0; min-width:0; border-left:1px solid var(--line); background:var(--surface); padding:26px 22px 22px; }
+  #review h2 { font-size:28px; margin-bottom:14px; }
+  #reviewBack { display:none; align-self:flex-start; margin-bottom:10px; }
+  .tabs { display:flex; gap:6px; border-bottom:1px solid var(--line); }
+  .tabs [role=tab] { background:none; border:0; border-bottom:3px solid transparent; color:var(--ink-2); padding:8px 28px 12px; cursor:pointer; font-size:18px; margin-bottom:-1px; }
+  .tabs [role=tab]:hover { color:var(--ink); }
+  .tabs [role=tab][aria-selected="true"] { color:var(--ink); font-weight:600; border-bottom-color:var(--primary); }
+  .tabpanel { flex:1; min-height:0; overflow:auto; padding-top:18px; }
+  .dfile { display:flex; align-items:center; gap:14px; margin:4px 0 12px; font-size:18px; }
+  .dfile b { flex:1; min-width:0; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .rev { font:13px var(--mono); color:var(--ink-2); background:var(--raise); border:1px solid var(--line-2); border-radius:6px; padding:4px 10px; }
+  .code { border:1px solid var(--line); border-radius:8px; background:var(--code-bg); padding:10px 0; margin-bottom:18px; overflow-x:auto;
+          font:14px/26px var(--mono); }
+  .dl { display:grid; grid-template-columns:52px 26px max-content; white-space:pre; min-width:100%; }
+  .dl .ln { text-align:right; color:var(--faint); padding-right:6px; user-select:none; }
+  .dl .sg { text-align:center; color:var(--ink-2); user-select:none; }
+  .dl.add { background:var(--add-bg); } .dl.del { background:var(--del-bg); }
+  .dl.hunk { color:var(--faint); } .dl.hunk .cd { font-style:italic; }
+  .kw { color:var(--kw); } .ty { color:var(--ty); } .str { color:var(--str); } .com { color:var(--com); font-style:italic; }
+  .checks { list-style:none; margin:0; padding:6px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+  .checks li { display:flex; align-items:center; gap:16px; padding:10px 6px; font-size:17px; }
+  .checks li .ic { width:28px; height:28px; }
+  .checks li.ok .ic { color:var(--ok); } .checks li.fail .ic { color:var(--bad); } .checks li.wait .ic { color:var(--faint); }
+  .checks li small { color:var(--dim); font-size:14px; margin-left:auto; }
+  .checks details { width:100%; } .checks summary { cursor:pointer; display:flex; align-items:center; gap:16px; }
+  .checks pre { white-space:pre-wrap; font:12.5px/1.5 var(--mono); color:var(--ink-2); background:var(--code-bg); border:1px solid var(--line);
+                border-radius:6px; padding:8px 10px; max-height:240px; overflow:auto; margin:8px 0 0 44px; }
+  .cmd { font:14px var(--mono); color:var(--ink-2); background:var(--code-inline); border-radius:6px; padding:6px 10px; margin:0 0 14px; overflow-wrap:anywhere; }
+  .ractions { display:flex; gap:16px; padding-top:18px; }
+  .ractions .btn { flex:1; height:52px; font-size:18px; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:38px; padding:0 18px; border:1px solid var(--line-2);
+         border-radius:8px; background:var(--surface); cursor:pointer; font-size:15px; white-space:nowrap; }
   .btn:hover { border-color:var(--faint); }
   .btn:disabled { opacity:.5; cursor:default; }
-  .btn.primary { background:var(--ink); color:var(--bg); border-color:var(--ink); font-weight:600; }
-  .btn.primary:hover { opacity:.88; }
-  select, input[type=text], input[type=number], textarea { background:var(--surface-2); border:1px solid var(--line-2);
-           border-radius:6px; padding:6px 8px; font-size:12.5px; }
+  .btn.primary { background:var(--primary); border-color:var(--primary); color:var(--on-primary); font-weight:600; }
+  .btn.primary:hover { background:var(--primary-2); border-color:var(--primary-2); }
+  .help { color:var(--dim); font-size:14px; margin:0 0 10px; max-width:70ch; }
 
-  #kpis { position:fixed; top:64px; left:332px; right:372px; margin:0 auto; width:fit-content; display:flex; z-index:2;
-          background:var(--surface); border:1px solid var(--line); border-radius:8px; transition: opacity .2s ease-out; }
-  .kpi { padding:8px 16px; border-right:1px solid var(--line); min-width:104px; }
-  .kpi:last-child { border-right:0; }
-  .kpi b { display:block; font-size:16px; font-weight:600; font-variant-numeric: tabular-nums; }
-  .kpi span { color:var(--dim); font-size:11.5px; }
+  /* ---- Cérebro: malha neural com o percurso da execução ---- */
+  #brainScreen { grid-template-columns:minmax(0,1fr) var(--agentw); }
+  #brainMain { position:relative; min-width:0; min-height:0; overflow:hidden; background:#0d0e12; color-scheme:dark; color:#f1f1f4; }
+  #scene { position:absolute; inset:0; }
+  #scene canvas { display:block; }
+  .brain-head { position:absolute; top:0; left:0; right:0; display:flex; align-items:flex-start; gap:16px; padding:24px 28px; pointer-events:none; z-index:2; }
+  .brain-head > div:first-child { flex:1; min-width:0; }
+  .brain-head .state { color:#f1f1f4; font-size:18px; }
+  .seg { pointer-events:auto; display:flex; gap:4px; padding:4px; border:1px solid #3a3b43; border-radius:9px; background:rgba(19,20,24,.7); }
+  .seg button { border:0; border-radius:6px; background:none; color:#f1f1f4; font-size:16px; padding:8px 18px; cursor:pointer; }
+  .seg button[aria-pressed="true"] { background:#a9adf7; color:#15162a; }
+  .legend { position:absolute; left:28px; bottom:22px; display:grid; grid-template-columns:44px auto; gap:10px 8px; align-items:center;
+            font-size:15px; color:#f1f1f4; z-index:2; pointer-events:none; }
+  .legend small { font:13px var(--mono); color:#a3a5b0; }
+  .nlabel { position:relative; padding:0 0 46px 20px; pointer-events:none; white-space:nowrap; color:#f1f1f4; }
+  .nlabel .txt { display:flex; flex-direction:column; text-shadow:0 1px 4px #000, 0 0 2px #000; }
+  .nlabel b { font-size:22px; font-weight:600; display:flex; align-items:center; gap:8px; }
+  .nlabel .meta { font:13px/1.5 var(--mono); color:#c9cad3; }
+  .nlabel .st { font:15px/1.4 var(--mono); }
+  .nlabel.dim b { font-size:18px; font-weight:400; }
+  .nlabel.dim .meta { color:#9a9ca8; }
+  .nlabel .lead { position:absolute; left:0; bottom:0; overflow:visible; }
+  .nlabel .lead line { stroke:rgba(241,241,244,.75); stroke-width:1.2; }
+  .nlabel .ok-i { width:20px; height:20px; color:#5ccf7a; }
+  .nlabel .up-i { color:#ffa040; font-size:22px; }
+  #fallback { position:absolute; inset:0; display:none; place-items:center; color:#a3a5b0; text-align:center; padding:40px; }
+  #agent { border-left:1px solid var(--line); background:var(--surface); padding:26px 18px; display:flex; flex-direction:column; gap:14px; min-width:0; overflow:auto; }
+  #agent .ah { display:flex; align-items:center; gap:14px; font-size:26px; font-weight:600; }
+  #agent .ah .pv { width:34px; height:34px; }
+  .pill { display:inline-flex; align-items:center; gap:12px; align-self:flex-start; padding:9px 16px; border-radius:8px; background:var(--raise); font-size:17px; }
+  .pill i { width:14px; height:14px; border-radius:50%; background:var(--c, var(--faint)); }
+  #agent hr { border:0; border-top:1px solid var(--line); margin:2px 0; width:100%; }
+  .arow { display:flex; align-items:center; gap:14px; font-size:16px; color:var(--ink-2); min-width:0; }
+  .arow b { color:var(--ink); font-weight:600; }
+  .arow span { overflow:hidden; text-overflow:ellipsis; }
+  .arow.ok .ic { color:var(--ok); } .arow.fail .ic { color:var(--bad); }
+  .chip { display:flex; align-items:center; gap:14px; padding:12px 14px; border:1px solid var(--line-2); border-radius:8px; background:none;
+          font-size:17px; font-weight:600; cursor:pointer; text-align:left; min-width:0; }
+  .chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #agent .btn.primary { height:52px; font-size:18px; }
 
-  h2 { font-size:12.5px; font-weight:600; margin:0 0 8px; }
-  .help { color:var(--dim); font-size:12px; margin:-4px 0 10px; max-width:70ch; }
-  #teams { top:64px; left:16px; width:300px; bottom:44px; padding:14px; overflow:auto; }
-  #teams h2:not(:first-child) { margin-top:18px; }
-  #side { top:64px; right:16px; width:340px; bottom:44px; padding:14px; display:flex; flex-direction:column; }
-  .card { border:1px solid var(--line); border-radius:8px; padding:9px 12px; margin-bottom:8px;
-          background: color-mix(in srgb, var(--c) 6%, transparent); }
-  .card .head { display:flex; align-items:center; gap:8px; margin-bottom:4px; }
-  .card .head b { font-weight:600; }
-  .card .head span { color:var(--dim); font-size:12px; margin-left:auto; }
-  .dot { width:7px; height:7px; border-radius:50%; background:var(--c); flex:none; display:inline-block; }
-  .agent { display:grid; grid-template-columns:7px 78px 1fr; gap:8px; align-items:center; font-size:12px; padding:2px 0; }
-  .agent .dot { opacity:.3; }
-  .agent.on .dot { opacity:1; animation: beat 1.2s ease-in-out infinite; }
-  .agent .what { color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .agent.on .what { color:var(--ink); }
-  @keyframes beat { 50% { opacity:.35; } }
-  .run { padding:8px 0; border-top:1px solid var(--line); font-size:12px; }
-  .run:first-child { border-top:0; padding-top:0; }
-  .run .t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .run .meta { color:var(--dim); margin-top:2px; display:flex; flex-wrap:wrap; gap:2px 8px; }
-  .run .sub { margin:4px 0 0 14px; }
-  .run .sub .run { border-top:0; padding:4px 0 0; }
-  .st-ok { color:var(--ok); } .st-fail { color:var(--bad); } .st-run { color:var(--ink); }
-  .empty { color:var(--dim); font-size:12px; margin:0; max-width:60ch; }
-  #logbox summary { cursor:pointer; font-weight:600; font-size:12.5px; margin-top:18px; }
-  #events { list-style:none; margin:8px 0 0; padding:0; font-size:11.5px; max-height:260px; overflow:auto; }
-  #events li { padding:4px 0; border-bottom:1px solid var(--line); color:var(--ink-2); word-break:break-word; }
-  #events time { color:var(--faint); margin-right:6px; font:10.5px var(--mono); }
-
-  #chat { flex:1; overflow:auto; display:flex; flex-direction:column; gap:8px; margin:0 0 10px; min-height:60px; }
-  .msg { flex:none; padding:8px 10px; border-radius:8px; white-space:pre-wrap; word-break:break-word; font-size:12.5px; }
-  #est { font-size:12px; color:var(--dim); min-height:1.2em; }
-  .msg.user { align-self:flex-end; background:var(--user-bg); max-width:88%; }
-  .msg.brain { background:var(--surface-2); border:1px solid var(--line); }
-  .msg.brain.fail { border-color:color-mix(in srgb, var(--bad) 45%, transparent); }
-  .msg .by { display:block; color:var(--dim); font-size:11.5px; margin-top:6px; }
-  #composer { display:flex; flex-direction:column; gap:6px; }
-  #composer textarea { width:100%; resize:vertical; min-height:62px; }
-  .row { display:flex; gap:6px; }
-  .row > * { min-width:0; flex:1; }
-  .row .btn { flex:none; }
-  #cwd { flex:1; min-width:0; }
-  /* app (Electron): a página é a barra de título; os botões do Windows ficam por cima, à direita */
-  body.app header { -webkit-app-region:drag; padding-right:150px; }
-  body.app header button, body.app header select, body.app header nav { -webkit-app-region:no-drag; }
-  #aiBtn i { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--faint); margin-right:6px; vertical-align:1px; }
+  /* ---- Configurações, Estatísticas, Skills ---- */
+  #pageScreen { overflow:auto; }
+  #pageWrap { width:min(1040px, 100%); margin:0 auto; padding:26px 28px 40px; }
+  #pageWrap > h1 { font-size:30px; margin-bottom:16px; }
+  #views { margin-bottom:20px; }
+  .tools { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0 0 24px; padding:14px 16px; border:1px solid var(--line); border-radius:10px; }
+  .tools label { display:flex; align-items:center; gap:8px; color:var(--dim); font-size:14px; }
+  .tools select, select.std, #page select, #page input[type=text], #page input[type=number], #page textarea {
+    background:var(--surface-2); border:1px solid var(--line-2); border-radius:7px; padding:7px 9px; font-size:14px; }
+  #aiBtn i { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--faint); }
   #aiBtn.ok i { background:var(--ok); } #aiBtn.bad i { background:var(--warn); }
+  #page h2 { font-size:17px; margin:6px 0 10px; }
+  .st-ok { color:var(--ok); } .st-fail { color:var(--bad); } .st-run { color:var(--ink); }
+  .add { color:var(--ok); } .del { color:var(--bad); }
+  .cp { font-size:12px; padding:3px 8px; border-radius:5px; background:var(--surface-2); border:1px solid var(--line-2); color:var(--dim); cursor:pointer; }
+  .cp:hover { color:var(--ink); }
+
+  /* ---- adaptativo (TDD-V2 §5): menos espaço recolhe a navegação; a revisão abre em largura integral ---- */
+  @media (max-width: 1439px) { :root { --navw:250px; --agentw:240px; } }
+  @media (max-width: 1199px) {
+    :root { --navw:0px; }
+    #navBtn { display:inline-grid; }
+    #nav { display:none; }
+    body.nav-open #nav { display:flex; position:fixed; top:52px; bottom:0; left:0; width:290px; z-index:8; box-shadow:0 0 0 100vmax rgba(0,0,0,.45); }
+  }
+  @media (max-width: 1099px) {
+    #chatScreen { grid-template-columns:minmax(0,1fr); }
+    #review { display:none; }
+    body.review-open #review { display:flex; position:fixed; top:52px; bottom:0; left:0; right:0; z-index:7; border:0; }
+    #reviewBack { display:inline-flex; }
+    .answer, .ask { margin-left:0; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
   /* markdown nas respostas */
   .msg.md { white-space:normal; }
   .mdb > :first-child { margin-top:0; } .mdb > :last-child { margin-bottom:0; }
@@ -131,61 +303,6 @@
   .mdb th, .mdb td { border:1px solid var(--line); padding:3px 7px; text-align:left; }
   .msg.clamp .mdb { max-height:26em; overflow:hidden; -webkit-mask-image:linear-gradient(#000 80%, transparent); mask-image:linear-gradient(#000 80%, transparent); }
   .more { margin-top:6px; background:none; border:0; color:var(--link); cursor:pointer; padding:0; font-size:12px; }
-  .msg.muted { color:var(--dim); border-style:dashed; }
-  .st-cancelled, .st-interrupted { color:var(--dim); }
-  .st-blocked { color:var(--warn); }
-  .msg.ask { border-color:color-mix(in srgb, var(--warn) 45%, transparent); }
-  .msg.ask .ask-h { display:block; color:var(--warn); font-size:11.5px; margin-bottom:4px; }
-  .msg.ask .reply { margin-top:8px; }
-  .stop { margin-left:auto; font-size:11px; padding:1px 8px; border-radius:4px; background:none; border:1px solid color-mix(in srgb, var(--bad) 45%, transparent); color:var(--bad); cursor:pointer; }
-  .stop:hover { background:color-mix(in srgb, var(--bad) 12%, transparent); }
-  .stop.resume { border-color:color-mix(in srgb, var(--ok) 45%, transparent); color:var(--ok); }
-  .stop.cont { border-color:color-mix(in srgb, var(--link) 45%, transparent); color:var(--link); }
-  .add { color:var(--ok); } .del { color:var(--bad); }
-  #atts { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 0; }
-  #atts:empty { display:none; }
-  .att { display:inline-flex; align-items:center; gap:6px; font-size:11.5px; padding:2px 4px 2px 8px; border:1px solid var(--line); border-radius:4px; color:var(--ink); max-width:220px; }
-  .att span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .att small { color:var(--dim); }
-  .att button { background:none; border:0; color:var(--dim); cursor:pointer; }
-  #composer.drop { outline:1px dashed var(--dim); outline-offset:4px; }
-  .doing { color:var(--dim); font-family:ui-monospace,Consolas,monospace; font-size:11px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .stop.cont:hover { background:color-mix(in srgb, var(--link) 12%, transparent); }
-  #follow { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--link); margin-bottom:6px; }
-  #follow[hidden] { display:none; }
-  #follow span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #follow button { background:none; border:0; color:var(--dim); cursor:pointer; font-size:14px; }
-  .stop.resume:hover { background:color-mix(in srgb, var(--ok) 12%, transparent); }
-  /* boas-vindas */
-  #welcome { width:min(720px, calc(100vw - 40px)); max-height:calc(100vh - 60px); overflow:auto; background:var(--surface);
-             color:var(--ink); border:1px solid var(--line-2); border-radius:10px; padding:26px 28px; }
-  #welcome::backdrop { background:rgba(3,5,9,.72); }
-  #welcome h2 { font-size:20px; margin:0; font-weight:600; letter-spacing:-.01em; }
-  #welcome h3 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:22px 0 10px; font-weight:600; }
-  .w-head { display:flex; align-items:center; gap:12px; margin-bottom:10px; }
-  .w-lead { color:var(--ink-2); line-height:1.55; margin:0; max-width:60ch; }
-  .w-cli { border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin-bottom:8px; border-left:3px solid var(--c); }
-  .w-cli .top { display:flex; align-items:baseline; gap:10px; }
-  .w-cli b { font-size:14px; } .w-cli .sub { color:var(--dim); font-size:12px; }
-  .w-cli .pill { margin-left:auto; font-size:11.5px; color:var(--dim); }
-  .w-cli .pill.ok { color:var(--ok); } .w-cli .pill.bad { color:var(--warn); }
-  .w-cli p { margin:6px 0 0; color:var(--ink-2); font-size:12.5px; }
-  .w-cmd { display:flex; gap:8px; align-items:center; margin-top:8px; }
-  .w-cmd code { flex:1; font:11.5px var(--mono); background:var(--code-bg); border:1px solid var(--line); border-radius:5px; padding:6px 8px; overflow-x:auto; white-space:nowrap; }
-  .w-cmd span { font-size:11.5px; color:var(--dim); min-width:96px; }
-  .w-folder { flex:1; font:12px var(--mono); color:var(--dim); align-self:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .w-foot { display:flex; justify-content:flex-end; gap:8px; margin-top:22px; }
-  #formmsg { font-size:12px; min-height:1.2em; }
-
-  footer { position:fixed; bottom:0; left:0; right:0; height:32px; display:flex; align-items:center; gap:14px; padding:0 18px;
-           color:var(--dim); font-size:11.5px; border-top:1px solid var(--line); background:var(--head-bg); z-index:2; }
-  footer .ph { color:var(--ink); }
-  footer .conn::before { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:currentColor; margin-right:6px; vertical-align:1px; }
-  footer .right { margin-left:auto; }
-
-  #page { top:64px; left:50%; transform:translateX(-50%); width:min(1040px, calc(100vw - 32px)); bottom:44px; padding:22px 26px; overflow:auto; }
-  body:not([data-view="live"]) #teams, body:not([data-view="live"]) #side, body:not([data-view="live"]) #kpis { display:none; }
-  #page h2 { font-size:13.5px; margin-top:4px; }
   .figs { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:1px; background:var(--line);
           border:1px solid var(--line); border-radius:8px; overflow:hidden; margin-bottom:26px; }
   .figs div { background:var(--surface); padding:12px 14px; }
@@ -227,211 +344,197 @@
   .skill details { grid-column:1 / -1; font-size:12px; color:var(--dim); }
   .skill pre { white-space:pre-wrap; color:var(--ink-2); background:var(--surface-2); padding:8px; border-radius:6px; max-height:200px; overflow:auto; font:11.5px/1.45 var(--mono); }
   .tag { font-size:11px; color:var(--dim); border:1px solid var(--line-2); border-radius:4px; padding:0 5px; margin-left:6px; }
-  #map2d { position:fixed; top:52px; bottom:32px; left:0; right:0; display:none; transition: opacity .25s ease-out; }
-  body.mode2d #map2d { display:block; } body.mode2d #scene { display:none; }
-  body[data-view="live"]:not(.focus) #map2d { top:118px; left:316px; right:356px; }
-  body:not([data-view="live"]) #map2d { opacity:.2; }
-  #map2d svg { width:100%; height:100%; display:block; }
-  .ring { fill:none; stroke:#1a2030; } .ring.faint { stroke:#161c2a; stroke-dasharray:2 6; }
-  .spark { fill:#56669a; opacity:.45; }
-  #map2d.orch-on .spark { animation: twinkle 1.6s ease-in-out infinite; }
-  @keyframes twinkle { 50% { opacity:1; fill:#a99fd4; } }
-  .mlink { fill:none; stroke:#222a3b; stroke-width:1.2; }
-  .mlink.on { stroke:var(--c); stroke-width:2.4; stroke-dasharray:6 6; animation: flow .8s linear infinite; }
-  @keyframes flow { to { stroke-dashoffset:-12; } }
-  .mnode circle.core { fill:var(--surface); stroke:var(--c); stroke-width:1.6; }
-  .mnode.on circle.core { fill:var(--c); }
-  .mnode circle.pulse { fill:none; stroke:var(--c); opacity:0; }
-  .mnode.on circle.pulse { animation: ping 1.4s ease-out infinite; }
-  @keyframes ping { from { r:8px; opacity:.7; } to { r:30px; opacity:0; } }
-  .mname { fill:var(--ink); font-size:21px; font-weight:600; }
-  .dept .mname { font-size:24px; }
-  .msub { fill:var(--dim); font-size:17px; }
-  .mnode.on .msub { fill:var(--ink); }
-  .mnode.fail .msub { fill:var(--bad); } .mnode.warn .msub { fill:var(--warn); } .mnode.ok .msub { fill:var(--ok); }
-  .label { pointer-events:none; padding-left:14px; white-space:nowrap; }
-  .label b { display:block; font-size:12px; font-weight:600; color:var(--ink); text-shadow:0 1px 3px #000, 0 0 2px #000; }
-  .label span { font-size:11px; text-shadow:0 1px 3px #000, 0 0 2px #000; }
-  #fallback { position:fixed; inset:0; display:none; place-items:center; color:var(--dim); text-align:center; padding:40px; }
-  @media (max-width: 1450px) { .kpi:nth-child(n+5) { display:none; } }
-  @media (max-width: 1300px) { .kpi:nth-child(n+4) { display:none; } }
-  @media (max-width: 1150px) { .kpi:nth-child(n+3) { display:none; } }
-  @media (max-width: 980px) { .brand small { display:none; } .grid2 { grid-template-columns:1fr; } }
-  @media (max-width: 720px) { header { gap:8px; padding:0 10px; overflow-x:auto; } .brand > span { display:none; }
-                              #views { margin-left:0; } #views button { padding:6px 7px; } .tools { gap:4px; }
-                              .tools .btn { padding:5px 7px; } #lang { max-width:84px; } footer .right { display:none; } }
-  @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
-
-  /* ===== §6.7 layout: navegação | cérebro (principal, com as abas do inspetor) | conversa ===== */
-  :root { --navw:260px; --convw:420px; }
-  html, body { font:14px/1.5 var(--sans); }
-  body[data-view="live"] .panel { border-radius:0; border:0; }
-  #teams { top:52px; bottom:32px; left:0; width:var(--navw); padding:12px; display:flex; flex-direction:column; gap:10px;
-           overflow:auto; background:var(--surface); border-right:1px solid var(--line); }
-  #teams h2 { margin:6px 0 0; color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.05em; }
-  .proj { display:flex; gap:6px; } .proj select { flex:1; min-width:0; }
-  #q { width:100%; background:var(--surface-2); border:1px solid var(--line-2); border-radius:6px; padding:6px 8px; font-size:13px; }
-  .grp { margin:4px 0 2px; font-size:12px; color:var(--dim); display:flex; gap:6px; }
-  .grp b { color:var(--ink); font-weight:600; } .grp.need b { color:var(--warn); }
-  #runs .run { font-size:13px; } #runs .run .meta { font-size:12px; }
-  #side { top:52px; bottom:32px; left:auto; right:0; width:var(--convw); padding:0; display:flex; flex-direction:column;
-          background:var(--bg); border-left:1px solid var(--line); }
-  #kpis { position:static; order:-1; width:auto; margin:0; border:0; border-bottom:1px solid var(--line); border-radius:0;
-          background:var(--surface); justify-content:center; }
-  #chat { padding:12px 16px 16px; margin:0; gap:12px; }
-  .msg { font-size:15px; line-height:22px; padding:10px 14px; }
-  .msg .by { font-size:13px; line-height:18px; }
-  .mdb code { font:13px var(--mono); } .mdb pre code { font:13px/20px var(--mono); }
-  .msg.user { max-width:85%; }
-  #composer { padding:12px 16px; border-top:1px solid var(--line); background:var(--surface); }
-  #composer textarea { font-size:15px; line-height:22px; }
-  .btn, select { min-height:32px; }
-  #insp { top:52px; bottom:32px; left:var(--navw); right:var(--convw); width:auto; display:flex; flex-direction:column; background:var(--surface); }
-  body:not([data-view="live"]) #insp { display:none; }
-  .itabs { display:flex; gap:2px; padding:8px 10px 0; border-bottom:1px solid var(--line); }
-  .itabs [role=tab] { background:none; border:0; border-bottom:2px solid transparent; color:var(--dim); padding:6px 10px 8px; cursor:pointer; font-size:13px; }
-  .itabs [role=tab][aria-selected="true"] { color:var(--ink); border-bottom-color:var(--link); }
-  #insp [role=tabpanel] { flex:1; min-height:0; overflow:auto; padding:12px; }
-  #p-brain.brainbox { position:relative; padding:0 !important; overflow:hidden !important; color-scheme:dark;
-    --bg:#05070c; --surface:#0a0e16; --surface-2:#0e131d; --line:#1a2030; --line-2:#262d3e; --ink:#e1e5ec; --dim:#8d96a8; --faint:#5f677a;
-    --gemini:#7397dc; --chatgpt:#4fb39a; --claude:#d38b60; --orch:#a99fd4; --ok:#62bf8c; --bad:#db6b75; --warn:#d2ae60;
-    background:#05070c; color:var(--ink); }
-  #insp #scene, #insp #map2d, #insp #fallback { position:absolute; inset:0; top:0; left:0; right:0; bottom:0; opacity:1; }
-  #diffView { margin:0; font:12.5px/19px var(--mono); white-space:pre; overflow:auto; }
-  #diffView .add { color:var(--ok); } #diffView .del { color:var(--bad); } #diffView .hunk { color:var(--dim); }
-  #events { max-height:none; }
-  #navBtn { display:none; }
-  /* foco: só o cérebro, tela cheia */
-  body.focus #insp { opacity:1; pointer-events:auto; left:0; right:0; border:0; }
-  body.focus .itabs { display:none; }
-  /* adaptativo: 1100–1439 estreita as colunas; abaixo de 1100 a Atividade vira uma vista por cima e o cérebro fica */
-  @media (max-width: 1439px) { :root { --navw:220px; --convw:360px; } }
-  @media (max-width: 1099px) {
-    :root { --navw:0px; --convw:340px; }
-    #navBtn { display:inline-flex; }
-    #teams { display:none; } body.nav-open #teams { display:flex; width:300px; z-index:5; box-shadow:0 0 0 100vmax rgba(0,0,0,.35); }
-  }
+  /* boas-vindas */
+  #welcome { color-scheme:dark; color:#f2f2f5; font:16px/1.45 var(--sans); position:fixed; inset:0;
+    width:100%; height:100%; max-width:none; max-height:none; border:0; margin:0; padding:0; overflow:auto;
+    background:#0d1018; isolation:isolate; }
+  #welcome[open] { display:flex; flex-direction:column; }
+  #welcome::backdrop { background:#0d1018; }
+  .w-wave { position:fixed; inset:0; width:100%; height:100%; z-index:-1; pointer-events:none; }
+  .w-bar { padding:0 24px; height:44px; flex:none; display:flex; align-items:center; gap:12px;
+    font-size:18px; font-weight:600; -webkit-app-region:drag; }
+  .w-mark { display:block; width:clamp(52px,8vh,84px); height:auto; margin:0 auto 20px; }
+  .w-content { width:min(640px,calc(100% - 64px)); margin:auto; padding:24px 0 40px; }
+  #welcome h2 { font:600 clamp(30px,4.8vh,44px)/1.15 var(--sans); text-align:center; }
+  .w-lead { color:#c6c7d1; font-size:clamp(16px,2.4vh,22px); text-align:center; margin:12px 0 clamp(22px,5vh,50px); }
+  .w-cli,.w-project { font-size:clamp(16px,2.2vh,20px); }
+  .w-action { justify-self:end; }
+  #welcome h3 { margin:0 0 10px; font-size:20px; }
+  .w-cli,.w-project { display:grid; align-items:center; grid-template-columns:32px minmax(80px,.85fr) minmax(120px,1.3fr) minmax(72px,.6fr);
+    gap:12px; min-height:clamp(35px,5.8vh,56px); padding:0 12px; }
+  .w-icon { width:28px; height:28px; justify-self:center; }
+  .w-state { display:flex; align-items:center; gap:12px; }
+  .w-state::before { content:""; width:10px; height:10px; border-radius:100%; border:1px solid #bbbcca; flex:none; }
+  .w-state.ok::before { background:#74d486; border-color:#74d486; }
+  .w-action { border:0; background:none; color:#b5b9ff; font:600 16px var(--sans); cursor:pointer; padding:7px 4px; }
+  .w-action:hover { text-decoration:underline; }
+  .w-project { grid-template-columns:32px minmax(0,1fr) auto; }
+  .w-folder { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .w-project-title { margin-top:clamp(20px,4vh,40px)!important; }
+  #wStart { width:100%; border:0; border-radius:8px; background:#aaaefa; color:#121424; font:600 19px var(--sans);
+    padding:13px; margin-top:18px; cursor:pointer; }
+  #wStart:disabled { background:#777aab; color:#181a27; cursor:default; }
+  .w-cmd { display:flex; gap:10px; align-items:center; margin:8px 0; }
+  .w-cmd code { flex:1; min-width:0; overflow-wrap:anywhere; }
+  #wHelp { font-size:14px; color:#d5d5df; padding:4px 12px; }
+  #welcome :focus-visible { outline:2px solid #babdff; outline-offset:2px; }
 </style>
 <script type="importmap">
 { "imports": { "three": "/vendor/three/build/three.module.js",
                "three/addons/": "/vendor/three/examples/jsm/" } }
 </script>
 </head>
-<body data-view="live">
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gStar" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#9db4ff"/><stop offset="1" stop-color="#5a6cf0"/></linearGradient>
+    <symbol id="logo" viewBox="0 0 64 56"><path fill="currentColor" d="M0 0h15v56H0zm49 0h15v56H49z"/><path fill="currentColor" d="M0 0h16l48 56H48z"/><path fill="#000" opacity=".22" d="M15 17.5 0 0h16l-1 1.2zM49 38.5 64 56H48l1-1.2z"/></symbol>
+    <symbol id="p-gemini" viewBox="0 0 24 24"><path fill="url(#gStar)" d="M12 1.5c.7 5.8 4.7 9.8 10.5 10.5-5.8.7-9.8 4.7-10.5 10.5C11.3 16.7 7.3 12.7 1.5 12 7.3 11.3 11.3 7.3 12 1.5z"/></symbol>
+    <symbol id="p-claude" viewBox="0 0 24 24"><g stroke="#e8825a" stroke-width="2.3" stroke-linecap="round"><path d="M12 2.5v6.3M12 15.2v6.3M2.5 12h6.3M15.2 12h6.3M5.3 5.3l4.4 4.4M14.3 14.3l4.4 4.4M18.7 5.3l-4.4 4.4M9.7 14.3l-4.4 4.4M8.4 3.2l1.6 5.4M14 15.4l1.6 5.4M20.8 8.4l-5.4 1.6M8.6 14l-5.4 1.6M15.6 3.2 14 8.6M10 15.4l-1.6 5.4M3.2 8.4l5.4 1.6M15.4 14l5.4 1.6"/></g></symbol>
+    <symbol id="p-chatgpt" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M8 7 3 12l5 5M16 7l5 5-5 5M14 4.5l-4 15"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.2h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H9l-5 4z"/></symbol>
+    <symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 5.5A3 3 0 0 0 6.6 4a3 3 0 0 0-3 3.4A3.3 3.3 0 0 0 3 13a3.2 3.2 0 0 0 2 4.6A3 3 0 0 0 12 19zM12 5.5A3 3 0 0 1 17.4 4a3 3 0 0 1 3 3.4A3.3 3.3 0 0 1 21 13a3.2 3.2 0 0 1-2 4.6A3 3 0 0 1 12 19zM8 9.5a2 2 0 0 1 2 2M16 9.5a2 2 0 0 0-2 2M7.5 14.5h2M16.5 14.5h-2"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12"/><circle cx="18" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><path d="M18 8.6a9 9 0 0 1-9 9"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M21.5 2.5 10.6 13.4M21.5 2.5 14.6 21.5l-4-8.1-8.1-4z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/></symbol>
+    <symbol id="i-checkc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m7.4 12.4 3.1 3.1 6.2-6.6" stroke="#111216" stroke-width="2.3"/></symbol>
+    <symbol id="i-xc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7" stroke="#111216" stroke-width="2.3"/></symbol>
+    <symbol id="i-waitc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 4.8 4.8L19.5 7"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5.5 6.5 6.5L9 18.5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-recv" viewBox="0 0 24 24"><path d="M4 4v6a4 4 0 0 0 4 4h12M16 10l4 4-4 4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 5.5 4.5 12l6.5 6.5"/></symbol>
+  </defs>
+</svg>
 <header>
-  <div class="brand">
-    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><g stroke="#3a4257" stroke-width="1.2">
-      <line x1="11" y1="4" x2="4" y2="17"/><line x1="11" y1="4" x2="18" y2="17"/><line x1="4" y1="17" x2="18" y2="17"/>
-      <line x1="11" y1="12" x2="11" y2="4"/><line x1="11" y1="12" x2="4" y2="17"/><line x1="11" y1="12" x2="18" y2="17"/></g>
-      <circle cx="11" cy="4" r="2.6" fill="#7397dc"/><circle cx="4" cy="17" r="2.6" fill="#4fb39a"/>
-      <circle cx="18" cy="17" r="2.6" fill="#d38b60"/><circle cx="11" cy="12" r="1.9" fill="#a99fd4"/></svg>
-    <span>Neural</span><small>Gemini × ChatGPT × Claude</small>
-  </div>
-  <nav id="views" role="tablist">
-    <button role="tab" data-view="live" aria-selected="true" data-i18n="v_live"></button>
-    <button role="tab" data-view="stats" aria-selected="false" data-i18n="v_stats"></button>
-    <button role="tab" data-view="config" aria-selected="false" data-i18n="v_config"></button>
-    <button role="tab" data-view="skills" aria-selected="false" data-i18n="v_skills"></button>
-  </nav>
-  <div class="tools">
-    <button class="btn" type="button" id="navBtn" data-i18n="nav_btn"></button>
-    <button class="btn" type="button" id="themeBtn" data-i18n-title="theme_title"></button>
-    <button class="btn" id="aiBtn" data-i18n-title="w_open"><i></i><span></span></button>
-    <select id="lang" data-i18n-title="lang">
-      <option value="pt">Português</option><option value="en">English</option><option value="es">Español</option>
-    </select>
-    <button class="btn" id="dimBtn"></button>
-    <button class="btn" id="demo" data-i18n="demo" data-i18n-title="demo_title"></button>
-    <button class="btn" id="focusBtn" data-i18n="focus" data-i18n-title="focus_title"></button>
-  </div>
+  <button type="button" class="icon-btn" id="navBtn" data-i18n-title="nav_btn"><svg class="ic"><use href="#i-menu"/></svg></button>
+  <div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg><span>Neural V2</span></div>
+  <span class="vsep"></span>
+  <div class="crumb"><span data-i18n="projects"></span><span aria-hidden="true">/</span><b id="crumbProj"></b></div>
+  <span class="vsep" id="branchSep" hidden></span>
+  <span id="branch" hidden><svg class="ic sm" aria-hidden="true"><use href="#i-branch"/></svg><span></span></span>
 </header>
 
-<section id="teams" class="panel" data-i18n-label="r_nav">
-  <div class="proj">
-    <select id="cwd" data-i18n-title="cwd"></select>
-    <button class="btn" type="button" id="projDel" data-i18n-title="p_remove" aria-label="">×</button>
+<div id="app">
+<nav id="nav" data-i18n-label="r_nav">
+  <button type="button" class="nav-new" id="newTask"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="new_conv"></span></button>
+  <button type="button" class="nav-item" id="activity" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg><span class="tt" data-i18n="h_activity"></span><span class="badge num" id="actBadge"></span></button>
+  <hr>
+  <div class="proj-row" data-i18n-title="cwd"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg><b id="projName"></b><svg class="ic sm" aria-hidden="true"><use href="#i-down"/></svg><select id="cwd" data-i18n-title="cwd"></select></div>
+  <div id="runs" role="list"></div>
+  <button type="button" class="nav-item" id="brainNav"><svg class="ic" aria-hidden="true"><use href="#i-brain"/></svg><span class="tt" data-i18n="i_brain"></span></button>
+  <div class="nav-foot">
+    <hr>
+    <button type="button" class="nav-item" id="cfgNav"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg><span class="tt" data-i18n="v_config"></span></button>
+    <div class="nav-item core" id="conn" role="status"><i></i><span class="tt" data-i18n="core_local"></span></div>
   </div>
-  <button class="btn primary" type="button" id="newTask" data-i18n="new_task"></button>
-  <input type="search" id="q" data-i18n-ph="search_ph" data-i18n-title="search_ph">
-  <h2 data-i18n="h_activity"></h2>
-  <div id="runs"></div>
+</nav>
+
+<main id="main">
+<section id="chatScreen" class="screen" data-i18n-label="r_conv">
+  <div id="conv">
+    <div class="conv-head">
+      <div><h1 id="convTitle"></h1><p class="state" id="convState"><i></i><span></span></p></div>
+      <details class="menu" id="convMenu"><summary class="icon-btn" data-i18n-title="more_actions"><svg class="ic"><use href="#i-more"/></svg></summary><div></div></details>
+    </div>
+    <div id="chat" aria-live="polite"></div>
+    <form id="composer">
+      <div id="follow" hidden><span></span><button type="button" id="followX" aria-label="×">×</button></div>
+      <div id="atts"></div>
+      <div class="cbox">
+        <button type="button" class="icon-btn" id="attBtn" data-i18n-title="attach_title"><svg class="ic"><use href="#i-clip"/></svg></button>
+        <textarea id="msg" rows="1" data-i18n-ph="msg_ph" required></textarea>
+        <select id="route" data-i18n-title="route_title"></select>
+        <button class="send" id="send" data-i18n-title="send"><svg class="ic"><use href="#i-send"/></svg></button>
+      </div>
+      <input type="file" id="attFile" multiple hidden>
+      <div class="cfoot"><span id="est" aria-live="polite"></span><span id="formmsg" role="status"></span></div>
+    </form>
+  </div>
+  <aside id="review" data-i18n-label="r_insp">
+    <button type="button" class="btn" id="reviewBack"><svg class="ic sm"><use href="#i-back"/></svg><span data-i18n="back"></span></button>
+    <h2 data-i18n="review"></h2>
+    <div class="tabs" role="tablist" id="revTabs">
+      <button role="tab" id="t-diff" aria-controls="p-rev" aria-selected="true" data-i18n="i_diff"></button>
+      <button role="tab" id="t-tests" aria-controls="p-rev" aria-selected="false" tabindex="-1" data-i18n="i_tests"></button>
+      <button role="tab" id="t-plan" aria-controls="p-rev" aria-selected="false" tabindex="-1" data-i18n="i_plan"></button>
+    </div>
+    <div role="tabpanel" id="p-rev" class="tabpanel"></div>
+    <div class="ractions" id="ractions"></div>
+  </aside>
 </section>
 
-<section id="side" class="panel" data-i18n-label="r_conv">
-  <div id="kpis" aria-live="polite">
-  <div class="kpi"><b id="kTok">0</b><span data-i18n="k_tokens"></span></div>
-  <div class="kpi"><b id="kSaved">0</b><span data-i18n="k_saved"></span></div>
-  <div class="kpi"><b id="kRuns">0</b><span data-i18n="k_runs"></span></div>
-  <div class="kpi"><b id="kOk">–</b><span data-i18n="k_ok"></span></div>
-  <div class="kpi"><b id="kActive">0</b><span data-i18n="k_active"></span></div>
-</div>
-  <div id="chat" aria-live="polite"></div>
-  <form id="composer">
-    <div id="follow" hidden><span></span><button type="button" id="followX" aria-label="×">×</button></div>
-    <textarea id="msg" rows="3" data-i18n-ph="msg_ph" required></textarea>
-    <div id="atts"></div>
-    <input type="file" id="attFile" multiple hidden>
-    <div class="row">
-      <select id="mode" data-i18n-title="mode">
-        <option value="single" data-i18n="mode_single"></option>
-        <option value="plan" data-i18n="mode_plan"></option>
-        <option value="multi" data-i18n="mode_multi"></option>
-      </select>
-      <select id="strat" data-i18n-title="strategy"></select>
-      <select id="lvl" data-i18n-title="level_pick">
-        <option value="" data-i18n="lvl_auto"></option><option>1</option><option>2</option><option>3</option><option>4</option>
-        <option>5</option><option>6</option><option>7</option><option>8</option><option>9</option>
-      </select>
+<section id="brainScreen" class="screen" hidden>
+  <div id="brainMain">
+    <div id="scene"></div>
+    <div class="brain-head">
+      <div><h1 data-i18n="i_brain"></h1><p class="state"><i id="brainDot"></i><span id="brainCrumb"></span></p></div>
+      <div class="seg" role="group"><button type="button" id="segRun" aria-pressed="true" data-i18n="seg_run"></button><button type="button" id="segAll" aria-pressed="false" data-i18n="seg_all"></button></div>
     </div>
-    <div class="row">
-      <button class="btn" type="button" id="attBtn" data-i18n="attach" data-i18n-title="attach_title"></button>
-      <span id="est" aria-live="polite"></span>
-      <button class="btn primary" id="send" data-i18n="send"></button>
+    <div class="legend" aria-hidden="true">
+      <svg width="42" height="14" viewBox="0 0 42 14"><path d="M2 7h34" stroke="#e6e6ff" stroke-width="2"/><path d="m32 2 8 5-8 5z" fill="#e6e6ff"/></svg><span><b data-i18n="lg_route"></b> · <small data-i18n="lg_route2"></small></span>
+      <svg width="42" height="22" viewBox="0 0 42 22"><circle cx="20" cy="11" r="8.5" fill="none" stroke="#c9cad3" stroke-width="1.6"/></svg><span><b data-i18n="lg_idle"></b> · <small data-i18n="lg_idle2"></small></span>
     </div>
-    <div id="formmsg" role="status"></div>
-  </form>
-</section>
-
-<aside id="insp" class="panel" data-i18n-label="r_insp">
-  <div class="itabs" role="tablist">
-    <button role="tab" id="t-brain" aria-controls="p-brain" aria-selected="true" data-i18n="i_brain"></button>
-    <button role="tab" id="t-diff" aria-controls="p-diff" aria-selected="false" tabindex="-1" data-i18n="i_diff"></button>
-    <button role="tab" id="t-teams" aria-controls="p-teams" aria-selected="false" tabindex="-1" data-i18n="i_teams"></button>
-    <button role="tab" id="t-log" aria-controls="p-log" aria-selected="false" tabindex="-1" data-i18n="i_log"></button>
-  </div>
-  <div role="tabpanel" id="p-brain" class="brainbox" aria-labelledby="t-brain">
-    <div id="scene" aria-hidden="true"></div>
-    <div id="map2d" aria-hidden="true"></div>
     <div id="fallback">Não foi possível carregar o three.js.<br>Could not load three.js.</div>
   </div>
-  <div role="tabpanel" id="p-diff" aria-labelledby="t-diff" hidden><p class="empty" data-i18n="diff_empty"></p><pre id="diffView"></pre></div>
-  <div role="tabpanel" id="p-teams" aria-labelledby="t-teams" hidden><div id="cards"></div></div>
-  <div role="tabpanel" id="p-log" aria-labelledby="t-log" hidden><ol id="events"></ol></div>
-</aside>
+  <aside id="agent" data-i18n-label="r_insp"></aside>
+</section>
 
-<main id="page" class="panel" hidden></main>
+<section id="pageScreen" class="screen" hidden>
+  <div id="pageWrap">
+    <h1 data-i18n="v_config"></h1>
+    <nav id="views" class="tabs" role="tablist">
+      <button role="tab" data-view="config" aria-selected="true" data-i18n="v_config"></button>
+      <button role="tab" data-view="stats" aria-selected="false" tabindex="-1" data-i18n="v_stats"></button>
+      <button role="tab" data-view="skills" aria-selected="false" tabindex="-1" data-i18n="v_skills"></button>
+    </nav>
+    <div class="tools">
+      <button class="btn" type="button" id="aiBtn" data-i18n-title="w_open"><i></i><span></span></button>
+      <label><span data-i18n="theme_l"></span><select id="themeSel"><option value="system" data-i18n="th_system"></option><option value="dark" data-i18n="th_dark"></option><option value="light" data-i18n="th_light"></option></select></label>
+      <label><span data-i18n="lang"></span><select id="lang"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select></label>
+      <button class="btn" type="button" id="demo" data-i18n="demo" data-i18n-title="demo_title"></button>
+      <button class="btn" type="button" id="projDel" data-i18n="p_remove"></button>
+    </div>
+    <div id="page"></div>
+  </div>
+</section>
+</main>
+</div>
 
 <dialog id="welcome" aria-labelledby="wTitle">
-  <div class="w-head">
-    <svg width="30" height="30" viewBox="0 0 22 22" aria-hidden="true"><g stroke="#3a4257" stroke-width="1.2">
-      <line x1="11" y1="4" x2="4" y2="17"/><line x1="11" y1="4" x2="18" y2="17"/><line x1="4" y1="17" x2="18" y2="17"/>
-      <line x1="11" y1="12" x2="11" y2="4"/><line x1="11" y1="12" x2="4" y2="17"/><line x1="11" y1="12" x2="18" y2="17"/></g>
-      <circle cx="11" cy="4" r="2.6" fill="#7397dc"/><circle cx="4" cy="17" r="2.6" fill="#4fb39a"/>
-      <circle cx="18" cy="17" r="2.6" fill="#d38b60"/><circle cx="11" cy="12" r="1.9" fill="#a99fd4"/></svg>
+  <svg class="w-wave" viewBox="0 0 1500 900" preserveAspectRatio="none" aria-hidden="true">
+    <defs><filter id="wBlur" x="-25%" y="-80%" width="150%" height="260%"><feGaussianBlur stdDeviation="22"/></filter>
+      <linearGradient id="wColor"><stop stop-color="#56409b"/><stop offset=".33" stop-color="#29324d"/><stop offset=".59" stop-color="#11727a"/><stop offset=".82" stop-color="#273559"/><stop offset="1" stop-color="#55248b"/></linearGradient></defs>
+    <g fill="none" filter="url(#wBlur)" stroke="url(#wColor)">
+      <path stroke-width="50" opacity=".72" d="M-60 315 C130 197 220 583 465 426 S690 480 846 388 S1060 342 1150 372 S1340 169 1560 330"/>
+      <path stroke-width="32" opacity=".42" d="M-45 610 Q192 404 366 523 T743 616 T1145 586 T1540 663"/>
+    </g>
+  </svg>
+  <div class="w-bar"><svg width="21" height="20" viewBox="0 0 64 56" aria-hidden="true"><use href="#wN"/></svg>Neural V2</div>
+  <div class="w-content">
+    <svg class="w-mark" viewBox="0 0 64 56" aria-hidden="true"><defs><g id="wN">
+      <path fill="currentColor" d="M0 0h15v56H0zm49 0h15v56H49z"/><path fill="currentColor" d="M0 0h16l48 56H48z"/>
+    </g></defs><use href="#wN" color="#aaafff"/><path fill="#858ddd" d="M0 0h16l48 56H48z"/></svg>
     <h2 id="wTitle" data-i18n="w_title"></h2>
-  </div>
-  <p class="w-lead" data-i18n="w_lead"></p>
-  <h3 data-i18n="w_step1"></h3>
-  <div id="wClis"></div>
-  <h3 data-i18n="w_step2"></h3>
-  <div class="row"><span class="w-folder" id="wFolder"></span><button class="btn" type="button" id="wPick" data-i18n="w_folder"></button></div>
-  <div class="w-foot">
-    <button class="btn" type="button" id="wRecheck" data-i18n="w_recheck"></button>
-    <button class="btn primary" type="button" id="wStart"></button>
+    <p class="w-lead" data-i18n="w_lead"></p>
+    <h3 data-i18n="w_step1"></h3>
+    <div id="wClis" aria-live="polite"></div>
+    <div id="wHelp" hidden><div id="wInstructions"></div><button class="w-action" id="wRecheck" data-i18n="w_recheck"></button></div>
+    <h3 class="w-project-title" data-i18n="w_step2"></h3>
+    <div class="w-project"><svg width="23" height="21" viewBox="0 0 24 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M2 3h7l2 3h11v12H2z"/></svg><span class="w-folder" id="wFolder"></span><button class="w-action" id="wPick" data-i18n="w_folder"></button></div>
+    <button id="wStart" disabled><span data-i18n="w_start"></span> <span aria-hidden="true">→</span></button>
   </div>
 </dialog>
 
-<footer><span id="conn" class="conn"></span><span id="phase" class="ph" aria-live="polite"></span><span id="foot" class="right num"></span></footer>
 
 <script>setTimeout(() => { if (!window.__neural) document.getElementById("fallback").style.display = "grid"; }, 6000);</script>
 <script type="module">
@@ -448,16 +551,16 @@ window.__neural = true;
 // ================= idiomas =================
 const I18N = {
   pt: {
-    to2d: "Ver em 2D", to3d: "Ver em 3D", dim_title: "Alterna entre o cérebro 3D e o mapa 2D (tecla V)", st_unverified: "não passou na verificação", orch_short: "triagem", tokens_col: "Tokens", sk_ph: "minha-skill", est_cls: "classificação", est_line: "Estimativa: ~{t} tokens", est_unknown: "Estimativa: ainda sem dados", est_floor: "piso medido, sem histórico ainda", est_triage: "triagem local, 0 tokens", est_cache: "nível já conhecido, 0 tokens", s_cache_tok: "Tokens de cache (contam bem menos)", s_triage: "{n} tarefas pela triagem local: ~{t} tokens", s_per: "cada classificação custa ~{t} tokens", s_first: "Acerto de primeira por nível", s_first_help: "Quantas tarefas o agente do nível inicial resolveu sem escalar. Acerto baixo num nível indica que a triagem está mandando tarefas difíceis para baixo demais.", s_level: "Nível", s_started: "Começaram", s_first_ok: "Resolvidas de primeira", f_triage: "Triagem local: tarefas simples sem pagar a classificação", f_verify_cmd: "Comando que prova o resultado (ex.: pytest -q); vazio = não verifica", w_title: "Bem-vindo ao Neural", w_open: "Conexão das IAs",
-    w_lead: "O Neural põe Gemini, ChatGPT e Claude para trabalhar como um time, pelas assinaturas que você já paga. Não usa chave de API: ele conversa com o aplicativo oficial de linha de comando de cada IA, instalado e logado na sua máquina. Conecte os três abaixo; cada um leva poucos minutos.",
-    w_step1: "1 · Conecte as IAs", w_step2: "2 · Escolha a pasta de um projeto",
-    w_checking: "verificando…", w_ready: "conectado", w_nologin: "instalado, falta entrar", w_missing: "não instalado",
+    to2d: "Ver em 2D", to3d: "Ver em 3D", dim_title: "Alterna entre o cérebro 3D e o mapa 2D (tecla V)", st_unverified: "não passou na verificação", orch_short: "triagem", tokens_col: "Tokens", sk_ph: "minha-skill", est_cls: "classificação", est_line: "Estimativa: ~{t} tokens", est_unknown: "Estimativa: ainda sem dados", est_floor: "piso medido, sem histórico ainda", est_triage: "triagem local, 0 tokens", est_cache: "nível já conhecido, 0 tokens", s_cache_tok: "Tokens de cache (contam bem menos)", s_triage: "{n} tarefas pela triagem local: ~{t} tokens", s_per: "cada classificação custa ~{t} tokens", s_first: "Acerto de primeira por nível", s_first_help: "Quantas tarefas o agente do nível inicial resolveu sem escalar. Acerto baixo num nível indica que a triagem está mandando tarefas difíceis para baixo demais.", s_level: "Nível", s_started: "Começaram", s_first_ok: "Resolvidas de primeira", f_triage: "Triagem local: tarefas simples sem pagar a classificação", f_verify_cmd: "Comando que prova o resultado (ex.: pytest -q); vazio = não verifica", w_title: "Boas-vindas ao Neural", w_open: "Conexão das IAs",
+    w_lead: "Conecte suas IAs e escolha a pasta do projeto.", w_connect: "Conectar", w_unknown: "Diagnóstico indisponível", w_get: "Instalar",
+    w_step1: "Conexões", w_step2: "Pasta do projeto",
+    w_checking: "Verificando…", w_ready: "Conectado", w_nologin: "Desconectado", w_missing: "Não instalado",
     w_install: "Instalar (PowerShell)", w_login: "Depois, entrar", w_login_only: "Entrar na conta",
     w_hint_gemini: "Antigravity CLI (agy). Entre com sua conta Google; a cota vem da sua assinatura do Gemini.",
     w_hint_chatgpt: "Codex CLI. No login, escolha “Sign in with ChatGPT” para usar seu plano Plus ou Pro.",
     w_hint_claude: "Claude Code. Entre com a conta Pro ou Max; não use chave de API, ela cobra à parte.",
     w_after: "Depois de instalar, feche e abra o terminal para o comando aparecer, e clique em Verificar de novo.",
-    w_recheck: "Verificar de novo", w_start: "Começar", w_start_anyway: "Começar mesmo assim",
+    w_recheck: "Verificar de novo", w_start: "Criar projeto",
     w_folder: "Escolher pasta", w_folder_none: "Nenhuma pasta escolhida ainda.", ai_chip: "{n}/{t} IAs",
     p_add: "Adicionar pasta…", p_remove: "Tirar esta pasta da lista", p_ask: "Caminho da pasta do projeto:", p_none: "Escolha a pasta do projeto.",
     copy: "Copiar", copied: "Copiado", md_more: "Mostrar tudo", md_less: "Mostrar menos",
@@ -468,7 +571,7 @@ const I18N = {
     h_teams: "Equipes", h_runs: "Execuções", h_events: "Eventos", h_chat: "Chat com o cérebro",
     runs_empty: "Nada rodando. Envie uma tarefa pelo chat ou clique em Demo.",
     chat_empty: "Escreva uma tarefa e informe a pasta do projeto. O orquestrador decide qual IA pega.",
-    msg_ph: "Descreva a tarefa… (Enter envia, Shift+Enter quebra linha)", cwd_ph: "Pasta do projeto, ex.: C:\\meu\\projeto",
+    msg_ph: "Escreva uma mensagem…", cwd_ph: "Pasta do projeto, ex.: C:\\meu\\projeto",
     cwd: "Pasta do projeto", mode: "Modo", strategy: "Modelo de orquestração", level_pick: "Nível",
     mode_single: "Uma tarefa", mode_plan: "Plano: dividir em partes", mode_multi: "Várias: uma por linha",
     lvl_auto: "nível auto", send: "Enviar", queued: "Na fila. Acompanhe no cérebro.",
@@ -507,18 +610,19 @@ const I18N = {
     err_server: "Não deu para falar com o servidor.",
     demo_task: "(demo) Crie uma API de pagamentos com testes e documentação", demo_task2: "(demo) Liste os arquivos .py do projeto",
     demo_answer: "(demo) API criada: rotas /payments, validação, 14 testes passando e README atualizado.", demo_answer2: "(demo) 7 arquivos .py encontrados.",
+    projects: "Projetos", new_conv: "Nova conversa", core_local: "Core local", core_on: "Core local conectado", more_actions: "Mais ações", route_title: "Como a tarefa roda", route_auto: "Automático", route_split: "Dividir", review: "Revisão", i_tests: "Testes", i_plan: "Plano", seg_run: "Execução atual", seg_all: "Rede completa", lg_route: "Percurso", lg_route2: "execução ativa", lg_idle: "Disponível", lg_idle2: "agente ocioso", theme_l: "Tema", lang: "Idioma", bs_run: "trabalhando", bs_ok: "concluiu", bs_escalate: "escalou", bs_error: "falhou", bs_timeout: "estourou o tempo", bs_unverified: "não passou nos testes", bs_quota: "sem cota", bs_auth: "sem login", bs_missing: "não instalado", bs_blocked: "perguntou", bs_cancelled: "parado", bs_interrupted: "interrompido", bs_skip: "pulou", bs_idle: "ocioso", bs_free: "disponível", bs_review: "em revisão", bs_fail: "falhou", brain_none: "Nenhuma execução neste projeto ainda.", cs_working: "Trabalhando · {a}", cs_thinking: "Classificando a tarefa", cs_blocked: "Precisa de você", cs_kept: "Alteração mantida", cs_review: "Aguardando revisão", cs_done: "Concluída", cs_fail: "Não concluída", cs_draft: "Rascunho", th_system: "Sistema", th_dark: "Escuro", th_light: "Claro", rev_waiting: "As alterações aparecem aqui quando a IA terminar.", rc_tests_n: "{n} testes passaram", rc_tests_bad: "{n} testes falharam", files_1: "1 arquivo", files_n: "{n} arquivos", today: "Hoje", act_none: "Nada esperando por você.", tl_run: "Trabalhando…", tl_ok: "Concluiu a etapa", tl_escalate: "Passou para um nível acima", tl_error: "Falhou", tl_timeout: "Estourou o tempo", tl_unverified: "Não passou na verificação", tl_quota: "Sem cota; seguiu para outra IA", tl_auth: "Sem login", tl_missing: "CLI não instalado", tl_blocked: "Parou para perguntar", tl_cancelled: "Parada", tl_interrupted: "Interrompida", tl_skip: "Pulada (sem cota)", tl_fail: "Falhou", tl_planned: "Dividiu em {n} partes", tl_planning: "Planejando…", tl_wait: "Aguardando", tl_class: "Classificou como nível {l} · {a}", tl_class_cache: "Nível {l} · {a} (já visto antes)", tl_classifying: "Classificando…", you: "Você", rc_title: "Alteração pronta para revisão", rc_tests_ok: "Testes passaram", rc_tests_fail: "Testes falharam", act_stop: "Parar execução", act_resume: "Retomar plano", act_cont: "Continuar com a mesma IA", act_undo: "Desfazer alteração", diff_none: "O diff está vazio.", diff_binary: "Arquivo binário alterado", loading: "Carregando…", rev_empty: "Abra uma conversa para revisar o que ela mudou.", rev_undone: "A alteração foi desfeita.", rev_nochange: "Esta conversa não alterou arquivos.", tests_none: "Nenhum comando de verificação configurado. Defina verify_cmd em Configurações para ver os testes aqui.", tests_base: "Antes da alteração", tests_pass: "passou", tests_failing: "falhou", tests_after: "Depois de {a}", plan_single: "Tarefa única: as IAs na ordem em que trabalharam.", keep: "Manter alteração", adjust: "Pedir ajuste", adjust_prefix: "Ajuste: ", ag_from: "Recebeu de", ag_tokens: "tokens nesta sessão", see_diff: "Ver diff", open_conv: "Abrir conversa", p_remove: "Remover projeto da lista", chat_empty: "Escreva o que precisa. O orquestrador escolhe a IA, e a revisão aparece ao lado quando houver alteração.", demo_task: "(demo) Ao limpar a busca, mostre todos os arquivos", demo_answer: "Ajustei `filtrar` em `src/busca.ts`: com o termo vazio (ou só espaços), a lista volta inteira.\n\nVerificado: os 4 cenários de busca passaram e o Sonnet revisou a alteração.",
   },
   en: {
     to2d: "2D view", to3d: "3D view", dim_title: "Switches between the 3D brain and the 2D map (V key)", st_unverified: "failed verification", orch_short: "triage", tokens_col: "Tokens", sk_ph: "my-skill", est_cls: "classification", est_line: "Estimate: ~{t} tokens", est_unknown: "Estimate: not enough data yet", est_floor: "measured floor, no history yet", est_triage: "local triage, 0 tokens", est_cache: "level already known, 0 tokens", s_cache_tok: "Cache tokens (count much less)", s_triage: "{n} tasks through local triage: ~{t} tokens", s_per: "each classification costs ~{t} tokens", s_first: "First-try success by level", s_first_help: "How many tasks the starting agent solved without escalating. Low success on a level means triage is sending hard tasks too low.", s_level: "Level", s_started: "Started", s_first_ok: "Solved first try", f_triage: "Local triage: simple tasks skip the classification cost", f_verify_cmd: "Command that proves the result (e.g. pytest -q); empty = no check", "sl_hierarquia": "hierarchy", "sl_economia": "economy", "sl_dupla": "pair", "sl_ataque-defesa": "attack-defense", "sl_conselho": "council", "sn_Executor": "Executor", "sn_Revisor": "Reviewer", "sn_Construtor": "Builder", "sn_Atacante": "Attacker", "sn_Defensor": "Defender", "sn_Conselho": "Council", "sn_Juiz": "Judge", "sd_hierarquia": "The original model: the orchestrator grades 1 to 9 and the task goes straight to the right AI; if it fails, it moves up to the next one.", "sd_economia": "No triage: always starts at Hydrogen and only moves up on failure. Skips the classification cost.", "sd_dupla": "Executor and reviewer: the chosen AI does it, Claude Sonnet reviews, fixes and runs the tests.", "sd_ataque-defesa": "One builds, another tries to break it, a third fixes. Good for security and critical code.", "sd_conselho": "The 3 AIs weigh in parallel without editing anything and Opus decides. For questions and architecture decisions; the most expensive.", w_title: "Welcome to Neural", w_open: "AI connections",
-    w_lead: "Neural puts Gemini, ChatGPT and Claude to work as one team, on the subscriptions you already pay for. No API keys: it talks to each AI's official command-line app, installed and signed in on your machine. Connect the three below; each takes a few minutes.",
-    w_step1: "1 · Connect the AIs", w_step2: "2 · Pick a project folder",
-    w_checking: "checking…", w_ready: "connected", w_nologin: "installed, not signed in", w_missing: "not installed",
+    w_lead: "Connect your AIs and choose a project folder.", w_connect: "Connect", w_unknown: "Status unavailable", w_get: "Install",
+    w_step1: "Connections", w_step2: "Project folder",
+    w_checking: "Checking…", w_ready: "Connected", w_nologin: "Not signed in", w_missing: "Not installed",
     w_install: "Install (PowerShell)", w_login: "Then sign in", w_login_only: "Sign in",
     w_hint_gemini: "Antigravity CLI (agy). Sign in with your Google account; usage comes from your Gemini subscription.",
     w_hint_chatgpt: "Codex CLI. At sign-in, choose “Sign in with ChatGPT” to use your Plus or Pro plan.",
     w_hint_claude: "Claude Code. Sign in with your Pro or Max account; don't use an API key, it is billed separately.",
     w_after: "After installing, close and reopen the terminal so the command shows up, then click Check again.",
-    w_recheck: "Check again", w_start: "Get started", w_start_anyway: "Start anyway",
+    w_recheck: "Check again", w_start: "Create project",
     w_folder: "Choose folder", w_folder_none: "No folder chosen yet.", ai_chip: "{n}/{t} AIs",
     p_add: "Add folder…", p_remove: "Remove this folder from the list", p_ask: "Project folder path:", p_none: "Choose the project folder.",
     copy: "Copy", copied: "Copied", md_more: "Show all", md_less: "Show less",
@@ -529,7 +633,7 @@ const I18N = {
     h_teams: "Teams", h_runs: "Runs", h_events: "Events", h_chat: "Chat with the brain",
     runs_empty: "Nothing running. Send a task from the chat or click Demo.",
     chat_empty: "Write a task and give the project folder. The orchestrator decides which AI takes it.",
-    msg_ph: "Describe the task… (Enter sends, Shift+Enter for a new line)", cwd_ph: "Project folder, e.g. C:\\my\\project",
+    msg_ph: "Write a message…", cwd_ph: "Project folder, e.g. C:\\my\\project",
     cwd: "Project folder", mode: "Mode", strategy: "Orchestration model", level_pick: "Level",
     mode_single: "One task", mode_plan: "Plan: split into parts", mode_multi: "Several: one per line",
     lvl_auto: "auto level", send: "Send", queued: "Queued. Watch it in the brain.",
@@ -568,18 +672,19 @@ const I18N = {
     err_server: "Could not reach the server.",
     demo_task: "(demo) Build a payments API with tests and docs", demo_task2: "(demo) List the project's .py files",
     demo_answer: "(demo) API built: /payments routes, validation, 14 tests passing and README updated.", demo_answer2: "(demo) 7 .py files found.",
+    projects: "Projects", new_conv: "New conversation", core_local: "Local core", core_on: "Local core connected", more_actions: "More actions", route_title: "How the task runs", route_auto: "Automatic", route_split: "Split", review: "Review", i_tests: "Tests", i_plan: "Plan", seg_run: "Current run", seg_all: "Full network", lg_route: "Route", lg_route2: "active run", lg_idle: "Available", lg_idle2: "idle agent", theme_l: "Theme", lang: "Language", bs_run: "working", bs_ok: "done", bs_escalate: "escalated", bs_error: "failed", bs_timeout: "timed out", bs_unverified: "failed tests", bs_quota: "out of quota", bs_auth: "signed out", bs_missing: "not installed", bs_blocked: "asked", bs_cancelled: "stopped", bs_interrupted: "interrupted", bs_skip: "skipped", bs_idle: "idle", bs_free: "available", bs_review: "reviewing", bs_fail: "failed", brain_none: "No runs in this project yet.", cs_working: "Working · {a}", cs_thinking: "Classifying the task", cs_blocked: "Needs you", cs_kept: "Change kept", cs_review: "Waiting for review", cs_done: "Done", cs_fail: "Not done", cs_draft: "Draft", th_system: "System", th_dark: "Dark", th_light: "Light", rev_waiting: "Changes show up here when the AI finishes.", rc_tests_n: "{n} tests passed", rc_tests_bad: "{n} tests failed", files_1: "1 file", files_n: "{n} files", today: "Today", act_none: "Nothing waiting for you.", tl_run: "Working…", tl_ok: "Finished the step", tl_escalate: "Handed to a higher level", tl_error: "Failed", tl_timeout: "Timed out", tl_unverified: "Failed verification", tl_quota: "Out of quota; moved to another AI", tl_auth: "Signed out", tl_missing: "CLI not installed", tl_blocked: "Stopped to ask", tl_cancelled: "Stopped", tl_interrupted: "Interrupted", tl_skip: "Skipped (no quota)", tl_fail: "Failed", tl_planned: "Split into {n} parts", tl_planning: "Planning…", tl_wait: "Waiting", tl_class: "Classified as level {l} · {a}", tl_class_cache: "Level {l} · {a} (seen before)", tl_classifying: "Classifying…", you: "You", rc_title: "Change ready for review", rc_tests_ok: "Tests passed", rc_tests_fail: "Tests failed", act_stop: "Stop run", act_resume: "Resume plan", act_cont: "Continue with the same AI", act_undo: "Undo change", diff_none: "The diff is empty.", diff_binary: "Binary file changed", loading: "Loading…", rev_empty: "Open a conversation to review what it changed.", rev_undone: "The change was undone.", rev_nochange: "This conversation changed no files.", tests_none: "No verification command set. Set verify_cmd in Settings to see tests here.", tests_base: "Before the change", tests_pass: "passed", tests_failing: "failed", tests_after: "After {a}", plan_single: "Single task: the AIs in the order they worked.", keep: "Keep change", adjust: "Ask for changes", adjust_prefix: "Change: ", ag_from: "Received from", ag_tokens: "tokens this session", see_diff: "View diff", open_conv: "Open conversation", p_remove: "Remove project from list", chat_empty: "Write what you need. The orchestrator picks the AI, and the review shows up alongside when files change.", demo_task: "(demo) When the search is cleared, show every file", demo_answer: "Fixed `filtrar` in `src/busca.ts`: with an empty (or blank) term the full list comes back.\n\nVerified: the 4 search scenarios passed and Sonnet reviewed the change.",
   },
   es: {
     to2d: "Ver en 2D", to3d: "Ver en 3D", dim_title: "Alterna entre el cerebro 3D y el mapa 2D (tecla V)", st_unverified: "no pasó la verificación", orch_short: "clasificación", tokens_col: "Tokens", sk_ph: "mi-skill", est_cls: "clasificación", est_line: "Estimación: ~{t} tokens", est_unknown: "Estimación: aún sin datos", est_floor: "mínimo medido, aún sin historial", est_triage: "clasificación local, 0 tokens", est_cache: "nivel ya conocido, 0 tokens", s_cache_tok: "Tokens de caché (cuentan mucho menos)", s_triage: "{n} tareas por la clasificación local: ~{t} tokens", s_per: "cada clasificación cuesta ~{t} tokens", s_first: "Acierto a la primera por nivel", s_first_help: "Cuántas tareas resolvió el agente del nivel inicial sin escalar. Un acierto bajo en un nivel indica que se envían tareas difíciles demasiado abajo.", s_level: "Nivel", s_started: "Empezaron", s_first_ok: "Resueltas a la primera", f_triage: "Clasificación local: tareas simples sin pagar la clasificación", f_verify_cmd: "Comando que prueba el resultado (p. ej. pytest -q); vacío = sin verificación", "sl_hierarquia": "jerarquía", "sl_economia": "economía", "sl_dupla": "dúo", "sl_ataque-defesa": "ataque-defensa", "sl_conselho": "consejo", "sn_Executor": "Ejecutor", "sn_Revisor": "Revisor", "sn_Construtor": "Constructor", "sn_Atacante": "Atacante", "sn_Defensor": "Defensor", "sn_Conselho": "Consejo", "sn_Juiz": "Juez", "sd_hierarquia": "El modelo original: el orquestador califica de 1 a 9 y la tarea va directo a la IA correcta; si falla, sube a la siguiente.", "sd_economia": "Sin clasificación: siempre empieza en Hydrogen y solo sube si falla. No paga la clasificación.", "sd_dupla": "Ejecutor y revisor: la IA elegida lo hace, Claude Sonnet revisa, corrige y ejecuta las pruebas.", "sd_ataque-defesa": "Uno construye, otro intenta romperlo, un tercero corrige. Bueno para seguridad y código crítico.", "sd_conselho": "Las 3 IAs opinan en paralelo sin editar nada y Opus decide. Para preguntas y decisiones de arquitectura; el más caro.", w_title: "Bienvenido a Neural", w_open: "Conexión de las IAs",
-    w_lead: "Neural pone a Gemini, ChatGPT y Claude a trabajar como un equipo, con las suscripciones que ya pagas. Sin claves de API: habla con la aplicación oficial de línea de comandos de cada IA, instalada y con sesión iniciada en tu equipo. Conecta las tres abajo; cada una lleva pocos minutos.",
-    w_step1: "1 · Conecta las IAs", w_step2: "2 · Elige la carpeta de un proyecto",
-    w_checking: "verificando…", w_ready: "conectada", w_nologin: "instalada, falta iniciar sesión", w_missing: "no instalada",
+    w_lead: "Conecta tus IAs y elige la carpeta del proyecto.", w_connect: "Conectar", w_unknown: "Diagnóstico no disponible", w_get: "Instalar",
+    w_step1: "Conexiones", w_step2: "Carpeta del proyecto",
+    w_checking: "Verificando…", w_ready: "Conectada", w_nologin: "Sin sesión", w_missing: "No instalada",
     w_install: "Instalar (PowerShell)", w_login: "Después, iniciar sesión", w_login_only: "Iniciar sesión",
     w_hint_gemini: "Antigravity CLI (agy). Inicia sesión con tu cuenta de Google; el uso sale de tu suscripción de Gemini.",
     w_hint_chatgpt: "Codex CLI. Al iniciar sesión, elige “Sign in with ChatGPT” para usar tu plan Plus o Pro.",
     w_hint_claude: "Claude Code. Inicia sesión con tu cuenta Pro o Max; no uses clave de API, se cobra aparte.",
     w_after: "Después de instalar, cierra y abre la terminal para que aparezca el comando, y haz clic en Verificar de nuevo.",
-    w_recheck: "Verificar de nuevo", w_start: "Empezar", w_start_anyway: "Empezar de todos modos",
+    w_recheck: "Verificar de nuevo", w_start: "Crear proyecto",
     w_folder: "Elegir carpeta", w_folder_none: "Aún no hay carpeta elegida.", ai_chip: "{n}/{t} IAs",
     p_add: "Añadir carpeta…", p_remove: "Quitar esta carpeta de la lista", p_ask: "Ruta de la carpeta del proyecto:", p_none: "Elige la carpeta del proyecto.",
     copy: "Copiar", copied: "Copiado", md_more: "Mostrar todo", md_less: "Mostrar menos",
@@ -590,7 +695,7 @@ const I18N = {
     h_teams: "Equipos", h_runs: "Ejecuciones", h_events: "Eventos", h_chat: "Chat con el cerebro",
     runs_empty: "Nada en ejecución. Envía una tarea desde el chat o haz clic en Demo.",
     chat_empty: "Escribe una tarea e indica la carpeta del proyecto. El orquestador decide qué IA la toma.",
-    msg_ph: "Describe la tarea… (Enter envía, Shift+Enter nueva línea)", cwd_ph: "Carpeta del proyecto, p. ej. C:\\mi\\proyecto",
+    msg_ph: "Escribe un mensaje…", cwd_ph: "Carpeta del proyecto, p. ej. C:\\mi\\proyecto",
     cwd: "Carpeta del proyecto", mode: "Modo", strategy: "Modelo de orquestación", level_pick: "Nivel",
     mode_single: "Una tarea", mode_plan: "Plan: dividir en partes", mode_multi: "Varias: una por línea",
     lvl_auto: "nivel auto", send: "Enviar", queued: "En cola. Síguelo en el cerebro.",
@@ -629,6 +734,7 @@ const I18N = {
     err_server: "No se pudo contactar el servidor.",
     demo_task: "(demo) Crea una API de pagos con pruebas y documentación", demo_task2: "(demo) Lista los archivos .py del proyecto",
     demo_answer: "(demo) API creada: rutas /payments, validación, 14 pruebas pasando y README actualizado.", demo_answer2: "(demo) 7 archivos .py encontrados.",
+    projects: "Proyectos", new_conv: "Nueva conversación", core_local: "Core local", core_on: "Core local conectado", more_actions: "Más acciones", route_title: "Cómo se ejecuta la tarea", route_auto: "Automático", route_split: "Dividir", review: "Revisión", i_tests: "Pruebas", i_plan: "Plan", seg_run: "Ejecución actual", seg_all: "Red completa", lg_route: "Recorrido", lg_route2: "ejecución activa", lg_idle: "Disponible", lg_idle2: "agente inactivo", theme_l: "Tema", lang: "Idioma", bs_run: "trabajando", bs_ok: "terminó", bs_escalate: "escaló", bs_error: "falló", bs_timeout: "se agotó el tiempo", bs_unverified: "no pasó las pruebas", bs_quota: "sin cuota", bs_auth: "sin sesión", bs_missing: "no instalado", bs_blocked: "preguntó", bs_cancelled: "detenido", bs_interrupted: "interrumpido", bs_skip: "omitido", bs_idle: "inactivo", bs_free: "disponible", bs_review: "en revisión", bs_fail: "falló", brain_none: "Todavía no hay ejecuciones en este proyecto.", cs_working: "Trabajando · {a}", cs_thinking: "Clasificando la tarea", cs_blocked: "Te necesita", cs_kept: "Cambio conservado", cs_review: "Esperando revisión", cs_done: "Terminada", cs_fail: "No terminada", cs_draft: "Borrador", th_system: "Sistema", th_dark: "Oscuro", th_light: "Claro", rev_waiting: "Los cambios aparecen aquí cuando la IA termine.", rc_tests_n: "{n} pruebas pasaron", rc_tests_bad: "{n} pruebas fallaron", files_1: "1 archivo", files_n: "{n} archivos", today: "Hoy", act_none: "Nada te está esperando.", tl_run: "Trabajando…", tl_ok: "Terminó la etapa", tl_escalate: "Pasó a un nivel superior", tl_error: "Falló", tl_timeout: "Se agotó el tiempo", tl_unverified: "No pasó la verificación", tl_quota: "Sin cuota; pasó a otra IA", tl_auth: "Sin sesión", tl_missing: "CLI no instalado", tl_blocked: "Se detuvo para preguntar", tl_cancelled: "Detenida", tl_interrupted: "Interrumpida", tl_skip: "Omitida (sin cuota)", tl_fail: "Falló", tl_planned: "Dividió en {n} partes", tl_planning: "Planificando…", tl_wait: "En espera", tl_class: "Clasificó como nivel {l} · {a}", tl_class_cache: "Nivel {l} · {a} (ya visto)", tl_classifying: "Clasificando…", you: "Tú", rc_title: "Cambio listo para revisar", rc_tests_ok: "Las pruebas pasaron", rc_tests_fail: "Las pruebas fallaron", act_stop: "Detener ejecución", act_resume: "Reanudar plan", act_cont: "Continuar con la misma IA", act_undo: "Deshacer cambio", diff_none: "El diff está vacío.", diff_binary: "Archivo binario modificado", loading: "Cargando…", rev_empty: "Abre una conversación para revisar lo que cambió.", rev_undone: "El cambio se deshizo.", rev_nochange: "Esta conversación no cambió archivos.", tests_none: "No hay comando de verificación. Define verify_cmd en Configuración para ver las pruebas aquí.", tests_base: "Antes del cambio", tests_pass: "pasó", tests_failing: "falló", tests_after: "Después de {a}", plan_single: "Tarea única: las IAs en el orden en que trabajaron.", keep: "Conservar cambio", adjust: "Pedir ajuste", adjust_prefix: "Ajuste: ", ag_from: "Recibió de", ag_tokens: "tokens en esta sesión", see_diff: "Ver diff", open_conv: "Abrir conversación", p_remove: "Quitar proyecto de la lista", chat_empty: "Escribe lo que necesitas. El orquestador elige la IA, y la revisión aparece al lado cuando hay cambios.", demo_task: "(demo) Al limpiar la búsqueda, muestra todos los archivos", demo_answer: "Ajusté `filtrar` en `src/busca.ts`: con el término vacío (o solo espacios) vuelve la lista completa.\n\nVerificado: los 4 escenarios de búsqueda pasaron y Sonnet revisó el cambio.",
   },
 };
 const LOCALE = { pt: "pt-BR", en: "en-US", es: "es-ES" };
@@ -641,28 +747,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const trName = (pre, n) => I18N[lang][pre + n] || n;  // nomes e descrições dos modelos embutidos
 const stName = s => t("st_" + s) === "st_" + s ? s : t("st_" + s);
 
-// ================= dados =================
-const TIER_COLOR = { gemini: 0x7397dc, chatgpt: 0x4fb39a, claude: 0xd38b60 };
-const AI = { gemini: "Gemini", chatgpt: "ChatGPT", claude: "Claude" };
-const ORCH = 0xa99fd4;
-let tiers = [
-  { name: "Anjo", warrior: "gemini", agents: ["Hydrogen", "Carbon", "Neon"] },
-  { name: "Arcanjo", warrior: "chatgpt", agents: ["Terra", "Sol", "Astra"] },
-  { name: "Serafim", warrior: "claude", agents: ["Haiku", "Sonnet", "Opus"] },
-];
-let cfg = null, stats = null;
-// Lobos: Gemini no frontal, ChatGPT no parietal, Claude no occipital; orquestrador no tálamo.
-const POS = { orch: [0, -0.3, 0.8],
-  1: [-2.7, -0.5, 4.7], 2: [0, 1.5, 5.5], 3: [2.7, -0.5, 4.7],
-  4: [-3.5, 1.7, -0.3], 5: [0, 3.5, -0.9], 6: [3.5, 1.7, -0.3],
-  7: [-2.6, 0.1, -5.0], 8: [0, 1.9, -5.7], 9: [2.6, 0.1, -5.0] };
-const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const tierOf = L => tiers[(L - 1) / 3 | 0];
-const agentName = L => tierOf(L).agents[(L - 1) % 3];
-const hexCss = h => "#" + new THREE.Color(h).getHexString();
-
-// ================= cena =================
-const host = document.getElementById("scene");
+// ================= cena: malha neural com o percurso da execução (TDD-V2 §8, Figura 2) =================
+const $ = id => document.getElementById(id);
+const host = $("scene");
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 host.appendChild(renderer.domElement);
@@ -670,428 +757,594 @@ const labels = new CSS2DRenderer();
 Object.assign(labels.domElement.style, { position: "absolute", top: 0, left: 0, pointerEvents: "none" });
 host.appendChild(labels.domElement);
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x05070c, 0.012);
-const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
-camera.position.set(14, 6, 12);
+scene.fog = new THREE.FogExp2(0x000000, 0.013);
+const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
+camera.position.set(0, 18, 26);
 const controls = new OrbitControls(camera, renderer.domElement);
-Object.assign(controls, { enableDamping: true, dampingFactor: 0.06, autoRotate: !reduce, autoRotateSpeed: 0.3, minDistance: 7, maxDistance: 45 });
-
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, enablePan: false, minDistance: 18, maxDistance: 40,
+  minPolarAngle: 0.65, maxPolarAngle: 1.15, minAzimuthAngle: -0.6, maxAzimuthAngle: 0.6 });
+controls.target.set(0, 0, -0.5);
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.4, 0.2);
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.45, 0.32);
 composer.addPass(bloom);
-// lente discreta: vinheta e um leve deslocamento de cor nas bordas
-const lens = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, amount: { value: 0.0008 }, kick: { value: 0 } },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, amount, kick; varying vec2 vUv;
-    void main(){
-      vec2 d = vUv - 0.5; float r = dot(d, d);
-      vec2 off = d * (amount + kick * 0.003) * (1.0 + r * 4.0);
-      vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
-      c *= smoothstep(0.9, 0.15, r);
-      float n = fract(sin(dot(vUv * (time + 1.0), vec2(12.9898, 78.233))) * 43758.5453);
-      c += (n - 0.5) * 0.012;
-      gl_FragColor = vec4(c, 1.0);
-    }` });
-composer.addPass(lens);
 composer.addPass(new OutputPass());
-
 function resize() {
-  const w = host.clientWidth, h = host.clientHeight;  // o cérebro mora no inspetor, não na janela inteira
-  if (!w || !h) return;  // aba escondida: redimensiona quando voltar
+  const w = host.clientWidth, h = host.clientHeight;
+  if (!w || !h) return;  // vista escondida: redimensiona quando voltar
   renderer.setSize(w, h); labels.setSize(w, h); composer.setSize(w, h); bloom.setSize(w, h);
-  camera.aspect = w / h; camera.zoom = Math.min(1, camera.aspect / 1.1);  // área estreita: afasta, o cérebro cabe inteiro
+  camera.aspect = w / h; camera.zoom = Math.min(1, camera.aspect / 1.6);  // área estreita: afasta, a malha cabe inteira
   camera.updateProjectionMatrix();
 }
-new ResizeObserver(resize).observe(host); resize();
+new ResizeObserver(resize).observe(host);
 
 function tex(draw) {
   const c = document.createElement("canvas"); c.width = c.height = 128;
   draw(c.getContext("2d")); return new THREE.CanvasTexture(c);
 }
 const GLOW = tex(g => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.2, "rgba(255,255,255,.55)"); r.addColorStop(1, "rgba(255,255,255,0)");
+  r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.22, "rgba(255,255,255,.55)"); r.addColorStop(1, "rgba(255,255,255,0)");
   g.fillStyle = r; g.fillRect(0, 0, 128, 128); });
-const RING = tex(g => { g.strokeStyle = "white"; g.shadowColor = "white"; g.shadowBlur = 8; g.lineWidth = 3;
-  g.beginPath(); g.arc(64, 64, 50, 0, Math.PI * 2); g.stroke(); });
+const ARROW = tex(g => { g.fillStyle = "white"; g.shadowColor = "white"; g.shadowBlur = 10;
+  g.beginPath(); g.moveTo(108, 64); g.lineTo(34, 26); g.lineTo(50, 64); g.lineTo(34, 102); g.closePath(); g.fill(); });
+const RING = tex(g => { g.strokeStyle = "white"; g.lineWidth = 6; g.beginPath(); g.arc(64, 64, 52, 0, Math.PI * 2); g.stroke(); });
 const additive = (o = {}) => ({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, ...o });
 
-// ================= fundo =================
-{ const n = 2000, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { const r = 45 + Math.random() * 80, th = Math.random() * 6.283, p = Math.acos(2 * Math.random() - 1);
-    a.set([r * Math.sin(p) * Math.cos(th), r * Math.cos(p), r * Math.sin(p) * Math.sin(th)], i * 3); }
-  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(a, 3));
-  var stars = new THREE.Points(g, new THREE.PointsMaterial(additive({ size: 0.45, map: GLOW, color: 0x8f9cc0, opacity: 0.32, fog: false })));
-  scene.add(stars); }
-for (const [p, c, s] of [[[0, 0.5, 5], 0x3a5fae, 12], [[0, 2, -0.5], 0x2e8a72, 11], [[0, 0.5, -5.5], 0xa8643c, 11]]) {
-  const n = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color: c, opacity: 0.05 })));
-  n.position.set(...p); n.scale.setScalar(s); scene.add(n);
+// relevo: uma cordilheira ao fundo e outra mais baixa à frente, com ondulação fina
+function ground(x, z) {
+  const back = Math.exp(-((z + 4.5 - 2.4 * Math.sin(x * 0.16 + 1)) ** 2) / 16) * (3 + 1.6 * Math.sin(x * 0.29 + 2));
+  const front = Math.exp(-((z - 7.5 - 1.6 * Math.sin(x * 0.21)) ** 2) / 5) * (1.8 + 0.9 * Math.sin(x * 0.4 + 1));
+  return back + front + 0.35 * Math.sin(x * 0.7 + z * 0.5) * Math.cos(z * 0.6) - 1.4;
 }
+const NX = 120, NZ = 72, VN = NX * NZ;
+const gpos = new Float32Array(VN * 3), gcol = new Float32Array(VN * 3), baseY = new Float32Array(VN);
+for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
+  const k = j * NX + i, x = -27 + 54 * i / (NX - 1) + (Math.random() - 0.5) * 0.3, z = -18 + 32 * j / (NZ - 1) + (Math.random() - 0.5) * 0.3;
+  baseY[k] = ground(x, z) + (Math.random() - 0.5) * 0.12;
+  gpos.set([x, baseY[k], z], k * 3);
+}
+const posAttr = new THREE.BufferAttribute(gpos, 3), colAttr = new THREE.BufferAttribute(gcol, 3);
+const meshIdx = [];
+for (let j = 0; j < NZ - 1; j++) for (let i = 0; i < NX - 1; i++) {
+  const a = j * NX + i, b = a + 1, c = a + NX, d = c + 1;
+  meshIdx.push(a, b, a, c, (i + j) % 2 ? a : b, (i + j) % 2 ? d : c);
+}
+const lineGeo = new THREE.BufferGeometry();
+lineGeo.setAttribute("position", posAttr); lineGeo.setAttribute("color", colAttr); lineGeo.setIndex(meshIdx);
+scene.add(new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial(additive({ vertexColors: true, opacity: 0.3 }))));
+const dotGeo = new THREE.BufferGeometry();
+dotGeo.setAttribute("position", posAttr); dotGeo.setAttribute("color", colAttr);
+scene.add(new THREE.Points(dotGeo, new THREE.PointsMaterial(additive({ size: 0.16, map: GLOW, vertexColors: true }))));
 
-// ================= neurônios em forma de cérebro =================
-function inBrain(x, y, z) {
-  const gyri = 1 + 0.07 * Math.sin(x * 2.3) * Math.sin(y * 2.9) * Math.sin(z * 1.7);
-  if (!(Math.abs(x) < 0.2 && y > 0.6)) {                 // fissura entre os hemisférios
-    for (const s of [-1, 1]) {
-      const d = ((x - s * 1.55) / 3.2) ** 2 + ((y - 0.5) / 3.5) ** 2 + (z / 7) ** 2;
-      if (y > -2.3 && d < gyri * gyri) return d;
+// cores do relevo: azul de base e a luz de cada agente acesa no percurso
+const C = h => new THREE.Color(h);
+const AMBIENT = [[-18, -8, C(0x4c3bd8), 10], [2, -5, C(0x16b3b8), 9], [15, -7, C(0x8a3cff), 10], [10, 8, C(0x5a2fd0), 9], [-9, 8, C(0x2d55ff), 9]];
+function paintGround(lights) {
+  const all = [...AMBIENT.map(([x, z, c, r]) => [x, z, c, r, 0.55]), ...lights];
+  for (let k = 0; k < VN; k++) {
+    const x = gpos[k * 3], z = gpos[k * 3 + 2], h = Math.max(0, Math.min(1, (baseY[k] + 1.2) / 4.6));
+    const depth = Math.min(1, Math.max(0, (z + 18) / 9)) * (0.6 + 0.4 * Math.min(1, (z + 9) / 14));  // o fundo some no escuro
+    let r = 0.07, g = 0.1, b = 0.34;
+    for (const [lx, lz, c, rad, s] of all) {
+      const f = s * Math.exp(-((x - lx) ** 2 + (z - lz) ** 2) / (rad * rad));
+      r += c.r * f; g += c.g * f; b += c.b * f;
     }
+    const k2 = (0.12 + 1.7 * h * h) * depth;  // cristas acesas, vales no escuro: as ondas da Figura 2
+    gcol.set([r * k2, g * k2, b * k2], k * 3);
   }
-  const c = (x / 3) ** 2 + ((y + 2.7) / 1.3) ** 2 + ((z + 5) / 1.9) ** 2;   // cerebelo
-  if (c < 1) return c;
-  if ((x / 0.75) ** 2 + ((z + 2.4) / 0.75) ** 2 < 1 && y < -1.6 && y > -5.4) return 0.9;  // tronco
-  return -1;
+  colAttr.needsUpdate = true;
 }
-const N = 1600, P = [];
-while (P.length < N) {
-  const x = (Math.random() - 0.5) * 10, y = Math.random() * 10 - 5.5, z = (Math.random() - 0.5) * 15;
-  const d = inBrain(x, y, z);
-  if (d >= 0 && (d > 0.6 || Math.random() < 0.15)) P.push(new THREE.Vector3(x, y, z));   // córtex mais denso
-}
-const BASE = new THREE.Color(0x3a4f9a).multiplyScalar(0.55);
-const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), heat = new Float32Array(N), fireCol = new Float32Array(N * 3);
-P.forEach((p, i) => { pos.set([p.x, p.y, p.z], i * 3); col.set([BASE.r, BASE.g, BASE.b], i * 3); });
-const neuronGeo = new THREE.BufferGeometry();
-neuronGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-neuronGeo.setAttribute("color", new THREE.BufferAttribute(col, 3));
-const neuronMat = new THREE.PointsMaterial(additive({ size: 0.15, map: GLOW, vertexColors: true }));
-scene.add(new THREE.Points(neuronGeo, neuronMat));
 
-// sinapses: 3 vizinhos mais próximos; acendem junto com os neurônios
-const adj = Array.from({ length: N }, () => []), pairs = [], seen = new Set();
-for (let i = 0; i < N; i++) {
-  const best = [];
-  for (let j = 0; j < N; j++) if (i !== j) {
-    const d = P[i].distanceToSquared(P[j]);
-    if (best.length < 3 || d < best[2][1]) { best.push([j, d]); best.sort((a, b) => a[1] - b[1]); best.length = Math.min(best.length, 3); }
-  }
-  for (const [j, d] of best) {
-    const key = i < j ? i + ":" + j : j + ":" + i;
-    if (d < 2.4 && !seen.has(key)) { seen.add(key); pairs.push(i, j); adj[i].push(j); adj[j].push(i); }
-  }
-}
-const synPos = new Float32Array(pairs.length * 3), synCol = new Float32Array(pairs.length * 3);
-pairs.forEach((n, k) => synPos.set([P[n].x, P[n].y, P[n].z], k * 3));
-const synGeo = new THREE.BufferGeometry();
-synGeo.setAttribute("position", new THREE.BufferAttribute(synPos, 3));
-synGeo.setAttribute("color", new THREE.BufferAttribute(synCol, 3));
-scene.add(new THREE.LineSegments(synGeo, new THREE.LineBasicMaterial(additive({ vertexColors: true, opacity: 0.4 }))));
-const SYN_BASE = new THREE.Color(0x24336e).multiplyScalar(0.4);
-
-function fire(i, c, k = 1) { heat[i] = Math.min(1.2, heat[i] + k); fireCol.set([c.r, c.g, c.b], i * 3); }
-const cascades = [];
-function cascade(seeds, color, hops = 5, cap = 160) {
-  seeds = seeds.filter(i => i !== undefined);
-  cascades.push({ frontier: seeds, seen: new Set(seeds), color, hops, cap, t: 0 });
-}
-const nearest = (vec, k) => P.map((p, i) => [p.distanceToSquared(vec), i]).sort((a, b) => a[0] - b[0]).slice(0, k).map(([, i]) => i);
-
-// ================= agentes =================
-const v = a => new THREE.Vector3(...a);
-const nodes = {};
-function makeNode(id, hex) {
-  const color = new THREE.Color(hex), g = new THREE.Group();
-  g.position.copy(v(POS[id]));
-  const core = new THREE.Mesh(new THREE.SphereGeometry(id === "orch" ? 0.3 : 0.2, 32, 32), new THREE.MeshBasicMaterial({ color }));
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color })));
+// ================= agentes sobre a malha =================
+const TIER_COLOR = { gemini: 0x7b93ff, chatgpt: 0x37d3b5, claude: 0xe8825a };
+const AI = { gemini: "Gemini", chatgpt: "Codex", claude: "Claude" };
+const ORCH = 0xd6d4ff;
+const ST_COLOR = { run: 0xd070ff, ok: 0x2fe0cf, escalate: 0xffa040, blocked: 0xf0b43c, quota: 0xf0b43c, auth: 0xf0b43c, missing: 0xf0b43c,
+                   error: 0xff5a6a, timeout: 0xff5a6a, unverified: 0xff5a6a, cancelled: 0x9a9ca8, interrupted: 0x9a9ca8, skip: 0x9a9ca8 };
+let tiers = [
+  { name: "Anjo", warrior: "gemini", agents: ["Hydrogen", "Carbon", "Neon"] },
+  { name: "Arcanjo", warrior: "chatgpt", agents: ["Terra", "Sol", "Astra"] },
+  { name: "Serafim", warrior: "claude", agents: ["Haiku", "Sonnet", "Opus"] },
+];
+let cfg = null, stats = null;
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const tierOf = L => tiers[(L - 1) / 3 | 0];
+const agentName = L => L === "orch" ? t("orch") : tierOf(L).agents[(L - 1) % 3];
+const warriorOf = L => L === "orch" ? "gemini" : tierOf(L).warrior;
+const hexCss = h => "#" + new THREE.Color(h).getHexString();
+// posições na malha: o percurso típico (nível subindo) anda da esquerda para a direita
+const SPOT = { orch: [-15, -3], 1: [-11.5, -9], 2: [-9.5, 8], 3: [-6, 1.5], 4: [-2.5, 8.5], 5: [-2, -11], 6: [3.5, -0.5], 7: [6.5, 8], 8: [10, -3.5], 9: [11.3, 5.5] };
+const nodePos = id => { const [x, z] = SPOT[id]; return new THREE.Vector3(x, ground(x, z) + 0.25, z); };
+const nodes = {}, pickables = [];
+function makeNode(id) {
+  const g = new THREE.Group(); g.position.copy(nodePos(id));
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW })));
+  const core = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color: 0xffffff })));
+  const ring = new THREE.Sprite(new THREE.SpriteMaterial({ map: RING, transparent: true, depthWrite: false }));
+  const sel = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: RING })));
+  const pick = new THREE.Mesh(new THREE.SphereGeometry(0.8, 8, 8), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+  pick.userData.id = id; pickables.push(pick);
   const el = document.createElement("div");
-  el.className = "label"; el.innerHTML = "<b></b><span></span>";
-  const lab = new CSS2DObject(el); lab.center.set(0, 0.5);
-  g.add(core, halo, lab); scene.add(g);
-  const near = P.map((p, i) => [p.distanceTo(g.position), i]).filter(([d]) => d < 3.2).map(([, i]) => i);
-  // work: execuções que estão usando este agente agora (várias tarefas podem rodar ao mesmo tempo)
-  return nodes[id] = { id, g, core, halo, el, color, work: new Map(), last: "idle", flash: 0, flashColor: new THREE.Color(),
-                       near, seeds: nearest(g.position, 14), tokens: 0, arcEdge: null };
+  const lab = new CSS2DObject(el); lab.center.set(0, 1);
+  g.add(halo, core, ring, sel, pick, lab); scene.add(g);
+  return nodes[id] = { id, g, halo, core, ring, sel, el, work: new Map(), last: "idle", tokens: 0, show: "idle", color: new THREE.Color() };
 }
-makeNode("orch", ORCH);
-for (let L = 1; L <= 9; L++) makeNode(L, TIER_COLOR[tierOf(L).warrior]);
-const rings = [0.55, 0.78].map((r, k) => {
-  const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.01, 8, 96), new THREE.MeshBasicMaterial(additive({ color: ORCH, opacity: 0.3 })));
-  m.rotation.set(k * 1.1, k * 0.7, 0); nodes.orch.g.add(m); return m;
+makeNode("orch");
+for (let L = 1; L <= 9; L++) makeNode(L);
+
+// percurso: tubo iluminado com setas na ordem das passagens de trabalho
+let routeKey = "", routeObjs = [], routeCurve = null, runner = null, arrows = [];
+function buildRoute(ids, colors) {
+  routeObjs.forEach(o => { scene.remove(o); o.geometry?.dispose(); }); routeObjs = []; routeCurve = null;
+  if (ids.length < 2) return;
+  const pts = [];
+  ids.forEach((id, k) => {
+    const p = nodePos(id);
+    if (k) { const a = nodePos(ids[k - 1]);
+      for (const u of [0.3, 0.55, 0.8]) { const m = a.clone().lerp(p, u); m.y = ground(m.x, m.z) + 0.32 + 0.25 * Math.sin(Math.PI * u); pts.push(m); } }
+    pts.push(p);
+  });
+  routeCurve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
+  const segs = 260, radial = 8;
+  for (const [rad, opacity] of [[0.045, 0.95], [0.15, 0.16]]) {
+    const geo = new THREE.TubeGeometry(routeCurve, segs, rad, radial), n = geo.attributes.position.count, cols = new Float32Array(n * 3);
+    for (let v = 0; v < n; v++) {
+      const u = Math.floor(v / (radial + 1)) / segs, f = u * (ids.length - 1), s = Math.min(ids.length - 2, Math.floor(f));
+      const c = colors[s].clone().lerp(colors[s + 1], f - s).lerp(new THREE.Color(0xffffff), opacity === 1 ? 0.35 : 0);
+      cols.set([c.r, c.g, c.b], v * 3);
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial(additive({ vertexColors: true, opacity })));
+    scene.add(m); routeObjs.push(m);
+  }
+  arrows = [];
+  for (let k = 1; k < ids.length; k++) {  // ponta de seta plana; o giro na tela é refeito a cada quadro (setas seguem a câmera)
+    const u = (k - 1 + 0.62) / (ids.length - 1);
+    const a = new THREE.Sprite(new THREE.SpriteMaterial({ map: ARROW, transparent: true, depthWrite: false, depthTest: false }));
+    a.position.copy(routeCurve.getPointAt(u)); a.scale.setScalar(0.85); a.userData.u = u;
+    scene.add(a); routeObjs.push(a); arrows.push(a);
+  }
+  runner = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color: 0xffffff })));
+  runner.scale.setScalar(0.9); scene.add(runner); routeObjs.push(runner);
+}
+
+const nodeLabelHtml = (name, meta, st, stColor, icon) => `<div class="txt"><b>${esc(name)}${icon || ""}</b><span class="meta">${esc(meta)}</span>`
+  + (st ? `<span class="st" style="color:${stColor}">${esc(st)}</span>` : "") + `</div><svg class="lead" width="22" height="50"><line x1="1" y1="49" x2="19" y2="6"/></svg>`;
+let brainAll = false, selAgent = null;
+// O que a malha mostra: o percurso da conversa aberta (ou da mais recente) e os agentes que ficaram fora dele.
+function brainRun() {
+  const conv = selected && runs.get(selected) ? convOf(runs.get(selected)) : null;
+  if (conv) return conv.at(-1);
+  const top = projectRuns();
+  return top.find(r => r.status === "run") || top[0] || null;
+}
+function routeOf(r) {
+  if (!r) return [];
+  const steps = r.plan ? r.kids.map(id => runs.get(id)).filter(Boolean).flatMap(k => k.steps) : r.steps;
+  const out = [{ id: "orch", status: r.level || r.plan ? "ok" : r.status === "run" ? "run" : "ok" }];
+  for (const s of steps) {
+    if (s.status === "skip") continue;
+    if (out.at(-1).id === s.level) out.at(-1).status = s.status; else out.push({ id: s.level, status: s.status, step: s });
+  }
+  return out;
+}
+function updateBrain() {
+  const r = brainRun(), route = routeOf(r), on = new Map(route.map((x, i) => [x.id, { ...x, i }]));
+  const colorOf = x => new THREE.Color(x.id === "orch" ? ORCH : ST_COLOR[x.status] ?? 0xd070ff);
+  const key = route.map(x => x.id + ":" + x.status).join(">") + (brainAll ? "|all" : "");
+  if (key !== routeKey) {
+    routeKey = key;
+    buildRoute(route.map(x => x.id), route.map(colorOf));
+    paintGround([...route.map(x => [...SPOT[x.id], colorOf(x), 3.4, 1.1]),
+                 ...(brainAll ? Object.keys(SPOT).filter(id => !on.has(id === "orch" ? id : +id)).map(id => [...SPOT[id], C(id === "orch" ? ORCH : TIER_COLOR[warriorOf(+id)]), 3.2, 0.45]) : [])]);
+  }
+  if (!selAgent || (!on.has(selAgent) && !brainAll)) selAgent = route.at(-1)?.id ?? null;
+  for (const n of Object.values(nodes)) {
+    const x = on.get(n.id), L = n.id, warrior = warriorOf(L);
+    const lit = !!x || brainAll, c = x ? colorOf(x) : new THREE.Color(n.id === "orch" ? ORCH : TIER_COLOR[warrior]);
+    n.color.copy(c); n.show = x ? x.status : "idle";
+    n.halo.visible = n.core.visible = lit; n.ring.visible = !lit;
+    n.halo.material.color.copy(c); n.halo.material.opacity = x ? 0.8 : 0.5; n.halo.scale.setScalar(x ? 2.2 : 1.3); n.core.scale.setScalar(x ? 0.7 : 0.45);
+    n.ring.material.color.set(0xc9cad3); n.ring.scale.setScalar(0.62);
+    n.sel.visible = selAgent === n.id; n.sel.material.color.copy(c); n.sel.scale.setScalar(1.6);
+    const meta = n.id === "orch" ? `gemini · ${t("level")} 1–9` : `${AI[warrior].toLowerCase()} · ${t("level")} ${L}`;
+    const st = x ? t("bs_" + (x.status === "run" && n.id !== "orch" && r?.strategy && x.step?.role === "review" ? "review" : x.status)) : brainAll ? t("bs_idle") : "";
+    const icon = x?.status === "escalate" ? ` <span class="up-i">↑</span>` : x?.status === "ok" && n.id !== "orch" ? ` <svg class="ok-i"><use href="#i-checkc"/></svg>` : "";
+    n.el.className = "nlabel" + (x || brainAll ? "" : " dim");
+    n.el.innerHTML = x || brainAll ? nodeLabelHtml(agentName(L), meta, st, hexCss(c), icon)
+      : nodeLabelHtml(agentName(L), `${AI[warrior].toLowerCase()} · ${t("bs_free")}`, "", "", "");
+  }
+  const st = r ? convState(r) : null;
+  $("brainCrumb").textContent = r ? `${projLabel() || "—"} / ${firstLine(r.task)}` : t("brain_none");
+  $("brainDot").style.setProperty("--c", st ? st.color : "var(--faint)");
+  renderAgent(r, route);
+}
+// clique num nó (sem arrastar) seleciona o agente no inspetor
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let down = null;
+renderer.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener("pointerup", e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+  const b = renderer.domElement.getBoundingClientRect();
+  ptr.set((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const hit = ray.intersectObjects(pickables)[0];
+  if (hit) { selAgent = hit.object.userData.id; updateBrain(); }
 });
-const busyState = n => n.work.size > 0;
-const stateOf = n => busyState(n) ? (n.id === "orch" ? "thinking" : "working") : n.last;
-function setLabel(n, name, meta, metaColor) {
-  n.el.querySelector("b").textContent = name;
-  const s = n.el.querySelector("span"); s.textContent = meta; s.style.color = metaColor;
-}
-function refreshLabels() {
-  setLabel(nodes.orch, t("orch"), `gemini · ${t("orch_meta")} · ${stName(stateOf(nodes.orch))}`, hexCss(ORCH));
-  for (let L = 1; L <= 9; L++) {
-    const tr = tierOf(L), n = nodes[L], tok = n.tokens ? ` · ${fmt(n.tokens)} tok` : "";
-    setLabel(n, agentName(L), `${AI[tr.warrior].toLowerCase()} · ${tr.name} ${L} · ${stName(stateOf(n))}${tok}`, hexCss(n.color));
-  }
-}
 
-// ================= conexões, raios e pulsos =================
-const edges = {};
-function addEdge(a, b, hex, kind) {
-  const A = v(POS[a]), B = v(POS[b]), mid = A.clone().add(B).multiplyScalar(0.5);
-  mid.y += A.distanceTo(B) * (kind === "route" ? 0.22 : 0.08);
-  const curve = new THREE.QuadraticBezierCurve3(A, mid, B);
-  const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(64));
-  const base = kind === "route" ? 0.16 : kind === "escalate" ? 0.12 : 0.08;
-  const mat = kind === "escalate"
-    ? new THREE.LineDashedMaterial(additive({ color: hex, dashSize: 0.22, gapSize: 0.16, opacity: base }))
-    : new THREE.LineBasicMaterial(additive({ color: hex, opacity: base }));
-  const line = new THREE.Line(geo, mat);
-  if (kind === "escalate") line.computeLineDistances();
-  scene.add(line);
-  return edges[a + ">" + b] = { curve, line, base, glow: 0 };
-}
-for (let L = 1; L <= 9; L++) addEdge("orch", L, nodes[L].color, "route");
-for (let L = 1; L <= 6; L++) addEdge(L, L + 3, 0xdb6b75, "escalate");      // próxima IA, mesma força
-addEdge(7, 9, 0xdb6b75, "escalate"); addEdge(8, 9, 0xdb6b75, "escalate");  // última chance: Opus
-for (const s of [1, 4, 7]) { addEdge(s, s + 1, nodes[s].color, "tier"); addEdge(s + 1, s + 2, nodes[s].color, "tier"); }
-
-// um raio fino entre a origem e o agente que está trabalhando
-const ARC_PTS = 40;
-function makeArc(color) {
-  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(ARC_PTS * 3), 3));
-  const l = new THREE.Line(g, new THREE.LineBasicMaterial(additive({ color: color.clone().lerp(new THREE.Color(0xffffff), 0.2) })));
-  l.visible = false; scene.add(l); return l;
-}
-for (const n of Object.values(nodes)) n.arc = makeArc(n.color);
-const up = new THREE.Vector3(0, 1, 0), tmpV = new THREE.Vector3(), side = new THREE.Vector3();
-function zap(arc, curve, amp) {
-  const a = arc.geometry.attributes.position;
-  for (let k = 0; k < ARC_PTS; k++) {
-    const u = k / (ARC_PTS - 1), p = curve.getPoint(u), tg = curve.getTangent(u);
-    side.crossVectors(tg, up).normalize();
-    const j = Math.sin(Math.PI * u) * amp;
-    tmpV.set((Math.random() - 0.5) * j, (Math.random() - 0.5) * j, 0);
-    p.addScaledVector(side, tmpV.x).y += tmpV.y;
-    a.setXYZ(k, p.x, p.y, p.z);
-  }
-  a.needsUpdate = true;
-  arc.material.opacity = 0.2 + Math.random() * 0.3;
-}
-
-const pulses = [], waves = [];
-function pulse(edge, color, onArrive) {
-  const mk = (s, o) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color, opacity: o })));
-    sp.scale.setScalar(s); scene.add(sp); return sp; };
-  const trail = Array.from({ length: 8 }, (_, k) => mk(0.6 * (1 - k / 10), 0.6 * (1 - k / 8)));
-  pulses.push({ edge, head: mk(0.9, 0.9), trail, t0: performance.now(), dur: reduce ? 350 : 1100, onArrive });
-}
-function shockwave(at, color, size = 3, dur = 1100) {
-  const s = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: RING, color, opacity: 0.6 })));
-  s.position.copy(at); scene.add(s);
-  waves.push({ s, t0: performance.now(), dur, size });
-  lens.uniforms.kick.value = Math.min(1, lens.uniforms.kick.value + size / 20);
-}
-
-// ================= painéis =================
-const $ = id => document.getElementById(id);
+// ================= estado das conversas =================
 const runs = new Map();
-let connected = false, focusNode = null, evCount = 0;
-const shownTask = s => (s || "").split("\n\nARQUIVOS ANEXADOS")[0];  // a lista de anexos é para a IA, não para a tela
+let connected = false, evCount = 0, selected = null, screenName = "chat", revTab = "diff", actFilter = false, pendingSelect = false;
+const reviewed = new Set(JSON.parse(localStorage.getItem("neural.reviewed") || "[]"));
+const drafts = new Map(), diffs = new Map();
+const shownTask = s => (s || "").split("\n\nARQUIVOS ANEXADOS")[0].split("\n\nPRONTO QUANDO:")[0];  // o que vai só para a IA não aparece
+const firstLine = s => (s || "").trim().split("\n")[0].slice(0, 120) || "—";
+const NEUTRAL = new Set(["cancelled", "interrupted"]);  // parou por pedido ou reinício: não é erro
+const normDir = p => (p || "").replace(/[\\/]+$/, "").replace(/\//g, "\\").toLowerCase();
 function newRun(id, d) {
-  const r = { id, task: shownTask(d.task), parent: d.parent || null, status: "run", steps: [], last: null, level: null, tokens: 0,
-              kids: [], strategy: d.strategy || null };
+  const r = { id, task: shownTask(d.task), parent: d.parent || null, status: "run", steps: [], level: null, tokens: 0, kids: [],
+              strategy: d.strategy || null, ts: d.ts, cwd: d.cwd || "", demo: !!d.demo, verify: [] };
+  if (d.follows && runs.has(d.follows)) r.thread = rootOf(runs.get(d.follows)).id;  // "Pedir ajuste" continua a mesma conversa
   runs.set(id, r);
   if (r.parent && runs.has(r.parent)) runs.get(r.parent).kids.push(id);
-  while (runs.size > 80) runs.delete(runs.keys().next().value);
+  while (runs.size > 400) runs.delete(runs.keys().next().value);
   return r;
 }
-function renderCards() {
-  const orch = nodes.orch, oOn = busyState(orch);
-  const orchCard = `<div class="card" style="--c:var(--orch)"><div class="head"><i class="dot"></i><b>${t("orch")}</b><span>Gemini Hydrogen</span></div>
-    <div class="agent ${oOn ? "on" : ""}"><i class="dot"></i><span>${t("orch_short")}</span><span class="what">${esc(oOn ? [...orch.work.values()].pop() : stName("idle"))}</span></div></div>`;
-  $("cards").innerHTML = orchCard + tiers.map((tr, i) => `<div class="card" style="--c:var(--${tr.warrior})">
-    <div class="head"><i class="dot"></i><b>${AI[tr.warrior]}</b><span>${esc(tr.name)} · ${t("level")} ${i * 3 + 1}–${i * 3 + 3}</span></div>`
-    + tr.agents.map((a, k) => {
-      const n = nodes[i * 3 + k + 1], on = busyState(n);
-      const what = on ? [...n.work.values()].pop() : stName(n.last) + (n.tokens ? ` · ${fmt(n.tokens)} tok` : "");
-      return `<div class="agent ${on ? "on" : ""}"><i class="dot"></i><span>${esc(a)}</span><span class="what" title="${esc(what)}">${esc(what)}</span></div>`;
-    }).join("") + `</div>`).join("");
+const rootOf = r => { while (r.parent && runs.has(r.parent)) r = runs.get(r.parent); return r.thread && runs.has(r.thread) ? runs.get(r.thread) : r; };
+const convOf = root => [root, ...[...runs.values()].filter(x => x.thread === root.id && !x.parent)];
+const familyOf = r => [r, ...r.kids.flatMap(id => runs.has(id) ? familyOf(runs.get(id)) : [])];
+const changesOf = r => familyOf(r).filter(x => x.changes?.length && !x.undone);
+const hasChanges = r => changesOf(r).length > 0;
+function projectRuns() {
+  const cur = normDir($("cwd").value);
+  return [...runs.values()].filter(r => !r.parent && !r.thread && (r.demo || normDir(r.cwd) === cur)).reverse();
 }
-function stepColor(s) { return s.status === "run" ? "var(--ink)" : NEUTRAL.has(s.status) ? "var(--dim)" : s.status === "ok" ? "var(--ok)" : /quota|auth|missing|blocked/.test(s.status) ? "var(--warn)" : "var(--bad)"; }
-function runRow(r) {
-  const label = r.status === "run" ? "working" : r.status === "ok" || r.status === "blocked" || NEUTRAL.has(r.status) ? r.status : "fail";
-  const st = `<span class="st-${r.status}">${stName(label)}</span>`;
-  const steps = r.steps.map(s => `<span style="color:${stepColor(s)}" title="${esc(stName(s.status === "run" ? "working" : s.status))}">${esc(s.agent)}</span>`).join("<span>→</span>");
-  const kids = r.kids.map(id => runs.get(id)).filter(Boolean);
-  return `<div class="run"><div class="t" title="${esc(r.task)}">${esc(r.task)}</div><div class="meta">${st}`
-    + (r.strategy ? `<span>${esc(r.strategy)}</span>` : "") + (r.level ? `<span>${t("level")} ${r.level}</span>` : "") + steps
-    + (r.tokens ? `<span class="num">${fmt(r.tokens)} tok</span>` : "")
-    + (r.changes?.length ? `<span class="num" title="${esc(r.changes.map(f => f.path).join("\n"))}">${t("files_n", { n: r.changes.length })} <span class="add">+${r.changes.reduce((a, f) => a + (f.add || 0), 0)}</span> <span class="del">−${r.changes.reduce((a, f) => a + (f.del || 0), 0)}</span></span>`
-      + `<button type="button" class="stop cont" data-diff="${esc(r.id)}" title="${esc(t("diff_title"))}">${esc(t("diff"))}</button>`
-      + (r.undone || r.status === "run" ? "" : `<button type="button" class="stop" data-undo="${esc(r.id)}" title="${esc(t("undo_title"))}">${esc(t("undo"))}</button>`) : "")
-    + (r.status === "run" && r.doing ? `<span class="doing" title="${esc(r.doing)}">${esc(r.doing)}</span>` : "")
-    + (r.status === "run" && !r.parent && !r.demo ? `<button type="button" class="stop" data-run="${esc(r.id)}" title="${esc(t("stop_title"))}">${esc(t("stop"))}</button>` : "")
-    + (r.plan && !r.strategy && !r.parent && !r.demo && !r.resumedBy && (r.status === "fail" || NEUTRAL.has(r.status))
-      ? `<button type="button" class="stop resume" data-resume="${esc(r.id)}" title="${esc(t("resume_title"))}">${esc(t("resume"))}</button>` : "")
-    + (r.session && !r.parent && !r.plan && !r.demo && (r.status === "ok" || r.status === "blocked")
-      ? `<button type="button" class="stop cont" data-follow="${esc(r.id)}" title="${esc(t("cont_title"))}">${esc(t("cont"))}</button>` : "")
-    + `</div>`
-    + (kids.length ? `<div class="sub">${kids.map(runRow).join("")}</div>` : "") + `</div>`;
+function needsYou(root) {
+  const conv = convOf(root), last = conv.at(-1);
+  return conv.some(r => familyOf(r).some(x => x.status === "blocked") && r === last)
+    || (last.status !== "run" && conv.some(hasChanges) && !reviewed.has(root.id));
 }
-const NEUTRAL = new Set(["cancelled", "interrupted"]);  // parou por pedido ou reinício: não é erro
+function convState(r) {
+  const root = rootOf(r), last = convOf(root).at(-1);
+  if (last.status === "run") return { color: "var(--primary)", text: last.steps.at(-1) ? t("cs_working", { a: last.steps.at(-1).agent }) : t("cs_thinking") };
+  if (last.status === "blocked") return { color: "var(--warn)", text: t("cs_blocked") };
+  if (convOf(root).some(hasChanges)) return reviewed.has(root.id) ? { color: "var(--ok)", text: t("cs_kept") } : { color: "var(--warn)", text: t("cs_review") };
+  if (last.status === "ok") return { color: "var(--ok)", text: t("cs_done") };
+  if (NEUTRAL.has(last.status)) return { color: "var(--faint)", text: stName(last.status) };
+  return { color: "var(--bad)", text: t("cs_fail") };
+}
 function endRun(r, e) {
   const neutral = NEUTRAL.has(e.status), ok = e.status === "ok", blocked = e.status === "blocked";
   if (r) {
     r.status = ok || blocked || neutral ? e.status : "fail";
     r.steps.forEach(st => { if (st.status === "run") st.status = e.status; });  // parada no meio: o passo não fica "trabalhando"
+    r.answer = e.answer || ""; r.ms = e.ms; r.final = e.final_level; r.endTs = e.ts;
+    if (e.tokens) r.tokens = e.tokens;
   }
   if (!e.demo && Date.now() / 1000 - e.ts < 15 && (!r || !r.parent))
     window.neural?.notify?.(t(ok ? "notif_ok" : blocked ? "notif_ask" : "notif_fail"), (blocked ? e.answer : r ? r.task : "").slice(0, 120));
-  return { ok, neutral, blocked };
 }
-// BLOQUEADO: a IA parou para perguntar. "Responder" volta a tarefa ao composer com a resposta no fim.
-function ask(r, e) {
-  say("brain ask", e.answer || "", e.final_level ? agentName(e.final_level) : "");
-  const m = $("chat").lastElementChild, h = document.createElement("span");
-  h.className = "ask-h"; h.textContent = t("ask_h"); m.prepend(h);
-  if (!r || e.demo) return;
-  const root = r.parent && runs.get(r.parent) ? runs.get(r.parent) : r, b = document.createElement("button");
-  b.type = "button"; b.className = "btn reply"; b.textContent = t("reply");
-  b.onclick = () => {
-    if (r.session) { setFollow(r); $("msg").value = ""; }  // a IA lembra da pergunta: só a resposta vai
-    else $("msg").value = `${root.task}\n\n${t("ask_h")}: ${e.answer}\n${t("reply_prefix")} `;
-    $("msg").focus(); showEstimate();
-  };
-  m.append(b);
+
+// ================= navegação =================
+const hm = ts => ts ? new Date(ts * 1000).toLocaleTimeString(LOCALE[lang], { hour: "2-digit", minute: "2-digit" }) : "";
+const dayHm = ts => {
+  if (!ts) return "";
+  const d = new Date(ts * 1000), today = new Date().toDateString() === d.toDateString();
+  return (today ? t("today") : d.toLocaleDateString(LOCALE[lang], { day: "2-digit", month: "short" })) + ", " + hm(ts);
+};
+const projLabel = () => { const c = $("cwd").value; return c && c !== "__add" ? baseName(c) : ""; };
+function renderNav() {
+  const list = projectRuns(), need = list.filter(needsYou);
+  $("actBadge").textContent = need.length || "";
+  $("activity").setAttribute("aria-pressed", String(actFilter));
+  const shown = (actFilter ? need : list).slice(0, 60);
+  $("runs").innerHTML = shown.map(r => {
+    const last = convOf(r).at(-1), dot = last.status === "run" ? "run" : needsYou(r) ? "need" : last.status === "fail" ? "fail" : "";
+    return `<button type="button" role="listitem" class="nav-item" data-sel="${esc(r.id)}" aria-current="${r.id === selected && screenName === "chat"}" title="${esc(r.task)}">`
+      + `<svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><span class="tt">${esc(firstLine(r.task))}</span>${dot ? `<i class="rdot ${dot}"></i>` : ""}</button>`;
+  }).join("") || `<p class="empty nav-empty">${esc(t(actFilter ? "act_none" : "runs_empty"))}</p>`;
+  $("brainNav").setAttribute("aria-current", String(screenName === "brain"));
+  $("cfgNav").setAttribute("aria-current", String(screenName === "page"));
+  const proj = projLabel();
+  $("projName").textContent = proj || t("p_add");
+  $("crumbProj").textContent = proj || "—";
+  $("conn").classList.toggle("on", connected);
+  $("conn").title = connected ? t("core_on") : t("offline_s");
+  loadBranch();
 }
-// §6.7 Atividade: o que precisa de você primeiro, depois o que está rodando, depois o resto. Busca pelo texto.
-function renderRuns() {
-  const q = $("q").value.trim().toLowerCase();
-  const top = [...runs.values()].filter(r => (!r.parent || !runs.has(r.parent)) && (!q || r.task.toLowerCase().includes(q))).reverse().slice(0, 40);
-  const need = r => r.status === "blocked" || r.kids.some(id => runs.get(id)?.status === "blocked");
-  const groups = [["need", top.filter(need)], ["running", top.filter(r => r.status === "run" && !need(r))],
-                  ["recent", top.filter(r => r.status !== "run" && !need(r))]].filter(([, l]) => l.length);
-  $("runs").innerHTML = groups.length ? groups.map(([g, l]) => `<div class="grp ${g}"><b>${t("g_" + g)}</b><span class="num">${l.length}</span></div>` + l.map(runRow).join("")).join("")
-    : `<p class="empty">${t(q ? "none_found" : "runs_empty")}</p>`;
+function show(name) {
+  screenName = name;
+  $("chatScreen").hidden = name !== "chat"; $("brainScreen").hidden = name !== "brain"; $("pageScreen").hidden = name !== "page";
+  document.body.classList.remove("nav-open");
+  if (name === "brain") { resize(); routeKey = ""; }
+  renderLive();
 }
-$("q").addEventListener("input", renderRuns);
-$("newTask").onclick = () => { setFollow(null); $("msg").value = ""; document.body.classList.remove("nav-open"); $("msg").focus(); };
-// inspetor: abas no padrão W3C (setas, Home, End); conteúdo pesado só ao ativar
-const TABS = ["brain", "diff", "teams", "log"];
-function openTab(name, focus) {
-  TABS.forEach(n => { const on = n === name; $("t-" + n).setAttribute("aria-selected", String(on)); $("t-" + n).tabIndex = on ? 0 : -1; $("p-" + n).hidden = !on; });
-  if (focus) $("t-" + name).focus();
+function select(id) {
+  drafts.set(selected || "", $("msg").value);
+  selected = id; revTab = "diff";
+  $("msg").value = drafts.get(id || "") || ""; growMsg();
+  setFollow(null);
+  show("chat");
+  $("chat").scrollTop = $("chat").scrollHeight;
 }
-document.querySelector(".itabs").addEventListener("click", e => { const b = e.target.closest("[role=tab]"); if (b) openTab(b.id.slice(2)); });
-document.querySelector(".itabs").addEventListener("keydown", e => {
-  const i = TABS.indexOf(document.activeElement.id?.slice(2)); if (i < 0) return;
-  const j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
+$("runs").addEventListener("click", e => { const b = e.target.closest("[data-sel]"); if (b) select(b.dataset.sel); });
+$("newTask").onclick = () => { select(null); $("msg").focus(); };
+$("activity").onclick = () => { actFilter = !actFilter; renderNav(); };
+$("brainNav").onclick = () => show("brain");
+$("cfgNav").onclick = () => { show("page"); setView(view); };
+$("navBtn").onclick = () => document.body.classList.toggle("nav-open");
+
+// ================= conversa =================
+const providerIcon = w => `<svg class="pv" aria-hidden="true" style="color:var(--ink)"><use href="#p-${w}"/></svg>`;
+function stepText(s, r) {
+  if (s.status === "run") return `${esc(t("tl_run"))}${r.doing ? ` <span class="doing">${esc(r.doing)}</span>` : ""}`;
+  return esc(t("tl_" + (t("tl_" + s.status) === "tl_" + s.status ? "fail" : s.status)))
+    + (s.tokens ? ` <span class="doing">· ${compact(s.tokens)} tok · ${((s.ms || 0) / 1000).toFixed(1)}s</span>` : "");
+}
+const stepCls = s => s.status === "ok" || s.status === "run" ? "" : /quota|auth|missing|blocked|escalate/.test(s.status) ? " warn" : NEUTRAL.has(s.status) ? "" : " bad";
+function timeline(r) {
+  const items = [];
+  if (r.plan) {
+    items.push(`<div class="step"><div class="pic">${providerIcon("gemini")}</div><div><div class="nm"><b>${esc(t("orch"))}</b><span>${hm(r.ts)}</span></div>`
+      + `<div class="tx">${esc(r.subtasks ? t("tl_planned", { n: r.subtasks.length }) : t("tl_planning"))}</div></div></div>`);
+    for (const k of r.kids.map(id => runs.get(id)).filter(Boolean)) {
+      const s = k.steps.at(-1), w = s ? s.warrior || warriorOf(s.level) : "gemini";
+      items.push(`<div class="step"><div class="pic ${k.status === "run" ? "run" : ""}">${providerIcon(w)}</div><div><div class="nm"><b>${esc(firstLine(k.task))}</b><span>${esc(k.steps.map(x => x.agent).join(" → "))} · ${hm(k.ts)}</span></div>`
+        + `<div class="tx${s ? stepCls(s) : ""}">${s ? stepText(s, k) : esc(t("tl_wait"))}</div></div></div>`);
+    }
+  } else {
+    if (r.level || r.status === "run" && !r.steps.length)
+      items.push(`<div class="step"><div class="pic ${r.level ? "" : "run"}">${providerIcon("gemini")}</div><div><div class="nm"><b>${esc(t("orch"))}</b><span>${hm(r.ts)}</span></div>`
+        + `<div class="tx">${esc(r.level ? t(r.cached ? "tl_class_cache" : "tl_class", { l: r.level, a: agentName(r.level) }) : t("tl_classifying"))}</div></div></div>`);
+    for (const s of r.steps) {
+      const w = s.warrior || warriorOf(s.level);
+      items.push(`<div class="step"><div class="pic ${s.status === "run" ? "run" : ""}">${providerIcon(w)}</div><div><div class="nm"><b>${AI[w]}</b><span>${esc(s.agent)} · ${hm(s.ts)}</span></div>`
+        + `<div class="tx${stepCls(s)}">${stepText(s, r)}</div></div></div>`);
+    }
+  }
+  return items.length ? `<div class="tl">${items.join("")}</div>` : "";
+}
+function turnHtml(r) {
+  let h = `<div class="turn"><div class="who"><div class="avatar"><svg class="ic"><use href="#i-user"/></svg></div><div>`
+    + `<div class="nm"><b>${esc(t("you"))}</b><span>${dayHm(r.ts)}</span></div><div class="tx">${esc(r.task)}</div></div></div>` + timeline(r);
+  if (r.status === "blocked") {
+    const q = familyOf(r).find(x => x.status === "blocked");
+    h += `<div class="ask"><span class="ask-h">${esc(t("ask_h"))}</span><div class="mdb">${md(q?.answer || "")}</div>`
+      + `<button type="button" class="btn primary" data-reply="${esc(q?.id || r.id)}">${esc(t("reply"))}</button></div>`;
+  } else if (r.status !== "run") {
+    const fail = r.status === "fail", by = r.final ? `${agentName(r.final)} · ${fmt(r.tokens)} tokens · ${((r.ms || 0) / 1000).toFixed(1)}s` : "";
+    const text = NEUTRAL.has(r.status) ? stName(r.status) : r.answer || stName(fail ? "fail" : "ok");
+    h += `<div class="answer ${fail ? "fail" : ""}${r.expanded ? "" : " clampable"}" data-run="${esc(r.id)}"><div class="mdb">${md(text)}</div>${by ? `<span class="by">${esc(by)}</span>` : ""}</div>`;
+  }
+  return h + `</div>`;
+}
+function renderCenter() {
+  const root = selected && runs.get(selected), conv = root ? convOf(root) : [];
+  $("convTitle").textContent = root ? firstLine(root.task) : t("new_conv");
+  const st = root ? convState(root) : { color: "var(--faint)", text: t("cs_draft") };
+  $("convState").style.setProperty("--c", st.color); $("convState").lastElementChild.textContent = st.text;
+  const last = conv.at(-1), acts = [];
+  if (last?.status === "run" && !last.demo) acts.push(["stop", "", last.id]);
+  if (last?.plan && !last.demo && !last.resumedBy && (last.status === "fail" || NEUTRAL.has(last.status))) acts.push(["resume", "", last.id]);
+  if (last?.session && !last.demo && last.status !== "run") acts.push(["cont", "", last.id]);
+  for (const x of conv.flatMap(changesOf)) if (x.status !== "run" && !x.demo) { acts.push(["undo", "danger", x.id]); break; }
+  $("convMenu").hidden = !acts.length; $("convMenu").open = false;
+  $("convMenu").lastElementChild.innerHTML = acts.map(([a, cls, id]) => `<button type="button" class="${cls}" data-act="${a}" data-id="${esc(id)}">${esc(t("act_" + a))}</button>`).join("");
+  const c = $("chat"), atEnd = c.scrollHeight - c.scrollTop - c.clientHeight < 80, top = c.scrollTop;
+  if (!root) c.innerHTML = `<p class="empty">${esc(t("chat_empty"))}</p>`;
+  else {
+    const ch = conv.flatMap(changesOf), files = new Set(ch.flatMap(x => x.changes.map(f => f.path)));
+    const ver = conv.flatMap(x => familyOf(x)).flatMap(x => x.verify).at(-1);
+    c.innerHTML = conv.map(turnHtml).join("") + (ch.length ? `<button type="button" class="rcard" id="rcard" aria-expanded="${document.body.classList.contains("review-open")}">`
+      + `<span class="rbox"><svg class="ic"><use href="#i-file"/></svg></span><span><b>${esc(t("rc_title"))}</b>`
+      + `<span class="sub">${esc(t(files.size === 1 ? "files_1" : "files_n", { n: files.size }))}${ver ? " · " + esc(testsLine(ver)) : ""}</span></span>`
+      + `<svg class="ic"><use href="#i-right"/></svg></button>` : "");
+    for (const a of c.querySelectorAll(".answer.clampable")) if (a.scrollHeight > 520) {
+      a.querySelector(".mdb").style.cssText = "max-height:30em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 80%,transparent)";
+      a.insertAdjacentHTML("beforeend", `<button type="button" class="more" data-more="${esc(a.dataset.run)}">${esc(t("md_more"))}</button>`);
+    }
+  }
+  c.scrollTop = atEnd ? c.scrollHeight : top;  // quem rolou para ler não é puxado pelo streaming
+}
+$("chat").addEventListener("click", e => {
+  const m = e.target.closest("[data-more]"); if (m) { runs.get(m.dataset.more).expanded = true; renderCenter(); return; }
+  const rp = e.target.closest("[data-reply]");
+  if (rp) {
+    const q = runs.get(rp.dataset.reply), root = rootOf(q);
+    if (q.session) { setFollow(q); $("msg").value = ""; }  // a IA lembra da pergunta: só a resposta vai
+    else $("msg").value = `${root.task}\n\n${t("ask_h")}: ${q.answer}\n${t("reply_prefix")} `;
+    growMsg(); $("msg").focus(); showEstimate(); return;
+  }
+  if (e.target.closest("#rcard")) openReview("diff");
+});
+$("convMenu").addEventListener("click", async e => {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const { act, id } = b.dataset; $("convMenu").open = false;
+  if (act === "cont") { setFollow(runs.get(id)); $("msg").focus(); return; }
+  try { await post({ stop: "/cancel", resume: "/resume", undo: "/undo" }[act], { run: id }); } catch (err) { formMsg(err.message, false); }
+});
+
+// ================= revisão: Diff, Testes, Plano =================
+const REV_TABS = ["diff", "tests", "plan"];
+function openReview(tab) {
+  revTab = tab; renderReview();
+  if (matchMedia("(max-width: 1099px)").matches) { document.body.classList.add("review-open"); $("reviewBack").focus(); }
+  else $("t-" + tab).focus();
+}
+function closeReview() { document.body.classList.remove("review-open"); $("rcard")?.focus(); }
+$("reviewBack").onclick = closeReview;
+$("revTabs").addEventListener("click", e => { const b = e.target.closest("[role=tab]"); if (b) { revTab = b.id.slice(2); renderReview(); } });
+$("revTabs").addEventListener("keydown", e => {
+  const i = REV_TABS.indexOf(document.activeElement.id?.slice(2)); if (i < 0) return;
+  const j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: REV_TABS.length - 1 }[e.key];
   if (j === undefined) return;
-  e.preventDefault(); openTab(TABS[(j + TABS.length) % TABS.length], true);
+  e.preventDefault(); revTab = REV_TABS[(j + REV_TABS.length) % REV_TABS.length]; renderReview(); $("t-" + revTab).focus();
 });
-$("navBtn").onclick = () => { document.body.classList.toggle("nav-open"); if (document.body.classList.contains("nav-open")) $("q").focus(); };
-addEventListener("keydown", e => {
-  if (e.key !== "Escape") return;
-  if (document.body.classList.contains("nav-open")) { document.body.classList.remove("nav-open"); $("navBtn").focus(); }
-});
-function showDiff(text) {
-  $("diffView").innerHTML = text.split("\n").map(l => `<span class="${/^\+(?!\+\+)/.test(l) ? "add" : /^-(?!--)/.test(l) ? "del" : l.startsWith("@@") ? "hunk" : ""}">${esc(l)}</span>`).join("\n");
-  $("p-diff").querySelector(".empty").hidden = !!text;
-  openTab("diff");
+// realce simples por linha: palavras-chave, tipos, textos e comentários (sem biblioteca)
+const KW = new Set("function return if else elif for while const let var export import from def class async await new try except catch finally with as in of not and or true false null undefined None True False self this type interface public private static void yield break continue".split(" "));
+function hl(code, ext) {
+  const com = /^(py|sh|ps1|ya?ml|toml|rb|r)$/.test(ext) ? "#.*$" : "\\/\\/.*$|\\/\\*.*?\\*\\/";
+  const re = new RegExp(`(${com})|("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|\`(?:\\\\.|[^\`\\\\])*\`)|\\b([A-Za-z_]\\w*)\\b`, "g");
+  let out = "", at = 0;
+  for (const m of code.matchAll(re)) {
+    out += esc(code.slice(at, m.index)); at = m.index + m[0].length;
+    const cls = m[1] ? "com" : m[2] ? "str" : KW.has(m[3]) ? "kw" : /^[A-Z]/.test(m[3]) ? "ty" : "";
+    out += cls ? `<span class="${cls}">${esc(m[0])}</span>` : esc(m[0]);
+  }
+  return out + esc(code.slice(at));
 }
-// tema: sistema, claro ou escuro; no app, a barra de título do Windows acompanha
-const THEMES = ["system", "light", "dark"];
+function diffHtml(text, rev) {
+  if (!text.trim()) return `<p class="empty">${esc(t("diff_none"))}</p>`;
+  let rows = 0;
+  return text.split(/^diff --git /m).filter(Boolean).map(part => {
+    const lines = part.split("\n"), path = (lines[0].match(/ b\/(.+)$/) || [, lines[0]])[1], ext = (path.split(".").pop() || "").toLowerCase();
+    let o = 0, n = 0, body = "", started = false;
+    for (const l of lines.slice(1)) {
+      if (++rows > 5000) break;
+      const h = l.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
+      if (h) { o = +h[1]; n = +h[2]; if (started) body += `<div class="dl hunk"><span class="ln">⋯</span><span class="sg"></span><span class="cd"></span></div>`; started = true; continue; }
+      if (!started) { if (/^Binary files/.test(l)) body += `<div class="dl hunk"><span class="ln"></span><span class="sg"></span><span class="cd">${esc(t("diff_binary"))}</span></div>`; continue; }
+      if (l.startsWith("\\")) continue;
+      const sign = l[0], code = l.slice(1);
+      if (sign === "+") body += `<div class="dl add"><span class="ln">${n++}</span><span class="sg">+</span><span class="cd">${hl(code, ext)}</span></div>`;
+      else if (sign === "-") body += `<div class="dl del"><span class="ln">${o++}</span><span class="sg">−</span><span class="cd">${hl(code, ext)}</span></div>`;
+      else if (sign === " ") { body += `<div class="dl"><span class="ln">${n++}</span><span class="sg"></span><span class="cd">${hl(code, ext)}</span></div>`; o++; }
+    }
+    return `<div class="dfile"><svg class="ic"><use href="#i-file"/></svg><b title="${esc(path)}">${esc(path)}</b>${rev ? `<span class="rev">rev-${esc(rev)}</span>` : ""}</div><div class="code">${body}</div>`;
+  }).join("");
+}
+async function loadDiff(list) {
+  const key = list.map(x => x.id + x.after).join(",");
+  if (diffs.has(key)) return diffs.get(key);
+  diffs.set(key, null);
+  try {
+    const parts = await Promise.all(list.map(x => x.demoDiff != null ? x.demoDiff : post("/diff", { run: x.id }).then(j => j.diff)));
+    diffs.set(key, parts.join("\n"));
+  } catch (err) { diffs.set(key, ""); formMsg(err.message, false); }
+  if (screenName === "chat") renderReview();
+  return diffs.get(key);
+}
+// testes individuais lidos da saída do verify_cmd (✓/✗, PASS/FAIL, pytest -v "::nome PASSED"); sem padrão, um resultado só
+function parseTests(log) {
+  const out = [];
+  for (const l of (log || "").split("\n")) {
+    const m = l.match(/^\s*(✓|✔|√|✗|✕|×|PASS(?:ED)?|FAIL(?:ED)?)\s+(.+)$/) || l.match(/::(\S+)\s+(PASSED|FAILED)/);
+    if (!m) continue;
+    const [name, mark] = /PASSED|FAILED/.test(m[2] || "") && l.includes("::") ? [m[1], m[2]] : [m[2], m[1]];
+    out.push({ ok: !/✗|✕|×|FAIL/.test(mark), name: name.trim() });
+  }
+  return out.slice(0, 200);
+}
+function testsLine(v) {
+  const ts = parseTests(v.log), bad = ts.filter(x => !x.ok).length;
+  return !ts.length ? t(v.ok ? "rc_tests_ok" : "rc_tests_fail") : bad ? t("rc_tests_bad", { n: bad }) : t("rc_tests_n", { n: ts.length });
+}
+const testRows = v => { const ts = parseTests(v.log);
+  return ts.length ? ts.map(x => check(x.ok ? "ok" : "fail", esc(x.name))).join("") : check(v.ok ? "ok" : "fail", esc(t(v.ok ? "rc_tests_ok" : "rc_tests_fail"))); };
+const check = (cls, label, extra = "") => `<li class="${cls}"><svg class="ic"><use href="#i-${cls === "ok" ? "checkc" : cls === "fail" ? "xc" : "waitc"}"/></svg><span>${label}</span>${extra}</li>`;
+function renderReview() {
+  REV_TABS.forEach(n => { const on = n === revTab; $("t-" + n).setAttribute("aria-selected", String(on)); $("t-" + n).tabIndex = on ? 0 : -1; });
+  $("p-rev").setAttribute("aria-labelledby", "t-" + revTab);
+  const root = selected && runs.get(selected), conv = root ? convOf(root) : [], fam = conv.flatMap(familyOf);
+  let h = "";
+  if (!root) h = `<p class="empty">${esc(t("rev_empty"))}</p>`;
+  else if (revTab === "diff") {
+    const ch = conv.flatMap(changesOf);
+    if (!ch.length) h = `<p class="empty">${esc(t(conv.some(x => familyOf(x).some(y => y.undone)) ? "rev_undone" : conv.at(-1).status === "run" ? "rev_waiting" : "rev_nochange"))}</p>`;
+    else {
+      const key = ch.map(x => x.id + x.after).join(","), text = diffs.get(key);
+      const ver = fam.flatMap(x => x.verify).at(-1);
+      h = (text == null ? `<p class="empty">${esc(t("loading"))}</p>` : diffHtml(text, (ch.at(-1).after || "").slice(0, 7)))
+        + (ver ? `<ul class="checks">${testRows(ver)}</ul>` : "");
+      if (!diffs.has(key)) loadDiff(ch);
+    }
+  } else if (revTab === "tests") {
+    const vs = fam.flatMap(x => x.verify), base = fam.find(x => x.baseline)?.baseline;
+    if (!vs.length && !base) h = `<p class="empty">${esc(t("tests_none"))}</p>`;
+    else h = `<p class="cmd">${esc((vs[0] || base).cmd)}</p><ul class="checks">`
+      + (base ? check(base.ok ? "ok" : "fail", esc(t("tests_base")), `<small>${esc(t(base.ok ? "tests_pass" : "tests_failing"))}</small>`) : "")
+      + vs.map(v => `<li class="${v.ok ? "ok" : "fail"}"><details><summary><svg class="ic"><use href="#i-${v.ok ? "checkc" : "xc"}"/></svg><span>${esc(t("tests_after", { a: v.agent || "" }))}</span>`
+        + `<small>${esc(t(v.ok ? "tests_pass" : "tests_failing"))}</small></summary><pre>${esc(v.log || "")}</pre></details></li>`).join("") + `</ul>`;
+  } else {
+    const last = conv.at(-1);
+    if (last.plan) h = `<ul class="checks">${last.kids.map(id => runs.get(id)).filter(Boolean).map((k, i) => check(k.status === "ok" ? "ok" : k.status === "run" || k.status === "blocked" ? "wait" : "fail",
+      `${i + 1}. ${esc(firstLine(k.task))}`, `<small>${esc(k.steps.map(s => s.agent).join(" → ") || t("tl_wait"))}</small>`)).join("")}`
+      + (last.subtasks || []).slice(last.kids.length).map((s, i) => check("wait", `${last.kids.length + i + 1}. ${esc(s)}`, `<small>${esc(t("tl_wait"))}</small>`)).join("") + `</ul>`;
+    else h = last.steps.length ? `<p class="help">${esc(t("plan_single"))}</p><ul class="checks">${last.steps.map(s => check(s.status === "ok" ? "ok" : s.status === "run" ? "wait" : "fail",
+      `${esc(s.agent)} <small>${AI[s.warrior || warriorOf(s.level)]} · ${t("level")} ${s.level}</small>`, `<small>${esc(t("bs_" + s.status))}</small>`)).join("")}</ul>`
+      : `<p class="empty">${esc(t("tl_wait"))}</p>`;
+  }
+  $("p-rev").innerHTML = h;
+  const ch = root ? conv.flatMap(changesOf) : [], busy = conv.at(-1)?.status === "run";
+  $("ractions").innerHTML = ch.length && !busy ? `<button type="button" class="btn primary" id="keepBtn" ${reviewed.has(root.id) ? "disabled" : ""}>${esc(t(reviewed.has(root.id) ? "cs_kept" : "keep"))}</button>`
+    + `<button type="button" class="btn" id="adjustBtn">${esc(t("adjust"))}</button>` : "";
+}
+$("ractions").addEventListener("click", e => {
+  const root = runs.get(selected); if (!root) return;
+  if (e.target.closest("#keepBtn")) { reviewed.add(root.id); localStorage.setItem("neural.reviewed", JSON.stringify([...reviewed].slice(-500))); renderLive(); }
+  if (e.target.closest("#adjustBtn")) {
+    const last = convOf(root).at(-1), cont = familyOf(last).findLast(x => x.session);
+    if (cont) setFollow(cont);
+    closeReview(); $("msg").value = t("adjust_prefix"); growMsg(); $("msg").focus();
+  }
+});
+
+// ================= inspetor do agente (Cérebro) =================
+function renderAgent(r, route) {
+  const id = selAgent, n = id != null ? nodes[id] : null;
+  if (!n) { $("agent").innerHTML = `<p class="empty">${esc(t("brain_none"))}</p>`; return; }
+  const i = route.findIndex(x => x.id === id), x = route[i], w = warriorOf(id), c = hexCss(n.color);
+  const stTxt = x ? t("bs_" + x.status) : t("bs_idle"), prev = i > 0 ? route[i - 1].id : null;
+  const ch = r ? changesOf(r) : [], file = ch[0]?.changes[0]?.path, ver = r ? familyOf(r).flatMap(y => y.verify).at(-1) : null;
+  const s = x?.step;
+  let h = `<div class="ah">${providerIcon(w)}<span>${esc(agentName(id))}</span></div><span class="pill" style="--c:${c}"><i></i>${esc(stTxt[0].toUpperCase() + stTxt.slice(1))}</span><hr>`;
+  if (prev != null) h += `<div class="arow"><svg class="ic"><use href="#i-recv"/></svg><span>${esc(t("ag_from"))} <b>${esc(agentName(prev))}</b></span></div><hr>`;
+  if (x && file) h += `<button type="button" class="chip" data-open="diff"><svg class="ic"><use href="#i-file"/></svg><span>${esc(file)}</span></button>`;
+  if (x && ver) h += `<div class="arow ${ver.ok ? "ok" : "fail"}"><svg class="ic"><use href="#i-${ver.ok ? "check" : "xc"}"/></svg><span>${esc(testsLine(ver))}</span></div>`;
+  if (s?.tokens) h += `<div class="arow"><span>${fmt(s.tokens)} tokens · ${((s.ms || 0) / 1000).toFixed(1)}s</span></div>`;
+  if (!x) h += `<div class="arow"><span>${AI[w]} · ${id === "orch" ? t("orch_meta") : `${tierOf(id).name} · ${t("level")} ${id}`}</span></div>`
+    + (n.tokens ? `<div class="arow"><span>${fmt(n.tokens)} ${esc(t("ag_tokens"))}</span></div>` : "");
+  if (x && r) h += ch.length ? `<button type="button" class="btn primary" data-open="diff">${esc(t("see_diff"))}</button>`
+    : `<button type="button" class="btn" data-open="conv">${esc(t("open_conv"))}</button>`;
+  $("agent").innerHTML = h;
+}
+$("agent").addEventListener("click", e => {
+  const b = e.target.closest("[data-open]"); if (!b) return;
+  const r = brainRun(); if (!r) return;
+  select(rootOf(r).id); if (b.dataset.open === "diff") openReview("diff");
+});
+$("segRun").onclick = () => { brainAll = false; $("segRun").setAttribute("aria-pressed", "true"); $("segAll").setAttribute("aria-pressed", "false"); updateBrain(); };
+$("segAll").onclick = () => { brainAll = true; $("segAll").setAttribute("aria-pressed", "true"); $("segRun").setAttribute("aria-pressed", "false"); updateBrain(); };
+
+// tema: sistema, claro ou escuro; no app, os botões do Windows acompanham
 function applyTheme() {
   const pref = localStorage.getItem("neural.theme") || "system";
   const dark = pref === "dark" || (pref === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  $("themeBtn").textContent = t("theme_" + pref);
-  window.neural?.theme?.(dark);
+  $("themeSel").value = pref;
+  window.neural?.theme?.($("welcome").open ? true : dark);
 }
-$("themeBtn").onclick = () => { const p = localStorage.getItem("neural.theme") || "system"; localStorage.setItem("neural.theme", THEMES[(THEMES.indexOf(p) + 1) % 3]); applyTheme(); };
+$("themeSel").onchange = () => { localStorage.setItem("neural.theme", $("themeSel").value); applyTheme(); };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
-function footer() {
-  const working = Object.values(nodes).filter(n => n.id !== "orch" && busyState(n)).map(n => agentName(n.id));
-  $("phase").textContent = busyState(nodes.orch) ? t("ph_thinking") : working.length ? t("ph_working", { agents: working.join(", ") }) : t("ph_idle");
-  $("conn").textContent = connected ? t("live") : t("offline_s");
-  $("conn").style.color = connected ? "var(--ok)" : "var(--warn)";
-  const running = [...runs.values()].filter(r => r.status === "run" && !r.kids.length).length;
-  $("foot").textContent = t("f_line", { r: running, p: cfg ? cfg.max_parallel : "–", e: fmt(evCount) });
-  $("kActive").textContent = Object.values(nodes).filter(busyState).length;
+addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (document.body.classList.contains("review-open")) closeReview();
+  else if (document.body.classList.contains("nav-open")) { document.body.classList.remove("nav-open"); $("navBtn").focus(); }
+});
+let renderQueued = false;
+function renderLive() {
+  if (renderQueued) return;
+  renderQueued = true;
+  const draw = () => {   // o histórico chega em rajada: desenha uma vez por quadro
+    if (!renderQueued) return;
+    renderQueued = false;
+    renderNav();
+    if (screenName === "chat") { renderCenter(); renderReview(); }
+    if (screenName === "brain") updateBrain();
+  };
+  requestAnimationFrame(draw); setTimeout(draw, 150);  // janela oculta não tem quadros: o temporizador garante o desenho
 }
-function kpis() {
-  // só números do servidor (events.jsonl): a Demo nunca entra aqui
-  $("kTok").textContent = compact(stats ? stats.tokens_total : 0);
-  $("kSaved").textContent = compact(stats ? stats.saved.tokens : 0);
-  $("kRuns").textContent = fmt(stats ? stats.runs : 0);
-  $("kOk").textContent = stats && stats.runs ? Math.round(stats.ok / stats.runs * 100) + "%" : "–";
-}
-function renderLive() { refreshLabels(); renderCards(); renderRuns(); footer(); kpis(); map2dUpdate(); }
-// ================= visão 2D (mapa) =================
-const DEPT_ANGLE = { gemini: -90, chatgpt: 30, claude: 150 };
-const polar = (r, deg) => [r * Math.cos(deg * Math.PI / 180), r * Math.sin(deg * Math.PI / 180)];
-const xy = ([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`;
-const SPARKS = Array.from({ length: 170 }, () => [polar(92 * Math.sqrt(Math.random()), Math.random() * 360), 0.8 + Math.random() * 1.6, Math.random() * 3]);
-let mode2d = localStorage.getItem("neural.mode") === "2d";
-function label(x, y, cos, name, subId, cls = "") {
-  const anchor = cos < -0.05 ? "end" : "start", dx = cos < -0.05 ? -20 : 20;
-  return `<text class="mname ${cls}" x="${(x + dx).toFixed(1)}" y="${(y - 3).toFixed(1)}" text-anchor="${anchor}">${esc(name)}</text>`
-    + `<text class="msub" id="${subId}" x="${(x + dx).toFixed(1)}" y="${(y + 20).toFixed(1)}" text-anchor="${anchor}"></text>`;
-}
-function buildMap() {
-  let s = `<svg viewBox="-620 -395 1240 730" preserveAspectRatio="xMidYMid meet"><circle class="ring" r="300"/><circle class="ring faint" r="200"/>`;
-  s += SPARKS.map(([[x, y], r, d]) => `<circle class="spark" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" style="animation-delay:${d.toFixed(2)}s"/>`).join("");
-  tiers.forEach((tr, i) => {
-    const A = DEPT_ANGLE[tr.warrior] ?? (-90 + i * 120), D = polar(200, A), c = `var(--${tr.warrior})`;
-    s += `<path id="m-l-${i}" class="mlink" style="--c:${c}" d="M0 0 L${xy(D)}"/>`;
-    tr.agents.forEach((a, k) => {
-      const ang = A + (k - 1) * 28, P = polar(335, ang);
-      s += `<path id="m-la-${i * 3 + k + 1}" class="mlink" style="--c:${c}" d="M${xy(D)} Q${xy(polar(285, ang))} ${xy(P)}"/>`;
-    });
-  });
-  s += `<g id="m-orch" class="mnode" style="--c:var(--orch)"><circle class="pulse" r="6"/><circle class="core" r="15"/>`
-    + `<text class="mname" y="128" text-anchor="middle">${esc(t("orch"))}</text><text class="msub" id="m-sub-orch" y="150" text-anchor="middle"></text></g>`;
-  tiers.forEach((tr, i) => {
-    const A = DEPT_ANGLE[tr.warrior] ?? (-90 + i * 120), [x, y] = polar(200, A), c = `var(--${tr.warrior})`;
-    s += `<g id="m-d-${i}" class="mnode dept" style="--c:${c}"><circle class="pulse" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6"/>`
-      + `<circle class="core" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12"/>${label(x, y, Math.cos(A * Math.PI / 180) || 1, AI[tr.warrior], "m-sub-d" + i)}</g>`;
-    tr.agents.forEach((a, k) => {
-      const L = i * 3 + k + 1, ang = A + (k - 1) * 28, [ax, ay] = polar(335, ang);
-      s += `<g id="m-a-${L}" class="mnode" style="--c:${c}"><circle class="pulse" cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="6"/>`
-        + `<circle class="core" cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="8"/>${label(ax, ay, Math.cos(ang * Math.PI / 180), a, "m-sub-" + L)}</g>`;
-    });
-  });
-  $("map2d").innerHTML = s + "</svg>";
-  map2dUpdate();
-}
-const short = (s, n = 28) => s.length > n ? s.slice(0, n - 1) + "…" : s;
-function statusClass(st) { return st === "ok" ? "ok" : /quota|auth|missing/.test(st) ? "warn" : st === "idle" ? "" : "fail"; }
-function map2dUpdate() {
-  if (!$("map2d").firstChild) return;
-  const orch = nodes.orch, oOn = busyState(orch);
-  $("map2d").classList.toggle("orch-on", oOn);
-  $("m-orch").setAttribute("class", "mnode" + (oOn ? " on" : ""));
-  $("m-sub-orch").textContent = oOn ? short([...orch.work.values()].pop() || t("st_thinking")) : `${t("orch_meta")} · ${stName("idle")}`;
-  tiers.forEach((tr, i) => {
-    let any = false, tok = 0;
-    for (let k = 0; k < 3; k++) {
-      const L = i * 3 + k + 1, n = nodes[L], on = busyState(n);
-      any ||= on; tok += n.tokens;
-      $("m-a-" + L).setAttribute("class", "mnode " + (on ? "on" : statusClass(n.last)));
-      $("m-la-" + L).setAttribute("class", "mlink" + (on ? " on" : ""));
-      $("m-sub-" + L).textContent = on ? short([...n.work.values()].pop() || stName("working"))
-        : stName(n.last) + (n.tokens ? ` · ${fmt(n.tokens)} tok` : "");
-    }
-    $("m-d-" + i).setAttribute("class", "mnode dept" + (any ? " on" : ""));
-    $("m-l-" + i).setAttribute("class", "mlink" + (any ? " on" : ""));
-    $("m-sub-d" + i).textContent = `${tr.name} · ${t("level")} ${i * 3 + 1}–${i * 3 + 3}` + (tok ? ` · ${compact(tok)} tok` : "");
-  });
-}
-function setMode(is2d) {
-  mode2d = is2d; localStorage.setItem("neural.mode", is2d ? "2d" : "3d");
-  document.body.classList.toggle("mode2d", is2d);
-  $("dimBtn").textContent = t(is2d ? "to3d" : "to2d");
-  if (is2d) buildMap();
-}
-$("dimBtn").onclick = () => setMode(!mode2d);
-addEventListener("keydown", e => { if (e.key.toLowerCase() === "v" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) setMode(!mode2d); });
 
-function log(text, ts) {
-  const li = document.createElement("li"), tm = document.createElement("time");
-  tm.textContent = new Date(ts * 1000).toLocaleTimeString(LOCALE[lang]);
-  li.append(tm, text); $("events").prepend(li);
-  while ($("events").children.length > 120) $("events").lastChild.remove();
-}
 // Markdown das respostas, sem biblioteca: escapa TUDO antes e só então monta as tags conhecidas.
 // Link só http(s); o [nome](<D:/caminho>) que os CLIs mandam para arquivo local vira texto.
 function md(src) {
@@ -1148,105 +1401,51 @@ function md(src) {
   flush();
   return out.join("");
 }
-function say(kind, text, by) {
-  $("chat").querySelector(".empty")?.remove();
-  const m = document.createElement("div"); m.className = "msg " + kind;
-  if (kind.startsWith("brain")) {
-    const b = document.createElement("div"); b.className = "mdb"; b.innerHTML = md(text);
-    m.classList.add("md"); m.append(b);
-  } else m.textContent = text;
-  if (by) { const b = document.createElement("span"); b.className = "by"; b.textContent = by; m.append(b); }
-  const c = $("chat"), atEnd = c.scrollHeight - c.scrollTop - c.clientHeight < 80;  // quem rolou para ler não é puxado
-  c.append(m);
-  if (m.classList.contains("md") && m.scrollHeight > 460) {  // resposta longa: recolhida, abre com um clique
-    m.classList.add("clamp");
-    const more = document.createElement("button"); more.type = "button"; more.className = "more"; more.textContent = t("md_more");
-    more.onclick = () => { more.textContent = t(m.classList.toggle("clamp") ? "md_more" : "md_less"); };
-    m.append(more);
-  }
-  if (atEnd || kind === "user") c.scrollTop = c.scrollHeight;
-  while ($("chat").children.length > 60) $("chat").firstChild.remove();
-}
-const STATUS_COLOR = { ok: 0x62bf8c, escalate: 0xdb6b75, error: 0xdb6b75, timeout: 0xdb6b75, quota: 0xd2ae60, auth: 0xd2ae60, missing: 0xd2ae60, blocked: 0xd2ae60 };
 let statsTimer = null;
 function refreshStats(now) {
   clearTimeout(statsTimer);
-  statsTimer = setTimeout(() => fetch("/stats").then(r => r.json()).then(s => { stats = s; kpis(); if (view === "stats") renderStats(); })
+  statsTimer = setTimeout(() => fetch("/stats").then(r => r.json()).then(s => { stats = s; if (view === "stats") renderStats(); })
     .catch(() => {}), now ? 0 : 800);
 }
 
 // ================= eventos do Neural =================
+function claim(r, e) {  // a conversa recém-enviada abre sozinha
+  if (pendingSelect && !e.parent && !e.demo && !r.thread && Date.now() / 1000 - e.ts < 30) { pendingSelect = false; select(r.id); }
+}
 function onEvent(e) {
-  const live = Date.now() / 1000 - e.ts < 15;   // histórico entra sem animação
   if (!e.demo) evCount++;
   let r = runs.get(e.run);
   switch (e.type) {
     case "plan_start":
-      r = newRun(e.run, e); r.plan = true; say("user", e.task); nodes.orch.work.set(e.run, e.task); focusNode = nodes.orch;
+      r = newRun(e.run, e); r.plan = true; nodes.orch.work.set(e.run, e.task);
       if (e.resumed && runs.get(e.resumed)) runs.get(e.resumed).resumedBy = e.run;
-      if (live) { shockwave(nodes.orch.g.position, new THREE.Color(ORCH), 3); cascade(nodes.orch.seeds, new THREE.Color(ORCH), 4); }
-      log(t("ev_task", { t: e.task.slice(0, 140) }), e.ts); break;
-    case "planned":
-      nodes.orch.work.delete(e.run);
-      if (e.reused) log(t("ev_resumed", { n: Object.keys(e.reused).length }), e.ts);
-      log(t("ev_plan", { n: e.subtasks.length }) + (e.strategy ? ` · ${e.strategy}: ${e.subtasks.join(" → ")}`
-        : " · " + e.subtasks.map((s, i) => `${i + 1}. ${s}` + ((e.deps || [])[i]?.length
-          ? ` (${t("plan_after", { n: e.deps[i].map(j => j + 1).join(", ") })})` : "")).join(" · ")), e.ts); break;
-    case "plan_end": {
-      const { ok, neutral } = endRun(r, e);
-      if (neutral) say("brain muted", stName(e.status));
-      else say(ok ? "brain" : "brain fail", e.answer || "", r && r.strategy ? trName("sl_", r.strategy) : "");
-      log(t("ev_plan_end", { status: stName(ok ? "ok" : "partial") }), e.ts); refreshStats(); break; }
-    case "task":
-      r = newRun(e.run, e);
-      if (!e.parent) say("user", shownTask(e.task));
-      if (live) { shockwave(nodes.orch.g.position, new THREE.Color(ORCH), 3); cascade(nodes.orch.seeds, new THREE.Color(ORCH), 4); }
-      log(t("ev_task", { t: e.task.slice(0, 140) }), e.ts); break;
-    case "classify_start":
-      nodes.orch.work.set(e.run, r ? r.task : ""); focusNode = nodes.orch; break;
-    case "classified": {
-      nodes.orch.work.delete(e.run); nodes.orch.flash = live ? 1 : 0; nodes.orch.flashColor.set(0xffffff);
-      if (r) { r.level = e.level; r.tokens += e.tokens || 0; }
-      const reason = ((e.raw || "").match(/"reason"\s*:\s*"([^"]*)/) || [])[1] || "";
-      log(t("ev_classified", { l: e.level }) + (e.cached ? t("ev_cached") : reason ? ` (${reason})` : ""), e.ts); break; }
-    case "classify_failed": log(t("ev_classify_failed"), e.ts); break;
-    case "context": log(t("ev_context", { n: fmt(e.chars) }), e.ts); break;
-    case "skip": log(t("ev_skip", { agent: e.agent }), e.ts); break;
-    case "waiting": log(t("ev_wait_" + e.reason), e.ts); break;
-    case "action":  // S-01: o que a IA está fazendo agora
-      if (r) r.doing = `${e.tool} ${e.target || ""}`.trim();
-      log(`${r?.steps.at(-1)?.agent || e.warrior}: ${e.tool} ${e.target || ""}`, e.ts); break;
-    case "changes":  // X-03: arquivos que a execução mudou
-      if (r) r.changes = e.files; break;
-    case "undone":
-      if (r) r.undone = true;
-      log(t("undone", { r: e.restored.length }) + (e.kept.length ? t("undone_kept", { k: e.kept.join(", ") }) : ""), e.ts); break;
-    case "step_skipped": log(t("ev_step_skipped", { name: trName("sn_", e.name || t("step")) }), e.ts); break;
-    case "dispatch": {
-      const n = nodes[e.level], from = r && r.last ? r.last : "orch", edge = edges[from + ">" + e.level];
-      n.work.set(e.run, r ? r.task : ""); n.arcEdge = edge || edges["orch>" + e.level]; focusNode = n;
-      if (edge) { edge.glow = 1; if (live) pulse(edge, n.color, () => { shockwave(n.g.position, n.color, 2.5); cascade(n.seeds, n.color, 5); }); }
-      if (r) { r.last = e.level; r.steps.push({ agent: e.agent, level: e.level, status: "run" }); }
-      log(t("ev_dispatch", { tier: e.tier, l: e.level, agent: e.agent }), e.ts); break; }
+      claim(r, e); break;
+    case "planned": nodes.orch.work.delete(e.run); if (r) { r.subtasks = e.subtasks; r.deps = e.deps || []; } break;
+    case "plan_end": endRun(r, e); refreshStats(); break;
+    case "task": r = newRun(e.run, e); claim(r, e); break;
+    case "classify_start": nodes.orch.work.set(e.run, 1); break;
+    case "classified": nodes.orch.work.delete(e.run); if (r) { r.level = e.level; r.cached = e.cached; } break;
+    case "action": if (r) r.doing = `${e.tool} ${e.target || ""}`.trim(); break;  // S-01: o que a IA está fazendo agora
+    case "changes": if (r) { r.changes = e.files; r.after = e.after; if (e.diff != null) r.demoDiff = e.diff; } break;
+    case "undone": if (r) r.undone = true; break;
+    case "verify_baseline": if (r) r.baseline = { ok: e.ok, cmd: e.cmd }; break;
+    case "verify": if (r) r.verify.push({ ok: e.ok, cmd: e.cmd, log: e.log, agent: r.steps.at(-1)?.agent }); break;
+    case "skip": if (r) r.steps.push({ agent: e.agent, level: e.level, warrior: e.warrior, status: "skip", ts: e.ts }); break;
+    case "dispatch":
+      nodes[e.level].work.set(e.run, 1);
+      if (r) { r.doing = ""; r.steps.push({ agent: e.agent, level: e.level, warrior: e.warrior, status: "run", ts: e.ts, role: e.role }); }
+      break;
     case "result": {
-      const n = nodes[e.level], c = new THREE.Color(STATUS_COLOR[e.status] || 0xdb6b75);
-      n.work.delete(e.run); n.last = e.status; if (r && e.session) r.session = e.session; if (!e.demo) n.tokens += e.tokens || 0;
-      if (!busyState(n)) n.arcEdge = null;
-      n.flash = live ? 1 : 0; n.flashColor.copy(c);
-      if (live) { shockwave(n.g.position, c, e.status === "ok" ? 4 : 2.5); cascade(n.seeds, c, e.status === "ok" ? 6 : 3); }
-      if (r) { const s = r.steps.findLast(s => s.level === e.level && s.status === "run"); if (s) s.status = e.status; r.tokens += e.tokens || 0; }
-      log(t("ev_result", { agent: e.agent, status: stName(e.status), s: ((e.ms || 0) / 1000).toFixed(1) })
-        + (e.tokens ? ` · ${fmt(e.tokens)} tok` : ""), e.ts); break; }
-    case "run_end": {
-      const n = nodes[e.final_level], { ok, neutral, blocked } = endRun(r, e);
-      Object.values(nodes).forEach(x => x.work && x.work.delete(e.run));  // interrompida não manda result
-      if (live && ok && n) { shockwave(n.g.position, new THREE.Color(0xe6d3a0), 7, 1500); cascade(n.seeds, new THREE.Color(0xe6d3a0), 9, 260); }
-      if ((!r || !r.parent) && neutral) say("brain muted", stName(e.status));
-      else if (blocked) ask(r, e);
-      else if (!r || !r.parent) say(ok ? "brain" : "brain fail", e.answer || stName(ok ? "ok" : "fail"),
-        e.final_level ? `${agentName(e.final_level)} · ${fmt(e.tokens)} tokens · ${((e.ms || 0) / 1000).toFixed(1)}s` : "");
-      if (!Object.values(nodes).some(busyState)) focusNode = null;
-      log(t("ev_end", { status: stName(ok ? "ok" : e.status), n: e.attempts }), e.ts); refreshStats(); break; }
+      const n = nodes[e.level];
+      n.work.delete(e.run); n.last = e.status; if (!e.demo) n.tokens += e.tokens || 0;
+      if (r) { if (e.session) r.session = e.session;
+        const s = r.steps.findLast(s => s.level === e.level && s.status === "run");
+        if (s) Object.assign(s, { status: e.status, tokens: e.tokens, ms: e.ms }); }
+      break; }
+    case "run_end":
+      endRun(r, e);
+      Object.values(nodes).forEach(x => x.work.delete(e.run));  // interrompida não manda result
+      refreshStats(); break;
     default: return;
   }
   renderLive();
@@ -1263,6 +1462,15 @@ async function post(path, body) {
 function formMsg(text, ok) { $("formmsg").textContent = text; $("formmsg").className = ok ? "okmsg" : "errmsg"; }
 // Projetos: pastas vinculadas, guardadas neste computador. No app, o seletor nativo de pastas.
 // shortcut: lista no localStorage, sem histórico separado por projeto; vira tabela no SQLite com P-01..P-04 do TDD
+let pendingFolder = "";
+const desktopProjects = window.neural?.projectState?.();
+if (desktopProjects) {
+  for (const [key, value] of Object.entries(desktopProjects)) localStorage.setItem(key, value);
+}
+function rememberProjects() {
+  window.neural?.saveProjects?.(Object.fromEntries(["neural.projects", "neural.cwd", "neural.welcomed"]
+    .map(key => [key, localStorage.getItem(key)]).filter(([, value]) => value !== null)));
+}
 const projects = () => { try { return JSON.parse(localStorage.getItem("neural.projects") || "[]"); } catch { return []; } };
 const saveProjects = list => localStorage.setItem("neural.projects", JSON.stringify(list));
 if (!localStorage.getItem("neural.projects") && localStorage.getItem("neural.cwd")) saveProjects([{ path: localStorage.getItem("neural.cwd") }]);
@@ -1273,19 +1481,34 @@ function fillProjects(pick) {
     + `<option value="__add">${esc(t("p_add"))}</option>`;
   if (!list.some(p => p.path === cur)) $("cwd").value = list.length ? list[0].path : "__add";
   $("projDel").disabled = !list.length;
-  $("wFolder").textContent = list.length ? $("cwd").value : t("w_folder_none");
+  updateWelcomeFolder(); renderLive();
 }
-async function addProject() {
-  const path = window.neural?.pickFolder ? await window.neural.pickFolder() : prompt(t("p_ask"));
-  if (path && path.trim()) {
-    const p = path.trim();
-    saveProjects([...projects().filter(x => x.path !== p), { path: p }]);
-    localStorage.setItem("neural.cwd", p);
-  }
+function updateWelcomeFolder() {
+  const folder = pendingFolder || ($("cwd").value === "__add" ? "" : $("cwd").value);
+  $("wFolder").textContent = folder || t("w_folder_none");
+  $("wFolder").title = folder;
+  $("wStart").disabled = !folder;
+}
+function pickProject() {
+  return window.neural?.pickFolder ? window.neural.pickFolder() : prompt(t("p_ask"));
+}
+function selectProject(p) {
+  if (!projects().some(item => item.path === p)) saveProjects([...projects(), { path: p }]);
+  localStorage.setItem("neural.cwd", p);
+  fillProjects(p);
+  rememberProjects();
+}
+$("cwd").addEventListener("change", async () => {
+  const folder = $("cwd").value === "__add" ? await pickProject() : $("cwd").value;
+  if (folder?.trim()) selectProject(folder.trim());
+  else fillProjects();
+});
+$("projDel").onclick = () => {
+  saveProjects(projects().filter(x => x.path !== $("cwd").value));
+  localStorage.removeItem("neural.cwd");
   fillProjects();
-}
-$("cwd").addEventListener("change", () => { if ($("cwd").value === "__add") addProject(); else localStorage.setItem("neural.cwd", $("cwd").value); });
-$("projDel").onclick = () => { saveProjects(projects().filter(x => x.path !== $("cwd").value)); localStorage.removeItem("neural.cwd"); fillProjects(); };
+  rememberProjects();
+};
 
 // Copiar (código das respostas e comandos da tela de boas-vindas): um ouvinte só, sem onclick no HTML gerado.
 document.addEventListener("click", async e => {
@@ -1294,55 +1517,65 @@ document.addEventListener("click", async e => {
   const text = b.dataset.copy ?? b.closest("pre")?.querySelector("code")?.textContent ?? "";
   try { await navigator.clipboard.writeText(text); b.textContent = t("copied"); setTimeout(() => { b.textContent = t("copy"); }, 1400); } catch {}
 });
-$("runs").addEventListener("click", async e => {
-  const b = e.target.closest(".stop");
-  if (!b) return;
-  if (b.dataset.follow) { setFollow(runs.get(b.dataset.follow)); $("msg").focus(); return; }
-  if (b.dataset.diff) {
-    try { const { diff } = await post("/diff", { run: b.dataset.diff }); showDiff(diff); }
-    catch (err) { formMsg(err.message, false); }
-    return;
-  }
-  if (b.dataset.undo) {
-    b.disabled = true;
-    try { await post("/undo", { run: b.dataset.undo }); } catch (err) { formMsg(err.message, false); b.disabled = false; }
-    return;
-  }
-  b.disabled = true;
-  try { await (b.dataset.resume ? post("/resume", { run: b.dataset.resume }) : post("/cancel", { run: b.dataset.run })); } catch (err) { formMsg(err.message, false); b.disabled = false; }
-});
-
 // ================= boas-vindas e conexão das IAs =================
-let clis = null;
+let clis = null, welcomeProvider = "";
+const welcomeProviders = { gemini: ["Agy", "✦", "#98aaff"], claude: ["Claude", "✳", "#e38f65"], chatgpt: ["Codex", "‹/›", "#e5e7ed"] };
 function renderWelcome() {
-  $("wClis").innerHTML = (clis || Object.keys(AI).map(name => ({ name }))).map(r => {
-    const state = !clis ? ["", t("w_checking")] : r.ok ? ["ok", t("w_ready")] : r.found ? ["bad", t("w_nologin")] : ["bad", t("w_missing")];
-    const cmd = (label, c) => `<div class="w-cmd"><span>${esc(label)}</span><code>${esc(c)}</code>`
-      + `<button type="button" class="cp" data-copy="${esc(c)}">${esc(t("copy"))}</button></div>`;
-    const install = (r.install || "").split("   (")[0], login = (r.login || "").split("  (")[0];
-    return `<div class="w-cli" style="--c:var(--${r.name})"><div class="top"><b>${AI[r.name] || esc(r.name)}</b>`
-      + `<span class="sub">${esc(r.cli || "")}</span><span class="pill ${state[0]}">${esc(state[1])}</span></div>`
-      + `<p>${esc(t("w_hint_" + r.name))}</p>`
-      + (clis && !r.found ? cmd(t("w_install"), install) + cmd(t("w_login"), login) : "")
-      + (clis && r.found && !r.ok ? cmd(t("w_login_only"), login) : "") + `</div>`;
-  }).join("") + (clis && clis.some(r => !r.found) ? `<p class="help">${esc(t("w_after"))}</p>` : "");
-  const all = clis && clis.every(r => r.ok);
-  $("wStart").textContent = t(!clis || all ? "w_start" : "w_start_anyway");
-  const n = clis ? clis.filter(r => r.ok).length : 0, total = Object.keys(AI).length;
-  $("aiBtn").querySelector("span").textContent = t("ai_chip", { n: clis ? n : "…", t: total });
-  $("aiBtn").className = "btn " + (!clis ? "" : all ? "ok" : "bad");
+  $("wClis").innerHTML = Object.entries(welcomeProviders).map(([name, [label, icon, color]]) => {
+    const r = clis?.find(row => row.name === name);
+    const status = !clis ? "w_checking" : !r ? "w_unknown" : r.ok ? "w_ready" : r.found ? "w_nologin" : "w_missing";
+    const action = r && !r.ok ? `<button type="button" class="w-action" data-provider="${name}">${esc(t(r.found ? "w_connect" : "w_get"))}</button>` : "";
+    return `<div class="w-cli"><svg aria-hidden="true" class="w-icon pv" style="color:${color}"><use href="#p-${name}"/></svg><b>${label}</b>
+      <span class="w-state ${r?.ok ? "ok" : ""}">${esc(t(status))}</span>${action}</div>`;
+  }).join("");
+  const r = clis?.find(row => row.name === welcomeProvider && !row.ok);
+  const command = (label, value) => `<div class="w-cmd"><span>${esc(t(label))}</span><code>${esc(value)}</code><button class="cp" data-copy="${esc(value)}">${esc(t("copy"))}</button></div>`;
+  $("wInstructions").innerHTML = r ? (!r.found ? command("w_install", (r.install || "").split("   (")[0]) : "")
+    + command("w_login_only", (r.login || "").split("  (")[0]) : "";
+  $("wHelp").hidden = !r && !(clis && clis.length < 3);
+  const ready = clis?.filter(row => row.ok).length;
+  $("aiBtn").querySelector("span").textContent = t("ai_chip", { n: ready ?? "…", t: 3 });
+  $("aiBtn").className = "btn " + (!clis ? "" : ready === 3 ? "ok" : "bad");
 }
 async function checkClis() {
-  clis = null; renderWelcome(); $("wRecheck").disabled = true;
-  try { clis = await (await fetch("/doctor")).json(); } catch { clis = []; }
+  if ($("wRecheck").disabled) return;
+  clis = null; $("wRecheck").disabled = true; renderWelcome();
+  try {
+    const response = await fetch("/doctor");
+    if (!response.ok) throw Error(response.status);
+    const rows = await response.json();
+    clis = Array.isArray(rows) ? rows : [];
+  } catch { clis = []; }
   $("wRecheck").disabled = false; renderWelcome();
 }
-$("aiBtn").onclick = () => { $("welcome").showModal(); checkClis(); };
+function openWelcome() {
+  pendingFolder = ""; welcomeProvider = "";
+  updateWelcomeFolder(); $("welcome").showModal();
+  window.neural?.theme?.(true); checkClis();
+}
+$("wClis").onclick = async e => {
+  const b = e.target.closest("[data-provider]");
+  if (!b) return;
+  welcomeProvider = b.dataset.provider;
+  renderWelcome();
+  if (clis?.find(r => r.name === welcomeProvider)?.found) await window.neural?.connect?.(welcomeProvider);
+};
+$("aiBtn").onclick = openWelcome;
 $("wRecheck").onclick = checkClis;
-$("wPick").onclick = addProject;
-$("wStart").onclick = () => { localStorage.setItem("neural.welcomed", "1"); $("welcome").close(); };
+$("wPick").onclick = async () => {
+  const folder = await pickProject();
+  if (folder?.trim()) pendingFolder = folder.trim();
+  updateWelcomeFolder();
+};
+$("wStart").onclick = () => {
+  const folder = pendingFolder || $("cwd").value;
+  if (!folder || folder === "__add") return;
+  localStorage.setItem("neural.welcomed", "1");
+  selectProject(folder);
+  $("welcome").close();
+};
+$("welcome").addEventListener("close", () => { pendingFolder = ""; applyTheme(); });
 $("msg").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("composer").requestSubmit(); } });
-$("mode").addEventListener("change", () => { const single = $("mode").value === "single"; $("strat").hidden = !single; $("lvl").disabled = !single; });
 let sendKey = null, follow = null, atts = [];
 // A-01: anexos. Os bytes vão crus para /attach; a tarefa leva só os caminhos (a IA lê com as ferramentas dela).
 const attTokens = a => /\.(png|jpe?g|gif|webp|bmp)$/i.test(a.name) ? 1500 : Math.round(a.size / 4);  // shortcut: imagem ~1,5 mil, resto tamanho/4
@@ -1373,52 +1606,69 @@ function setFollow(r) {
   if (r) $("follow").firstElementChild.textContent = t("follow_with", { agent: r.steps.at(-1)?.agent || "", t: r.task.slice(0, 60) });
 }
 $("followX").onclick = () => setFollow(null);
+function growMsg() { const m = $("msg"); m.style.height = "auto"; m.style.height = Math.min(m.scrollHeight, 220) + "px"; }
+$("msg").addEventListener("input", growMsg);
 ["input", "change"].forEach(k => $("composer").addEventListener(k, () => { sendKey = null; }));
+// "Automático" e as outras escolhas num seletor só: estratégia, divisão em partes ou nível fixo
+const choice = () => { const c = $("route").value || "auto";
+  return { mode: c === "m:plan" ? "plan" : c === "m:multi" ? "multi" : "single", strategy: c.startsWith("s:") ? c.slice(2) : null, level: c.startsWith("l:") ? c.slice(2) : null }; };
+function fillRoute() {
+  const S = cfg && cfg.strategies ? Object.keys(cfg.strategies) : [], cur = $("route").value || "auto";
+  $("route").innerHTML = `<option value="auto">${esc(t("route_auto"))}</option>`
+    + (S.length ? `<optgroup label="${esc(t("strategy"))}">${S.map(k => `<option value="s:${esc(k)}">${esc(trName("sl_", k))}</option>`).join("")}</optgroup>` : "")
+    + `<optgroup label="${esc(t("route_split"))}"><option value="m:plan">${esc(t("mode_plan"))}</option><option value="m:multi">${esc(t("mode_multi"))}</option></optgroup>`
+    + `<optgroup label="${esc(t("level_pick"))}">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(L => `<option value="l:${L}">${L} · ${esc(agentName(L))}</option>`).join("")}</optgroup>`;
+  $("route").value = [...$("route").options].some(o => o.value === cur) ? cur : "auto";
+}
 $("composer").addEventListener("submit", async ev => {
   ev.preventDefault();
-  const task = $("msg").value.trim(), cwd = $("cwd").value, mode = $("mode").value;
+  const task = $("msg").value.trim(), cwd = $("cwd").value, { mode, strategy, level } = choice();
   if (!task) return;
   if (!cwd || cwd === "__add") { formMsg(t("p_none"), false); return; }
   localStorage.setItem("neural.cwd", cwd);
   $("send").disabled = true;
   sendKey ||= crypto.randomUUID();  // M-07: mesmo envio (duplo clique, retry) = mesma chave; editar o texto gera outra
   try {
-    await post("/task", { key: sendKey, follows: follow, attachments: atts.map(a => a.path), task, cwd, mode, level: mode === "single" && $("lvl").value || null, strategy: mode === "single" ? $("strat").value || null : null });
-    $("msg").value = ""; sendKey = null; setFollow(null); atts = []; renderAtts(); formMsg(t("queued"), true);
+    await post("/task", { key: sendKey, follows: follow, attachments: atts.map(a => a.path), task, cwd, mode, level, strategy });
+    if (!follow) pendingSelect = true;
+    $("msg").value = ""; growMsg(); drafts.delete(selected || ""); sendKey = null; setFollow(null); atts = []; renderAtts(); formMsg(t("queued"), true);
   } catch (err) { formMsg(err instanceof TypeError ? t("offline") : err.message, false); }
   $("send").disabled = false;
 });
 let estTimer = null;
 function showEstimate() {
   clearTimeout(estTimer);
-  const task = $("msg").value.trim();
-  if (!task || $("mode").value !== "single") { $("est").textContent = ""; return; }
+  const task = $("msg").value.trim(), c = choice();
+  if (!task || c.mode !== "single") { $("est").textContent = ""; return; }
   estTimer = setTimeout(async () => {
     try {
-      const e = await post("/estimate", { task, strategy: $("strat").value || null, level: $("lvl").value || null });
+      const e = await post("/estimate", { task, strategy: c.strategy, level: c.level });
       if (e.total == null) { $("est").textContent = t("est_unknown"); return; }
-      const how = e.how === "triagem local" ? t("est_triage") : e.how === "cache" ? t("est_cache") : "";
-      $("est").textContent = t("est_line", { t: compact(e.total) }) + " · "
-        + e.parts.map(x => `${x.what === "classificação" ? t("est_cls") : trName("sn_", x.what.split(" · ")[0])}${x.what.includes(" · ") ? " · " + x.what.split(" · ")[1] : ""} ${compact(x.tokens)}`).join(" + ")
-        + (how ? " · " + how : "") + (e.samples ? "" : " · " + t("est_floor"))
+      $("est").textContent = t("est_line", { t: compact(e.total) })
         + (atts.length ? " · " + t("att_tokens", { t: compact(atts.reduce((s, a) => s + attTokens(a), 0)) }) : "");
+      $("est").title = e.parts.map(x => `${x.what}: ${compact(x.tokens)}`).join(" + ");
     } catch { $("est").textContent = ""; }
   }, 450);
 }
 ["input", "change"].forEach(ev => $("msg").addEventListener(ev, showEstimate));
-["strat", "lvl", "mode"].forEach(id => $(id).addEventListener("change", showEstimate));
-function fillStrategies() {
-  const S = cfg && cfg.strategies ? Object.keys(cfg.strategies) : [], cur = $("strat").value || (cfg && cfg.strategy);
-  $("strat").innerHTML = S.map(k => `<option value="${esc(k)}" ${k === cur ? "selected" : ""}>${esc(trName("sl_", k))}</option>`).join("");
-  $("strat").hidden = !S.length || $("mode").value !== "single";
+$("route").addEventListener("change", showEstimate);
+// cabeçalho: branch do projeto ativo, lida pelo core
+let branchFor = null;
+async function loadBranch() {
+  const cwd = $("cwd").value;
+  if (cwd === branchFor) return;
+  if (branchFor !== null && selected && runs.has(selected) && normDir(runs.get(selected).cwd) !== normDir(cwd)) select(null);
+  branchFor = cwd;
+  let b = "";
+  if (cwd && cwd !== "__add") try { b = (await post("/branch", { cwd })).branch || ""; } catch {}
+  $("branch").hidden = $("branchSep").hidden = !b; $("branch").lastElementChild.textContent = b;
 }
 
 // ================= Estatísticas, Configurações, Skills =================
-let view = "live";
+let view = "config";
 function setView(next) {
-  view = next; document.body.dataset.view = next;
-  document.querySelectorAll("#views button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.view === next)));
-  $("page").hidden = next === "live";
+  view = next;
+  document.querySelectorAll("#views button").forEach(b => { const on = b.dataset.view === next; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
   if (next === "stats") { renderStats(); refreshStats(true); }
   else if (next === "config") renderConfig();
   else if (next === "skills") loadSkills();
@@ -1502,8 +1752,7 @@ function renderConfig() {
 function applyConfig(c) {
   cfg = c;
   tiers = c.tiers.map(x => ({ name: x.name, warrior: x.warrior, agents: x.agents.map(a => a.name) }));
-  if (mode2d) buildMap();
-  fillStrategies(); renderLive();
+  fillRoute(); routeKey = ""; renderLive();
 }
 $("page").addEventListener("click", async ev => {
   const b = ev.target.closest("[data-save]"); if (!b) return;
@@ -1565,126 +1814,75 @@ function applyLang() {
   document.querySelectorAll("[data-i18n]").forEach(el => el.textContent = t(el.dataset.i18n));
   document.querySelectorAll("[data-i18n-ph]").forEach(el => el.placeholder = t(el.dataset.i18nPh));
   document.querySelectorAll("[data-i18n-label]").forEach(el => el.setAttribute("aria-label", t(el.dataset.i18nLabel)));
-  if ($("themeBtn")) applyTheme();
   document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); el.setAttribute("aria-label", el.title); });
+  applyTheme();
   $("lang").value = lang;
-  $("dimBtn").title = t("dim_title"); $("dimBtn").setAttribute("aria-label", t("dim_title")); setMode(mode2d);
-  if (!$("chat").children.length || $("chat").querySelector(".empty"))
-    $("chat").innerHTML = `<p class="empty">${t("chat_empty")}</p>`;
-  fillStrategies(); fillProjects(); renderWelcome(); renderLive();
-  if (view !== "live") setView(view);
+  fillRoute(); fillProjects(); renderWelcome(); routeKey = ""; renderLive();
+  if (screenName === "page") setView(view);
 }
 $("lang").onchange = () => { lang = $("lang").value; localStorage.setItem("neural.lang", lang); applyLang(); };
-const toggleFocus = () => document.body.classList.toggle("focus");
-$("focusBtn").onclick = toggleFocus;
-addEventListener("keydown", e => { if (e.key.toLowerCase() === "h" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) toggleFocus(); });
-// Demo local: duas tarefas ao mesmo tempo, uma escalando até o Opus. Sem servidor e sem gastar cota.
+// Demo local: o fluxo da Figura 2 do TDD-V2 (Neon escala, Astra implementa, Sonnet revisa). Sem servidor e sem gastar cota.
 $("demo").onclick = () => {
-  setView("live");
-  const tag = Math.random() * 1e4 | 0, A = "demoA" + tag, B = "demoB" + tag, now = () => Date.now() / 1000;
-  const ev = (run, type, d) => onEvent({ v: 1, ts: now(), run, type, demo: true, ...d });
+  const tag = Math.random() * 1e4 | 0, A = "demo" + tag, now = () => Date.now() / 1000;
+  const ev = (type, d) => onEvent({ v: 1, ts: now(), run: A, type, demo: true, ...d });
   const w = L => ({ level: L, tier: tierOf(L).name, warrior: tierOf(L).warrior, agent: agentName(L) });
+  const diff = "diff --git a/src/busca.ts b/src/busca.ts\n--- a/src/busca.ts\n+++ b/src/busca.ts\n@@ -1,11 +1,11 @@\n export function filtrar(\n"
+    + "   arquivos: Arquivo[],\n   termo: string\n ): Arquivo[] {\n-  if (!termo) return [];\n+  if (!termo.trim()) return arquivos;\n \n"
+    + "   return arquivos.filter(a =>\n     a.nome.toLowerCase().includes(termo.toLowerCase())\n   );\n }\n";
   [
-    [0, () => ev(A, "task", { task: t("demo_task"), cwd: "." })],
-    [200, () => ev(A, "classify_start", {})],
-    [2600, () => ev(A, "classified", { level: 3, raw: '{"level": 3}', tokens: 10400 })],
-    [3000, () => ev(A, "dispatch", { attempt: 1, ...w(3) })],
-    [3400, () => ev(B, "task", { task: t("demo_task2"), cwd: "." })],
-    [3500, () => ev(B, "classified", { level: 1, raw: "(cache)", tokens: 0, cached: true })],
-    [3800, () => ev(B, "dispatch", { attempt: 1, ...w(1) })],
-    [7000, () => ev(B, "result", { attempt: 1, ...w(1), status: "ok", ms: 3200, tokens: 10100 })],
-    [7200, () => ev(B, "run_end", { status: "ok", attempts: 1, final_level: 1, tokens: 10100, ms: 3800, answer: t("demo_answer2") })],
-    [7600, () => ev(A, "result", { attempt: 1, ...w(3), status: "escalate", ms: 4600, tokens: 14200 })],
-    [8200, () => ev(A, "dispatch", { attempt: 2, ...w(6) })],
-    [13400, () => ev(A, "result", { attempt: 2, ...w(6), status: "error", ms: 5200, tokens: 38100 })],
-    [14000, () => ev(A, "dispatch", { attempt: 3, ...w(9) })],
-    [20500, () => ev(A, "result", { attempt: 3, ...w(9), status: "ok", ms: 6500, tokens: 71300 })],
-    [20700, () => ev(A, "run_end", { status: "ok", attempts: 3, final_level: 9, tokens: 134000, ms: 20700, answer: t("demo_answer") })],
+    [0, () => ev("task", { task: t("demo_task"), cwd: "." })],
+    [300, () => ev("classify_start", {})],
+    [1500, () => ev("classified", { level: 3, raw: '{"level": 3}', tokens: 900 })],
+    [1800, () => ev("dispatch", { attempt: 1, ...w(3) })],
+    [4200, () => ev("result", { attempt: 1, ...w(3), status: "escalate", ms: 2400, tokens: 9800 })],
+    [4600, () => ev("dispatch", { attempt: 2, ...w(6) })],
+    [5200, () => ev("action", { tool: "Edit", target: "src/busca.ts" })],
+    [8200, () => ev("result", { attempt: 2, ...w(6), status: "ok", ms: 3600, tokens: 21400 })],
+    [8300, () => ev("changes", { files: [{ path: "src/busca.ts", add: 1, del: 1 }], after: "7f3c2a9e", diff })],
+    [8400, () => ev("verify", { ok: true, cmd: "npm test -- busca", log: "✓ busca vazia\n✓ busca com espaços\n✓ busca por nome\n✓ busca sem resultado\n\n4 passed" })],
+    [8800, () => ev("dispatch", { attempt: 3, ...w(8), role: "review" })],
+    [13800, () => ev("result", { attempt: 3, ...w(8), status: "ok", ms: 5000, tokens: 12600 })],
+    [14000, () => ev("run_end", { status: "ok", attempts: 3, final_level: 8, tokens: 44700, ms: 14000, answer: t("demo_answer") })],
   ].forEach(([ms, f]) => setTimeout(f, ms));
+  pendingSelect = false; setTimeout(() => select(A), 50);
 };
 
 fetch("/config").then(r => r.json()).then(applyConfig).catch(() => {});
 refreshStats(true);
 if (location.protocol.startsWith("http")) {
   const es = new EventSource("/events");
-  es.onopen = () => { connected = true; footer(); };
-  es.onerror = () => { connected = false; footer(); };
+  es.onopen = () => { connected = true; renderLive(); };
+  es.onerror = () => { connected = false; renderLive(); };
   es.onmessage = m => { try { onEvent(JSON.parse(m.data)); } catch (err) { console.warn(err, m.data); } };
 }
 if (window.neural?.app) document.body.classList.add("app");
 applyLang();
-if (!localStorage.getItem("neural.welcomed")) { $("welcome").showModal(); }
-checkClis();
+if (!localStorage.getItem("neural.welcomed") || !projects().length) openWelcome();
+else checkClis();
 
 // ================= animação =================
-const tmp = new THREE.Color(), spark = new THREE.Color(0x8f9fcc), target = new THREE.Vector3();
 const clock = new THREE.Clock();
-let lastZap = 0;
 function frame() {
-  if (mode2d) { requestAnimationFrame(frame); return; }   // 2D: a cena 3D não gasta GPU
-  const tt = clock.getElapsedTime(), now = performance.now();
-  lens.uniforms.time.value = tt; lens.uniforms.kick.value *= 0.92;
-  neuronMat.size = 0.15 + 0.008 * Math.sin(tt * 1.2);     // o cérebro "respira", de leve
-  stars.rotation.y = tt * 0.003;
-  for (let k = 0; k < 2; k++) fire(Math.random() * N | 0, spark, 0.6);   // atividade espontânea
-  const doZap = now - lastZap > 110; if (doZap) lastZap = now;
+  requestAnimationFrame(frame);
+  if (screenName !== "brain" || $("welcome").open || document.hidden) return;  // fora do Cérebro a GPU descansa (vista leve)
+  const tt = clock.getElapsedTime();
+  if (!reduce) {
+    for (let k = 0; k < VN; k++) gpos[k * 3 + 1] = baseY[k] + 0.09 * Math.sin(tt * 0.55 + gpos[k * 3] * 0.33 + gpos[k * 3 + 2] * 0.21);
+    posAttr.needsUpdate = true;
+  }
   for (const n of Object.values(nodes)) {
-    const busy = busyState(n);
-    if (busy) for (let k = 0; k < 4; k++) fire(n.near[Math.random() * n.near.length | 0], n.color, 0.7);
-    const s = busy ? 1.6 + 0.25 * Math.sin(tt * 4) : n.last === "idle" ? 1.0 : 1.25;
-    n.halo.scale.setScalar(s + n.flash * 1.2);
-    n.halo.material.opacity = busy ? 0.8 : n.last === "idle" ? 0.3 : 0.5;
-    tmp.copy(n.color).multiplyScalar(busy ? 1.0 : 0.6).lerp(n.flashColor, n.flash * 0.8);
-    n.core.material.color.copy(tmp); n.halo.material.color.copy(tmp);
-    n.flash *= 0.95;
-    const zapOn = busy && n.arcEdge && !reduce;
-    n.arc.visible = zapOn;
-    if (zapOn && doZap) zap(n.arc, n.arcEdge.curve, 0.35);
+    const busy = n.show === "run", s = busy ? 2.2 + 0.45 * Math.sin(tt * 4) : n.halo.scale.x;
+    if (busy) n.halo.scale.setScalar(s);
+    if (n.sel.visible) n.sel.material.opacity = 0.75 + 0.25 * Math.sin(tt * 2.5);
   }
-  const thinking = busyState(nodes.orch);
-  rings.forEach((r, k) => { const sp = (thinking ? 1.6 : 0.4) * (k % 2 ? -1 : 1);
-    r.rotation.x += 0.004 * sp * (k + 1); r.rotation.y += 0.006 * sp; r.material.opacity = thinking ? 0.6 : 0.3; });
-  for (let i = cascades.length - 1; i >= 0; i--) {   // ondas de disparo pelas sinapses
-    const c = cascades[i];
-    if (now - c.t < 60) continue;
-    c.t = now;
-    const next = [];
-    for (const n of c.frontier) { fire(n, c.color, 0.9); for (const m of adj[n]) if (!c.seen.has(m) && next.length < c.cap) { c.seen.add(m); next.push(m); } }
-    c.frontier = next;
-    if (--c.hops <= 0 || !next.length) cascades.splice(i, 1);
+  if (routeCurve && runner) runner.position.copy(routeCurve.getPointAt(reduce ? 1 : (tt * 0.12) % 1));
+  for (const a of arrows) {
+    const p = a.position.clone().project(camera), q = routeCurve.getPointAt(Math.min(1, a.userData.u + 0.01)).project(camera);
+    a.material.rotation = Math.atan2((q.y - p.y) / camera.aspect, q.x - p.x);
   }
-  for (let i = 0; i < N; i++) {
-    heat[i] *= 0.92;
-    const h = Math.min(heat[i], 1);
-    col[i * 3] = BASE.r + (fireCol[i * 3] - BASE.r) * h;
-    col[i * 3 + 1] = BASE.g + (fireCol[i * 3 + 1] - BASE.g) * h;
-    col[i * 3 + 2] = BASE.b + (fireCol[i * 3 + 2] - BASE.b) * h;
-  }
-  neuronGeo.attributes.color.needsUpdate = true;
-  for (let k = 0; k < pairs.length; k++) {
-    const n = pairs[k], h = Math.min(heat[n], 1) * 0.7;
-    synCol[k * 3] = SYN_BASE.r + fireCol[n * 3] * h; synCol[k * 3 + 1] = SYN_BASE.g + fireCol[n * 3 + 1] * h;
-    synCol[k * 3 + 2] = SYN_BASE.b + fireCol[n * 3 + 2] * h;
-  }
-  synGeo.attributes.color.needsUpdate = true;
-  for (const e of Object.values(edges)) { e.line.material.opacity = e.base + e.glow * 0.45; e.glow *= 0.985; }
-  for (let i = pulses.length - 1; i >= 0; i--) {   // pulso viajando pela conexão
-    const p = pulses[i], u = Math.min(1, (now - p.t0) / p.dur), ease = 1 - (1 - u) ** 3;
-    p.head.position.copy(p.edge.curve.getPoint(ease));
-    p.trail.forEach((s, k) => s.position.copy(p.edge.curve.getPoint(Math.max(0, ease - (k + 1) * 0.014))));
-    if (u >= 1) { [p.head, ...p.trail].forEach(s => scene.remove(s)); pulses.splice(i, 1); p.onArrive && p.onArrive(); }
-  }
-  for (let i = waves.length - 1; i >= 0; i--) {    // ondas de choque
-    const w = waves[i], u = (now - w.t0) / w.dur;
-    w.s.scale.setScalar(0.3 + w.size * (1 - (1 - u) ** 3)); w.s.material.opacity = Math.max(0, 0.6 * (1 - u));
-    if (u >= 1) { scene.remove(w.s); waves.splice(i, 1); }
-  }
-  target.copy(focusNode ? focusNode.g.position : new THREE.Vector3()).multiplyScalar(0.3);   // a câmera se inclina para quem trabalha
-  controls.target.lerp(target, 0.02);
   controls.update();
   composer.render();
   labels.render(scene, camera);
-  requestAnimationFrame(frame);
 }
 frame();
 </script>

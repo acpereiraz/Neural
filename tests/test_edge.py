@@ -93,6 +93,13 @@ class Http(Base):
     def post(self, body, **kw):
         return self.req("POST", "/task", body, **kw)[0]
 
+    def test_branch_reads_git_head(self):
+        (self.proj / ".git").mkdir()
+        (self.proj / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+        status, out = self.req("POST", "/branch", {"cwd": str(self.proj)})
+        self.assertEqual((status, json.loads(out)), (200, {"branch": "main"}))
+        self.assertEqual(json.loads(self.req("POST", "/branch", {"cwd": str(self.tmp / "nada")})[1]), {"branch": ""})
+
     def test_post_without_token_is_403(self):
         self.assertEqual(self.post({"task": "x", "cwd": str(self.proj)}, token=False), 403)
 

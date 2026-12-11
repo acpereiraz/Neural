@@ -298,6 +298,7 @@ class E2E(unittest.TestCase):
         self.assertEqual([d[0] for d in self.dispatched()], [1, 4, 7, 9])
         self.assertEqual(self.evs("result")[0]["status"], "unverified")
         self.assertEqual(code, 1)
+        self.assertEqual([v["ok"] for v in self.evs("verify")], [False] * 4)  # aba Testes: um resultado por tentativa
 
     def test_verify_already_failing_before_does_not_escalate(self):
         self.setup_fakes(gemini=(OK, lvl(1)))

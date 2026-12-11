@@ -644,6 +644,18 @@ def solve(task, cwd, level=None, parent=None, verify=None):
                         emit("changes", before=before, after=after, files=files)
 
 
+def branch_of(cwd):
+    """Nome da branch lido do .git/HEAD, sem rodar git. Worktree: .git é um arquivo que aponta para o gitdir."""
+    try:
+        g = Path(cwd) / ".git"
+        if g.is_file():
+            g = Path(cwd) / g.read_text(encoding="utf-8").split("gitdir:", 1)[1].strip()
+        head = (g / "HEAD").read_text(encoding="utf-8").strip()
+    except (OSError, IndexError, ValueError):
+        return ""
+    return head.removeprefix("ref: refs/heads/") if head.startswith("ref: ") else head[:7]
+
+
 def verify_ok(cmd, cwd):
     """Roda o comando de verificação do projeto (ex.: os testes). 0 tokens: um 'ok' falso não passa."""
     try:
@@ -694,6 +706,7 @@ def _solve(task, cwd, level, parent, verify=None):
             if status == "ok" and verify:
                 passed, log = verify_ok(verify, cwd)
                 _ctx.verified = passed
+                emit("verify", ok=passed, cmd=verify, log=log[-3000:], attempt=attempt)  # aba Testes da revisão
                 if not passed and base_ok:  # quebrou o que passava antes: culpa desta tentativa
                     status, out = "unverified", f"A verificação '{verify}' falhou:\n{log}"
         except subprocess.TimeoutExpired:
@@ -1214,6 +1227,8 @@ class View(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True, "killed": cancel(str(data["run"]))})
             if self.path == "/undo":
                 return self.reply(200, undo(str(data.get("run", ""))))
+            if self.path == "/branch":  # cabeçalho: branch do projeto ativo
+                return self.reply(200, {"branch": branch_of(str(data.get("cwd", "")))})
             if self.path == "/diff":
                 return self.reply(200, {"diff": diff_of(str(data.get("run", "")))})
             if self.path == "/resume":
