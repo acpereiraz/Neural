@@ -113,6 +113,13 @@ class Http(Base):
     def test_post_unknown_route_is_404(self):
         self.assertEqual(self.req("POST", "/nada", {})[0], 404)
 
+    def test_get_vendor_serves_only_js_inside_vendor(self):
+        status, body = self.req("GET", "/vendor/three/build/three.module.js")
+        self.assertEqual(status, 200)
+        self.assertIn(b"REVISION", body[:5000])
+        for bad in ("/vendor/../neural.py", "/vendor/%2e%2e/neural.py", "/vendor/three/LICENSE", "/vendor/nada.js"):
+            self.assertEqual(self.req("GET", bad)[0], 404, bad)
+
     def test_get_doctor_lists_each_ai(self):
         rows = [{"name": "gemini", "cli": "agy", "found": False, "ok": False, "detail": "", "install": "x", "login": "y"}]
         with mock.patch.object(neural, "check_clis", return_value=rows):

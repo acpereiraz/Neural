@@ -1,0 +1,87 @@
+// Neural: janela do app. O core (neural.py) roda por baixo, só em 127.0.0.1, e a janela mostra a página dele.
+const { app, BrowserWindow, dialog, ipcMain, shell, Notification } = require("electron");
+const { spawn, execFile } = require("node:child_process");
+const path = require("node:path");
+
+const SMOKE = process.argv.includes("--smoke"); // npm run smoke: abre, tira um print e fecha (teste de fumaça)
+const CORE_DIR = app.isPackaged ? path.join(process.resourcesPath, "core") : path.join(__dirname, "..");
+let core = null, win = null, quitting = false, port = 0;
+
+if (!app.requestSingleInstanceLock()) app.quit(); // abrir de novo foca a janela que já existe
+app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+
+function startCore() {
+  // shortcut: usa o Python da máquina (3.10+); empacotar o core com PyInstaller quando for distribuir para leigos
+  const py = process.env.NEURAL_PYTHON || (process.platform === "win32" ? "python" : "python3");
+  core = spawn(py, ["neural.py", "--serve", "--port", "0"], {
+    cwd: CORE_DIR, windowsHide: true,
+    env: { ...process.env, NEURAL_HOME: app.getPath("userData"), PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8" },
+  });
+  let buf = "";
+  core.stdout.on("data", d => {
+    buf += d;
+    const m = buf.match(/NEURAL_PORT=(\d+)/);
+    if (m && !port) { port = +m[1]; openWindow(); }
+  });
+  core.stderr.on("data", d => process.stderr.write(d));
+  core.on("error", e => {
+    dialog.showErrorBox("Neural", `Não deu para iniciar o core em Python (${e.code}).\n\n`
+      + "Instale o Python 3.10 ou mais novo (python.org, marque \"Add to PATH\") e abra o Neural de novo.");
+    app.quit();
+  });
+  core.on("exit", code => {
+    if (quitting) return;
+    port = 0; // caiu: sobe de novo e recarrega; as execuções interrompidas aparecem como "interrompida"
+    console.error(`core saiu (${code}); reiniciando`);
+    setTimeout(startCore, 1000);
+  });
+}
+
+function openWindow() {
+  const url = `http://127.0.0.1:${port}/`;
+  if (win) return win.loadURL(url);
+  win = new BrowserWindow({
+    width: 1440, height: 900, minWidth: 960, minHeight: 600, show: false,
+    backgroundColor: "#0b0d12", title: "Neural",
+    titleBarStyle: "hidden", // a página desenha a barra; os botões do Windows continuam nativos (Snap funciona)
+    titleBarOverlay: { color: "#0b0d12", symbolColor: "#c9cfdb", height: 52 },
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  win.removeMenu();
+  // Nada de navegar para fora do core: links externos abrem no navegador do usuário.
+  win.webContents.on("will-navigate", (e, to) => { if (!to.startsWith(url)) { e.preventDefault(); openExternal(to); } });
+  win.webContents.setWindowOpenHandler(({ url: to }) => { openExternal(to); return { action: "deny" }; });
+  win.once("ready-to-show", () => { if (!SMOKE) win.show(); });
+  win.on("closed", () => { win = null; });
+  win.loadURL(url);
+  if (SMOKE) win.webContents.once("did-finish-load", () => setTimeout(async () => {
+    const img = await win.webContents.capturePage();
+    require("node:fs").writeFileSync(path.join(app.getPath("temp"), "neural-smoke.png"), img.toPNG());
+    console.log("SMOKE_OK", path.join(app.getPath("temp"), "neural-smoke.png"));
+    app.quit();
+  }, 2500));
+}
+
+function openExternal(to) {
+  if (/^https?:\/\//.test(to)) shell.openExternal(to);
+}
+
+ipcMain.handle("pick-folder", async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ["openDirectory"], title: "Escolha a pasta do projeto" });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle("open-path", (_e, p) => typeof p === "string" && p ? shell.openPath(p) : "");
+ipcMain.handle("notify", (_e, title, body) => {
+  if (Notification.isSupported() && !win?.isFocused()) new Notification({ title: String(title), body: String(body).slice(0, 200) }).show();
+});
+
+app.whenReady().then(startCore);
+app.on("window-all-closed", () => app.quit());
+app.on("before-quit", () => {
+  quitting = true;
+  // Matar só o python deixaria os CLIs (node, agy) vivos editando arquivos: mata a árvore toda.
+  if (core && core.exitCode === null) {
+    if (process.platform === "win32") execFile("taskkill", ["/T", "/F", "/PID", String(core.pid)]);
+    else core.kill("SIGTERM");
+  }
+});

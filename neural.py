@@ -782,6 +782,18 @@ class View(BaseHTTPRequestHandler):
         if self.path in ("/stats", "/skills", "/config", "/doctor"):
             return self.reply(200, {"/stats": stats, "/skills": list_skills, "/config": lambda: CONFIG,
                                     "/doctor": check_clis}[self.path]())
+        if self.path.startswith("/vendor/"):  # three.js embutido: o app abre sem internet
+            base = (ROOT / "vendor").resolve()
+            f = (ROOT / self.path.lstrip("/").split("?")[0]).resolve()
+            if f.is_relative_to(base) and f.is_file() and f.suffix == ".js":
+                body = f.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Cache-Control", "max-age=86400")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            return self.reply(404, {"error": "não existe"})
         if self.path != "/events":
             name, kind = {"/": ("view.html", "text/html")}.get(self.path, (None, "text/plain"))
             page = (ROOT / name).read_bytes().replace(b"__NEURAL_TOKEN__", TOKEN.encode()) if name else None

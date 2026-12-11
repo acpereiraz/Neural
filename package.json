@@ -1,0 +1,48 @@
+{
+  "name": "neural",
+  "productName": "Neural",
+  "version": "0.1.0",
+  "description": "Gemini, ChatGPT e Claude trabalhando como um time, pelas suas assinaturas.",
+  "license": "MIT",
+  "main": "app/main.js",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke",
+    "dist": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "dev.neural.app",
+    "productName": "Neural",
+    "files": [
+      "app/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": ".",
+        "to": "core",
+        "filter": [
+          "neural.py",
+          "config.json",
+          "rubrica.md",
+          "view.html",
+          "skills/**",
+          "vendor/**",
+          "LICENSE"
+        ]
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}
