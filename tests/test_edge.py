@@ -407,6 +407,23 @@ class Edge(Base):
             self.assertEqual(s["saved"]["tokens"], 0)
             self.assertEqual(s["days"], {})
 
+    def test_profile_restore_validates_hashes_and_never_replaces_existing_data(self):
+        neural.emit("note", detail="history")
+        neural.LOCAL.write_text("{}")
+        neural.save_attachment("a.txt", b"data")
+        with tempfile.TemporaryDirectory() as root:
+            backup, restored = Path(root) / "backup", Path(root) / "restored"
+            neural.copy_profile(backup)
+            neural.copy_profile(restored, backup)
+            self.assertEqual(neural.profile_hashes(restored), neural.profile_hashes(backup))
+            with self.assertRaises(ValueError):
+                neural.copy_profile(restored, backup)
+            (backup / "config.local.json").write_text("changed")
+            with self.assertRaisesRegex(ValueError, "alterado"):
+                neural.copy_profile(Path(root) / "invalid", backup)
+            self.assertFalse((Path(root) / "invalid").exists())
+            self.assertEqual(neural.LOCAL.read_text(), "{}")
+
     def test_migration_keeps_a_restorable_copy_and_runs_once(self):
         import sqlite3
         with contextlib.closing(sqlite3.connect(neural.DB)) as c:

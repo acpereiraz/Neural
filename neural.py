@@ -110,15 +110,91 @@ def db():
 SCHEMA = 1
 
 
-def backup_db(c):
+def backup_db(c, target=None):
     """Cópia consistente inclusive do WAL. Confere restauração antes de alterar o banco."""
-    target = DB.with_name(f"{DB.name}.{time.time_ns()}.bak")
-    with contextlib.closing(sqlite3.connect(target)) as backup, contextlib.closing(sqlite3.connect(":memory:")) as check:
+    target = target or DB.with_name(f"{DB.name}.{time.time_ns()}.bak")
+    with contextlib.closing(sqlite3.connect(target)) as backup, contextlib.closing(sqlite3.connect("")) as check:
         c.backup(backup)
         backup.backup(check)
         if check.execute("PRAGMA integrity_check").fetchone() != ("ok",):
             raise sqlite3.DatabaseError("backup inválido")
     return target
+
+
+def is_link(path):
+    # Path.is_junction só existe a partir do Python 3.12.
+    return path.is_symlink() or bool(getattr(path.lstat(), "st_file_attributes", 0) & 0x400)
+
+
+def profile_files(root):
+    for name in ("config.local.json", "state.json", "projects.json", "attachments", "shadow"):
+        entry = root / name
+        if not entry.exists():
+            continue
+        if is_link(entry):
+            raise ValueError(f"referência externa no perfil: {entry}")
+        for f in [entry] if entry.is_file() else entry.rglob("*"):
+            if not f.resolve().is_relative_to(root) or is_link(f):
+                raise ValueError(f"referência externa no perfil: {f}")
+            if f.is_file():
+                yield f.relative_to(root)
+
+
+def profile_hashes(root):
+    hashes = {}
+    for rel in (Path("neural.db"), *profile_files(root)):
+        with (root / rel).open("rb") as stream:
+            digest = hashlib.sha256()
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+            hashes[rel.as_posix()] = digest.hexdigest()
+    return hashes
+
+
+def copy_artifacts(source, stage):
+    for rel in profile_files(source):
+        (stage / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / rel, stage / rel)
+
+
+def copy_profile(destination, restore=None):
+    """Exporta um perfil inativo ou restaura uma exportação em outro diretório."""
+    source = Path(restore or DB.parent).resolve()
+    target = Path(destination).absolute()
+    if target.exists() or target.is_symlink() or target.resolve().is_relative_to(source):
+        raise ValueError("escolha uma pasta nova fora do perfil de origem")
+    manifest = "neural-backup.json"
+    if restore:
+        info = json.loads((source / manifest).read_text(encoding="utf-8"))
+        if not isinstance(info, dict) or info.get("format") != 1 or is_link(source / "neural.db"):
+            raise ValueError("backup incompatível")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        stage = Path(tmp) / "profile"
+        stage.mkdir()
+        if restore:
+            shutil.copyfile(source / "neural.db", stage / "neural.db")
+            copy_artifacts(source, stage)
+            if profile_hashes(stage) != info["sha256"]:
+                raise ValueError("backup alterado ou incompleto")
+            with contextlib.closing(sqlite3.connect((stage / "neural.db").as_uri() + "?mode=ro", uri=True)) as c:
+                if c.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+                    raise ValueError("banco corrompido")
+        else:
+            if not DB.is_file():
+                raise ValueError("perfil sem banco do Neural")
+            with LOCK, db() as guard, db() as reader:
+                guard.execute("BEGIN IMMEDIATE")
+                busy = guard.execute("SELECT 1 FROM events a WHERE a.type IN ('task','plan_start') AND NOT EXISTS "
+                                     "(SELECT 1 FROM events b WHERE b.run=a.run AND b.type IN ('run_end','plan_end')) LIMIT 1")
+                if busy.fetchone() or guard.execute("SELECT 1 FROM queued LIMIT 1").fetchone():
+                    raise ValueError("conclua as execuções pendentes antes da exportação")
+                backup_db(reader, stage / "neural.db")
+                copy_artifacts(source, stage)
+                info = {"format": 1, "schema": SCHEMA, "sha256": profile_hashes(stage)}
+                (stage / manifest).write_text(json.dumps(info, indent=2), encoding="utf-8")
+        stage.rename(target)
+    return str(target)
 
 
 def init_db(c):
@@ -1162,9 +1238,9 @@ def make_copy(cwd, name):
 
 def drop_copy(path):
     for entry in path.iterdir() if path.exists() else []:  # links primeiro: apagar a cópia não pode entrar no original
-        if entry.is_symlink() or (os.name == "nt" and entry.is_junction()):
+        if is_link(entry):
             entry.unlink() if entry.is_symlink() else os.rmdir(entry)
-    shutil.rmtree(path, onexc=lambda f, p, e: (os.chmod(p, 0o700), f(p)))
+    shutil.rmtree(path, onerror=lambda f, p, e: (os.chmod(p, 0o700), f(p)))
     _, index = COPIES.pop(str(path), (None, None))
     if index:
         Path(index).unlink(missing_ok=True)
@@ -1901,12 +1977,20 @@ def main():
                     help="modelo de orquestração (padrão: o do config)")
     ap.add_argument("--plan", action="store_true", help="o orquestrador divide a tarefa e roda as partes em paralelo")
     ap.add_argument("--doctor", action="store_true", help="confere se as 3 IAs estão instaladas e logadas")
+    maintenance = ap.add_mutually_exclusive_group()
+    maintenance.add_argument("--backup-to", metavar="DEST", help="exportar o perfil local para uma pasta nova")
+    maintenance.add_argument("--restore", nargs=2, metavar=("BACKUP", "DEST"), help="validar e restaurar em uma pasta nova")
     ap.add_argument("--stats", action="store_true", help="uso, gasto e economia de tokens")
     ap.add_argument("--estimate", action="store_true", help="só estima quantos tokens a tarefa vai gastar, sem rodar")
     ap.add_argument("--verify", help='comando que prova que deu certo (ex.: "pytest -q"); se falhar, a tarefa sobe')
     ap.add_argument("--serve", action="store_true", help="abre a live view 3D no navegador")
     ap.add_argument("--port", type=int, default=8765)
     a = ap.parse_args()
+    if a.backup_to or a.restore:
+        try:
+            return print(copy_profile(a.backup_to) if a.backup_to else copy_profile(a.restore[1], a.restore[0]))
+        except (ValueError, OSError, sqlite3.DatabaseError, KeyError) as exc:
+            ap.error(str(exc))
     if a.doctor:
         sys.exit(doctor())
     if a.stats:

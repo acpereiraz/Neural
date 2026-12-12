@@ -7,6 +7,7 @@ node_modules/
 dist/
 neural.db
 neural.db-*
+neural.db.*.bak*
 events.jsonl.imported
 shadow/
 attachments/
