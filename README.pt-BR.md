@@ -275,7 +275,7 @@ A interface com o Cérebro 3D, a revisão de alterações e as Configurações r
 ```powershell
 npm install
 npm start          # abre o app a partir do código
-npm run dist       # gera dist/Neural Setup 0.1.0.exe
+npm run dist       # gera dist/Neural Setup 0.2.0.exe
 ```
 
 O instalador não é assinado, então o Windows pode avisar na primeira execução.
