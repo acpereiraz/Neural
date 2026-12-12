@@ -672,7 +672,7 @@ def solve_locked(task, cwd, level, parent, verify):
         finally:
             PARENTS.pop(run, None)
             after = before and snapshot(work)
-            if after:  # shortcut: execuções em paralelo na mesma pasta podem levar mudanças uma da outra
+            if after:
                 _ctx.run = run
                 with contextlib.suppress(subprocess.SubprocessError, OSError):
                     files = changed(work, before, after) if after != before else []
@@ -935,16 +935,30 @@ def resumable(old):
     return start["task"], start["cwd"], parts, done
 
 
+def reserve_resume(old):
+    """Reserva a continuação antes de responder ao cliente, inclusive com pedidos simultâneos."""
+    with LOCK, db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        info = resumable(old)
+        if not info or not Path(info[1]).is_dir():
+            raise ValueError("este plano não pode ser retomado")
+        task, cwd, parts, done = info
+        parent = uuid.uuid4().hex
+        events = [
+            dict(type="plan_start", task=task, cwd=cwd, resumed=old),
+            dict(type="planned", receipts=True, subtasks=[s for s, _, _ in parts],
+                 levels=[lv for _, lv, _ in parts], deps=[d for _, _, d in parts],
+                 tokens=0, ms=0, reused={str(i): a for i, a in done.items()}),
+        ]
+        for event in events:
+            event.update(run=parent, v=1, ts=time.time())
+            c.execute("INSERT INTO events(run,type,body) VALUES (?,?,?)",
+                      (parent, event["type"], json.dumps(event, ensure_ascii=False)))
+        return cwd, parent, parts, done
+
+
 def resume_plan(old):
-    """M-03: roda de novo só as partes que não terminaram ok; as prontas entram como resultado já feito."""
-    task, cwd, parts, done = resumable(old) or (None, None, None, None)
-    if task is None:
-        raise ValueError("este plano não pode ser retomado")
-    _ctx.run = parent = next_run_id()
-    emit("plan_start", task=task, cwd=cwd, resumed=old)
-    emit("planned", receipts=True, subtasks=[s for s, _, _ in parts], levels=[lv for _, lv, _ in parts],
-         deps=[d for _, _, d in parts], tokens=0, ms=0, reused={str(i): a for i, a in done.items()})
-    return run_plan(cwd, parent, parts, done)
+    return run_plan(*reserve_resume(old))
 
 
 def make_copy(cwd, name):
@@ -1089,10 +1103,10 @@ def run_plan(cwd, parent, parts, ready, batch=False):
         for i in range(len(parts)):
             futs.append(ex.submit(part, i))
         results = [f.result() for f in futs]
-    _ctx.run = parent
-    ok = all(code == 0 for code, _ in results)
     if batch:
         return results
+    _ctx.run = parent
+    ok = all(code == 0 for code, _ in results)
     if ok and len(parts) > 1 and not cancelled(parent):
         ok = verify_integrated(cwd)
     answer = "\n\n".join(f"[{i}] {sub}\n{res}" for i, (sub, (_, res)) in enumerate(zip(subs, results), 1))
@@ -1467,11 +1481,9 @@ class View(BaseHTTPRequestHandler):
             if self.path == "/diff":
                 return self.reply(200, {"diff": diff_of(str(data.get("run", "")))})
             if self.path == "/resume":
-                info = resumable(str(data.get("run", "")))
-                if not info or not Path(info[1]).is_dir():
-                    raise ValueError("este plano não pode ser retomado")
-                threading.Thread(target=resume_plan, args=(str(data["run"]),), daemon=True).start()
-                return self.reply(202, {"ok": True})
+                args = reserve_resume(str(data.get("run", "")))
+                threading.Thread(target=run_plan, args=args, daemon=True).start()
+                return self.reply(202, {"ok": True, "run_id": args[1]})
             if self.path == "/config":
                 return self.reply(200, save_config(data))
             if self.path == "/skills/install":

@@ -248,6 +248,24 @@ class E2E(unittest.TestCase):
         neural.emit("plan_end", status="interrupted")
         self.assertEqual(neural.resumable("p")[-1], {1: "web"})
 
+    def test_concurrent_resumes_reserve_one_continuation(self):
+        neural._ctx.run = "p"
+        neural.emit("plan_start", task="x", cwd=str(self.proj))
+        neural.emit("planned", subtasks=["a"], receipts=True)
+        neural.emit("plan_end", status="interrupted")
+        with neural.ThreadPoolExecutor(2) as pool:
+            requests = [pool.submit(neural.reserve_resume, "p") for _ in range(2)]
+        self.assertEqual(sum(isinstance(f.exception(), ValueError) for f in requests), 1)
+        self.assertEqual(sum(e.get("resumed") == "p" for e in self.evs("plan_start")), 1)
+
+    def test_integrated_verification_can_reject_successful_parts(self):
+        self.cfg["verify_cmd"] = "tests"
+        with mock.patch.object(neural, "verify_ok", return_value=(False, "failed after merge")):
+            code, _ = neural.run_plan(str(self.proj), "p", [("a", None, []), ("b", None, [])], {0: "a", 1: "b"})
+        self.assertEqual(code, 1)
+        self.assertTrue(self.evs("verify")[-1]["integrated"])
+        self.assertEqual(self.evs("plan_end")[-1]["status"], "partial")
+
     def test_resume_plan_reruns_only_unfinished_parts(self):
         plan = ('reply:{"subtasks": [{"task": "backend", "level": 1}, {"task": "frontend", "level": 9, "after": [1]},'
                 ' {"task": "docs", "level": 4}]}')
