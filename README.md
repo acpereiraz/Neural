@@ -15,7 +15,7 @@ Gemini, ChatGPT and Claude working as a team, paid for by the subscriptions you 
 [![Gemini × ChatGPT × Claude](https://img.shields.io/badge/Gemini%20%C3%97%20ChatGPT%20%C3%97%20Claude-one%20brain-8A2BE2)](#how-it-works)
 [![Tests](https://img.shields.io/badge/tests-111%20passing-brightgreen)](tests/)
 
-[Português](README.md) · **English**
+**English** · [Português](README.pt-BR.md)
 
 [Numbers](#what-we-measured) · [How it works](#how-it-works) · [Install](#installation) · [Commands](#commands) · [FAQ](#faq) · [Limits](#honest-limits)
 
