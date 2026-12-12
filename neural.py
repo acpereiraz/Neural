@@ -466,6 +466,24 @@ CLI_SLOTS = {name: threading.BoundedSemaphore(spec.get("max_parallel", CONFIG.ge
              for name, spec in CONFIG["warriors"].items()}
 
 
+READ_ONLY = {"gemini": ("--mode", "plan"), "chatgpt": ("-s", "read-only"), "claude": ("--permission-mode", "plan")}
+
+
+@functools.lru_cache(maxsize=24)
+def permission_supported(exe, version, subcommand, flags):
+    """Confere a sintaxe anunciada pelo binário instalado para a versão em uso."""
+    if not version:
+        return False
+    try:
+        proc = subprocess.run([exe, *subcommand, "--help"], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", env=clean_env(), timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    help_text = proc.stdout + "\n" + proc.stderr
+    return proc.returncode == 0 and all(re.search(r"(?<![\w-])" + re.escape(flag) + r"(?![\w-])", help_text)
+                                        for flag in flags)
+
+
 def run_cli(warrior, args, prompt, cwd, timeout, mode=None):
     with waiting(CLI_SLOTS[warrior], "provider") if warrior in CLI_SLOTS else contextlib.nullcontext():
         return invoke_cli(warrior, args, prompt, cwd, timeout, mode)
@@ -474,7 +492,7 @@ def run_cli(warrior, args, prompt, cwd, timeout, mode=None):
 def invoke_cli(warrior, args, prompt, cwd, timeout, mode=None):
     spec = CONFIG["warriors"][warrior]
     cmd = spec["cmd"]
-    _ctx.cached = 0
+    _ctx.cached, _ctx.session = 0, None
     exe = shutil.which(cmd[0])
     if not exe:
         raise FileNotFoundError(f"CLI '{cmd[0]}' não está no PATH (instale e faça login, veja README.md)")
@@ -489,6 +507,19 @@ def invoke_cli(warrior, args, prompt, cwd, timeout, mode=None):
     if not perm and (mode == "plan" or "permissions" in spec):
         raise ValueError(f"{warrior} não declara suporte ao modo {mode}")
     perm = perm or []
+    if mode == "plan":
+        # Um argumento adicional não pode substituir a política escolhida na interface.
+        options = {flag for flags in spec.get("permissions", {}).values() for flag in flags if flag.startswith("-")}
+        options.update({"--sandbox", "--permission-mode", "--mode", "--dangerously-skip-permissions",
+                        "--dangerously-bypass-approvals-and-sandbox", "--approve-for-me", "-s"})
+        if tuple(perm) != READ_ONLY.get(warrior) or any(a.split("=")[0] in options for a in [*cmd[1:], *args, *extra]):
+            raise ValueError(f"{warrior}: argumentos incompatíveis com planejamento")
+    if perm and spec.get("version"):
+        subcommand = ("exec",) if cmd[1:2] == ["exec"] else ()
+        if not permission_supported(exe, cli_version(warrior), subcommand, tuple(perm)):
+            raise ValueError(f"{warrior}: o CLI instalado não confirmou os argumentos do modo {mode}")
+    elif mode == "plan":
+        raise ValueError(f"{warrior}: versão desconhecida para planejamento")
     folder = getattr(_ctx, "attachments", None) or ATTACH / "empty"
     argv = [exe, *(prompt if a == "{prompt}" else str(folder) if a == "{attach}" else a for a in cmd[1:]), *perm, *args, *extra]
     if "{attach}" in cmd:
@@ -973,7 +1004,9 @@ def _solve(task, cwd, level, parent, verify=None):
                 report.pop("active")
                 _ctx.verified = report["ok"]
                 emit("verify", attempt=attempt, **report)
-                if not report["ok"] and (baseline["ok"] or report["regressions"] or report["missing"]):
+                if not report["ok"] and report["inconclusive"] and "{junit}" in verify:
+                    status, out = "blocked", report["log"] or "Relatório JUnit inconclusivo"
+                elif not report["ok"] and (baseline["ok"] or report["regressions"] or report["missing"]):
                     reason = ", ".join(report["regressions"] + report["missing"])
                     status, out = "unverified", f"A verificação '{verify}' falhou: {reason}\n{report['log']}"
         except subprocess.TimeoutExpired:
@@ -1120,6 +1153,9 @@ def solve_plan(task, cwd):
     try:
         _, out, _, tokens = run_cli(orch["warrior"], orch["args"], plan_prompt(n) + task, ROOT,
                                     CONFIG["classify_timeout_seconds"])
+    except ValueError as exc:
+        emit("plan_end", status="blocked", subtasks=0, answer=str(exc))
+        return 1, str(exc)
     except (subprocess.TimeoutExpired, FileNotFoundError, Cancelled):
         out, tokens = "", None
     parts = parse_subtasks(out, n) or [(task, None, [])]
@@ -1240,7 +1276,8 @@ def drop_copy(path):
     for entry in path.iterdir() if path.exists() else []:  # links primeiro: apagar a cópia não pode entrar no original
         if is_link(entry):
             entry.unlink() if entry.is_symlink() else os.rmdir(entry)
-    shutil.rmtree(path, onerror=lambda f, p, e: (os.chmod(p, 0o700), f(p)))
+    retry = lambda f, p, e: (os.chmod(p, 0o700), f(p))  # noqa: E731
+    shutil.rmtree(path, **{"onexc" if sys.version_info >= (3, 12) else "onerror": retry})
     _, index = COPIES.pop(str(path), (None, None))
     if index:
         Path(index).unlink(missing_ok=True)

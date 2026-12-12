@@ -3,6 +3,9 @@ const { app } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const dir = fs.mkdtempSync(path.join(app.getPath("temp"), "neural-test-"));
+const config = require("../config.json");
+for (const spec of Object.values(config.warriors)) spec.cmd = ["neural-test-no-cli"];
+fs.writeFileSync(path.join(dir, "config.local.json"), JSON.stringify({ warriors: config.warriors }));
 const preferences = { "neural.projects": JSON.stringify([{ path: dir }]), "neural.cwd": dir };
 fs.writeFileSync(path.join(dir, "projects.json"), JSON.stringify(preferences));
 const rows = Array.from({ length: 10000 }, (_, i) => JSON.stringify({
@@ -81,17 +84,22 @@ async function checkDesktop() {
   return "PASS desktop, 10000 events rendered through the last task in " + replay + " ms";
 }
 
+function fail(error) {
+  console.error(error);
+  app.emit("before-quit");
+  app.exit(1);
+}
+const timeout = setTimeout(() => fail("Desktop check timed out"), 60000);
 process.env.NEURAL_SMOKE_MS = "90000";
 delete process.env.NEURAL_SMOKE_JS;
 app.once("browser-window-created", (_, win) => {
   win.webContents.once("did-finish-load", async () => {
     try {
       console.log(await win.webContents.executeJavaScript("(" + checkDesktop.toString() + ")()"));
+      clearTimeout(timeout);
       app.quit();
     } catch (error) {
-      console.error(error);
-      app.emit("before-quit");
-      app.exit(1);
+      fail(error);
     }
   });
 });

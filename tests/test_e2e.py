@@ -418,6 +418,15 @@ os._exit(37)
         self.assertEqual(self.evs("run_end")[-1]["status"], "blocked")
         self.assertFalse(self.calls())
 
+    def test_plan_mode_rejects_an_incompatible_cli_before_dispatch(self):
+        self.setup_fakes()
+        self.cfg["permission"] = "plan"
+        self.cfg["warriors"]["gemini"].update(version=["version"], permissions={"plan": ["--mode", "plan"]})
+        with mock.patch.object(neural, "cli_version", return_value="1.0"), \
+                mock.patch.object(neural, "permission_supported", return_value=False):
+            self.assertEqual(self.run_solve("task", 1)[0], 1)
+        self.assertFalse(self.calls())
+
     def test_unsupported_plan_mode_never_starts_worker(self):
         self.setup_fakes()
         self.cfg["permission"] = "plan"
