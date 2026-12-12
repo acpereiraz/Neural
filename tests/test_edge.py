@@ -333,6 +333,17 @@ class Edge(Base):
         self.guarded(lambda: neural.solve("mesma", str(self.proj)))
         self.assertEqual(len(self.calls("classifier")), 2)
 
+    def test_stats_separate_verified_success_and_unknown_tokens(self):
+        for i in range(1, 11):
+            neural._ctx.run = str(i)
+            neural.emit("result", warrior="claude", status="ok", tokens=100 if i <= 8 else None)
+            if i <= 5:
+                neural.emit("verify", ok=True)
+            neural.emit("run_end", status="ok", attempts=1, ms=i * 100)
+        self.assertEqual(neural.stats()["quality"], {
+            "verified": 5, "p50_ms": 500, "p95_ms": 1000, "tokens_per_verified": 160,
+            "known_calls": 8, "calls": 10, "regressions": 0})
+
     def test_stats_missing_or_empty_events(self):
         for write in (False, True):
             if write:

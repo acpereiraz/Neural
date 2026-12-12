@@ -5,6 +5,8 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import subprocess
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -102,12 +104,15 @@ class E2E(unittest.TestCase):
         self.assertTrue(self.calls("worker")[0]["stdin"].startswith("REGRAS DA EQUIPE:"))
 
     def test_many_tasks_run_in_parallel(self):
-        self.setup_fakes(gemini=("sleep1", lvl(1)), chatgpt=("sleep1", OK))
-        t = __import__("time").time()
-        with contextlib.redirect_stderr(io.StringIO()):
+        self.setup_fakes(gemini=(OK, lvl(1)))
+        ready = threading.Barrier(3, timeout=10)
+        original = neural._solve
+        def synchronized(*args):
+            ready.wait()
+            return original(*args)
+        with contextlib.redirect_stderr(io.StringIO()), mock.patch.object(neural, "_solve", synchronized):
             results = neural.solve_many(["t1", "t2", "t3"], str(self.proj))
         self.assertEqual([c for c, _ in results], [0, 0, 0])
-        self.assertLess(__import__("time").time() - t, 2.6)  # 3 tarefas de ~1s em paralelo
         self.assertEqual(len({e["run"] for e in self.evs("task")}), 3)
 
     def strategy(self, name, task="t"):
@@ -247,6 +252,27 @@ class E2E(unittest.TestCase):
         neural.emit("part_ready", part=1, answer="web")
         neural.emit("plan_end", status="interrupted")
         self.assertEqual(neural.resumable("p")[-1], {1: "web"})
+
+    def test_restart_after_exit_between_checkout_and_receipt(self):
+        program = """
+import os, neural
+from pathlib import Path
+cwd = str(neural.DATA / "proj")
+neural._ctx.run = "crash"
+neural.emit("plan_start", task="x", cwd=cwd)
+neural.emit("planned", subtasks=["a", "b"], receipts=True)
+copy, base = neural.make_copy(cwd, "part")
+(copy / "output.txt").write_text("done")
+neural.merge_part(cwd, base, neural.snapshot(copy), 0, "done")
+os._exit(37)
+"""
+        env = dict(os.environ, NEURAL_HOME=str(self.tmp))
+        env.pop("NEURAL_PROJECTS", None)
+        child = subprocess.run([sys.executable, "-c", program], cwd=neural.ROOT, env=env, timeout=30)
+        self.assertEqual(child.returncode, 37)
+        neural.close_orphans()
+        self.assertEqual(neural.reserve_resume("crash")[-1], {0: "done"})
+        self.assertEqual((self.proj / "output.txt").read_text(), "done")
 
     def test_resume_reconciles_interrupted_checkout_without_overwriting_edits(self):
         cwd = str(self.proj)

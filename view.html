@@ -724,7 +724,8 @@ const I18N = {
     w_lead: "Conecte suas IAs e escolha a pasta do projeto.", w_connect: "Conectar", w_unknown: "Diagnóstico indisponível", w_get: "Instalar",
     w_step1: "Conexões", w_step2: "Pasta do projeto",
     w_checking: "Verificando…", w_ready: "Conectado",
-    timeout_l: "Sem resposta", f_prompt_max_chars: "Limite de caracteres por tentativa (0 desativa)", missing_tests: "Testes ausentes ou ignorados", junit_hint: "Relatório opcional", new_msgs: "Novas mensagens", on_disk: "Já alterado na pasta", needs_user: "Precisa de você", in_progress: "Em andamento", recent_l: "Recentes", inconclusive: "Comparação inconclusiva", new_fail: "Novas falhas", w_nologin: "Desconectado", w_missing: "Não instalado",
+    timeout_l: "Sem resposta",
+    verified_l: "Execuções verificadas", tokens_verified: "Tokens conhecidos por execução verificada", known_calls: "Chamadas com tokens registrados", regressions_l: "Regressões detectadas", f_prompt_max_chars: "Limite de caracteres por tentativa (0 desativa)", missing_tests: "Testes ausentes ou ignorados", junit_hint: "Relatório opcional", new_msgs: "Novas mensagens", on_disk: "Já alterado na pasta", needs_user: "Precisa de você", in_progress: "Em andamento", recent_l: "Recentes", inconclusive: "Comparação inconclusiva", new_fail: "Novas falhas", w_nologin: "Desconectado", w_missing: "Não instalado",
     w_install: "Instalar (PowerShell)", w_login: "Depois, entrar", w_login_only: "Entrar na conta",
     w_hint_gemini: "Antigravity CLI (agy). Entre com sua conta Google; a cota vem da sua assinatura do Gemini.",
     w_hint_chatgpt: "Codex CLI. No login, escolha “Sign in with ChatGPT” para usar seu plano Plus ou Pro.",
@@ -789,7 +790,8 @@ const I18N = {
     w_lead: "Connect your AIs and choose a project folder.", w_connect: "Connect", w_unknown: "Status unavailable", w_get: "Install",
     w_step1: "Connections", w_step2: "Project folder",
     w_checking: "Checking…", w_ready: "Connected",
-    timeout_l: "No response", f_prompt_max_chars: "Character limit per attempt (0 disables)", missing_tests: "Missing or skipped tests", junit_hint: "Optional report", new_msgs: "New messages", on_disk: "Already changed on disk", needs_user: "Needs you", in_progress: "In progress", recent_l: "Recent", inconclusive: "Inconclusive comparison", new_fail: "New failures", w_nologin: "Not signed in", w_missing: "Not installed",
+    timeout_l: "No response",
+    verified_l: "Verified runs", tokens_verified: "Known tokens per verified run", known_calls: "Calls with recorded tokens", regressions_l: "Regressions detected", f_prompt_max_chars: "Character limit per attempt (0 disables)", missing_tests: "Missing or skipped tests", junit_hint: "Optional report", new_msgs: "New messages", on_disk: "Already changed on disk", needs_user: "Needs you", in_progress: "In progress", recent_l: "Recent", inconclusive: "Inconclusive comparison", new_fail: "New failures", w_nologin: "Not signed in", w_missing: "Not installed",
     w_install: "Install (PowerShell)", w_login: "Then sign in", w_login_only: "Sign in",
     w_hint_gemini: "Antigravity CLI (agy). Sign in with your Google account; usage comes from your Gemini subscription.",
     w_hint_chatgpt: "Codex CLI. At sign-in, choose “Sign in with ChatGPT” to use your Plus or Pro plan.",
@@ -854,7 +856,8 @@ const I18N = {
     w_lead: "Conecta tus IAs y elige la carpeta del proyecto.", w_connect: "Conectar", w_unknown: "Diagnóstico no disponible", w_get: "Instalar",
     w_step1: "Conexiones", w_step2: "Carpeta del proyecto",
     w_checking: "Verificando…", w_ready: "Conectada",
-    timeout_l: "Sin respuesta", f_prompt_max_chars: "Límite de caracteres por intento (0 desactiva)", missing_tests: "Pruebas ausentes u omitidas", junit_hint: "Informe opcional", new_msgs: "Mensajes nuevos", on_disk: "Ya modificado en la carpeta", needs_user: "Requiere atención", in_progress: "En curso", recent_l: "Recientes", inconclusive: "Comparación no concluyente", new_fail: "Fallos nuevos", w_nologin: "Sin sesión", w_missing: "No instalada",
+    timeout_l: "Sin respuesta",
+    verified_l: "Ejecuciones verificadas", tokens_verified: "Tokens conocidos por ejecución verificada", known_calls: "Llamadas con tokens registrados", regressions_l: "Regresiones detectadas", f_prompt_max_chars: "Límite de caracteres por intento (0 desactiva)", missing_tests: "Pruebas ausentes u omitidas", junit_hint: "Informe opcional", new_msgs: "Mensajes nuevos", on_disk: "Ya modificado en la carpeta", needs_user: "Requiere atención", in_progress: "En curso", recent_l: "Recientes", inconclusive: "Comparación no concluyente", new_fail: "Fallos nuevos", w_nologin: "Sin sesión", w_missing: "No instalada",
     w_install: "Instalar (PowerShell)", w_login: "Después, iniciar sesión", w_login_only: "Iniciar sesión",
     w_hint_gemini: "Antigravity CLI (agy). Inicia sesión con tu cuenta de Google; el uso sale de tu suscripción de Gemini.",
     w_hint_chatgpt: "Codex CLI. Al iniciar sesión, elige “Sign in with ChatGPT” para usar tu plan Plus o Pro.",
@@ -2266,7 +2269,8 @@ function renderStats() {
   if (!s) { $("page").innerHTML = `<p class="empty">${t("loading")}</p>`; return; }
   if (!s.runs && !s.tokens_total) { $("page").innerHTML = `<h2>${t("v_stats")}</h2><p class="empty">${t("s_empty")}</p>`; return; }
   const W = Object.entries(s.warriors), maxTok = Math.max(1, ...W.map(([, w]) => w.tokens));
-  const F = Object.entries(s.first_try || {});
+  const F = Object.entries(s.first_try || {}), q = s.quality;
+  const metric = n => n == null ? "—" : fmt(n);
   $("page").innerHTML = `
     <div class="figs">
       <div><b>${fmt(s.tokens_total)}</b><span>${t("s_total")}</span></div>
@@ -2276,6 +2280,13 @@ function renderStats() {
       <div><b>${fmt(s.avg_attempts)}</b><span>${t("s_attempts")}</span></div>
       <div><b style="color:var(--ok)">${fmt(s.saved.tokens)}</b><span>${t("s_saved")}</span></div>
       <div><b>${fmt(s.tokens_cache)}</b><span>${t("s_cache_tok")}</span></div>
+    </div>
+    <div class="figs">
+      <div><b>${fmt(q.verified)}</b><span>${t("verified_l")}</span></div>
+      <div><b>${metric(q.tokens_per_verified)}</b><span>${t("tokens_verified")}</span></div>
+      <div><b>${fmt(q.known_calls)} / ${fmt(q.calls)}</b><span>${t("known_calls")}</span></div>
+      <div><b>${fmt(q.regressions)}</b><span>${t("regressions_l")}</span></div>
+      <div><b>${metric(q.p50_ms)} / ${metric(q.p95_ms)}</b><span>p50 / p95 (ms)</span></div>
     </div>
     <h2>${t("s_by_ai")}</h2>
     <table><thead><tr><th>${t("s_ai")}</th><th class="n">${t("s_calls")}</th><th class="n">${t("s_okrate")}</th>

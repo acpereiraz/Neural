@@ -460,7 +460,7 @@ def session_of(text):
 
 def continuable(run):
     """Execução que dá para continuar na mesma sessão: (pasta, guerreiro, nível, sessão) da última resposta."""
-    ev = [e for e in read_events() if e["run"] == run]  # shortcut: lê a tabela toda, como o resumable
+    ev = read_events(run)
     start = next((e for e in ev if e["type"] == "task"), None)
     last = next((e for e in reversed(ev) if e["type"] == "result" and e.get("session")
                  and e.get("status") in ("ok", "blocked")), None)
@@ -614,7 +614,7 @@ def changed(cwd, a, b):
 
 
 def run_changes(run):
-    ev = [e for e in read_events() if e["run"] == run]
+    ev = read_events(run)
     ch = next((e for e in ev if e["type"] == "changes"), None)
     start = next((e for e in ev if e["type"] == "task"), None)
     if not (ch and start and ch.get("files")):
@@ -1313,14 +1313,19 @@ def doctor():
     return 0 if ok else 1
 
 
-def read_events():
+def read_events(run=None, *, types=()):
+    sql, params = "SELECT body FROM events", ()
+    if run is not None:
+        sql, params = sql + " WHERE run=?", (run,)
+    elif types:
+        sql, params = sql + " WHERE type IN (" + ",".join("?" for _ in types) + ")", types
     with db() as c:
-        return [json.loads(b) for (b,) in c.execute("SELECT body FROM events ORDER BY seq")]
+        return [json.loads(b) for (b,) in c.execute(sql + " ORDER BY seq", params)]
 
 
 def stats():
     """Central de estatísticas, só com o que está no events.jsonl: gasto, cache, economia e acerto da distribuição."""
-    ev = read_events()
+    ev = read_events(types=("result", "classified", "planned", "run_end", "skip", "verify"))
     tok, calls, ok_calls, ms = Counter(), Counter(), Counter(), Counter()
     levels, statuses, days = Counter(), Counter(), defaultdict(int)
     first = defaultdict(lambda: [0, 0])  # nível inicial -> [execuções, resolvidas de primeira]
@@ -1349,7 +1354,17 @@ def stats():
         if e["type"] in ("classified", "planned") and e.get("tokens"):
             days[time.strftime("%Y-%m-%d", time.localtime(e["ts"]))] += e["tokens"]
     orch = sum(paid) + plan
+    checks = {e.get("run"): e for e in ev if e["type"] == "verify" and not e.get("integrated")}
+    verified = sum(r["status"] == "ok" and checks.get(r.get("run"), {}).get("ok") is True for r in runs)
+    durations = sorted(r["ms"] for r in runs if isinstance(r.get("ms"), (int, float)))
+    def percentile(p):
+        return durations[(len(durations) * p - 1) // 100] if durations else None
+    known = sum(e.get("tokens") is not None for e in ev if e["type"] == "result")
     return {
+        "quality": {"verified": verified, "p50_ms": percentile(50), "p95_ms": percentile(95),
+                    "tokens_per_verified": (sum(tok.values()) + orch) // verified if verified and known else None,
+                    "known_calls": known, "calls": sum(calls.values()),
+                    "regressions": sum(len(e.get("regressions", [])) for e in ev if e["type"] == "verify")},
         "runs": len(runs), "ok": sum(r["status"] == "ok" for r in runs),
         "avg_attempts": round(sum(r["attempts"] for r in runs) / len(runs), 2) if runs else 0,
         "tokens_total": sum(tok.values()) + orch, "tokens_orchestrator": orch,
@@ -1371,7 +1386,7 @@ def estimate(task, strategy=None, level=None):
     """Quanto a tarefa deve custar antes de rodar: médias reais do events.jsonl por nível/IA; sem histórico, o piso
     medido (BASELINE). Não conta escalonamento: é o custo se der certo de primeira."""
     per_level, per_w, cls = defaultdict(list), defaultdict(list), []
-    for e in read_events():
+    for e in read_events(types=("result", "classified")):
         if e["type"] == "result" and e.get("tokens"):
             per_level[e["level"]].append(e["tokens"])
             per_w[e["warrior"]].append(e["tokens"])
@@ -1568,12 +1583,13 @@ class View(BaseHTTPRequestHandler):
                     rows = c.execute("SELECT seq, body FROM events WHERE seq > ? ORDER BY seq LIMIT 1000",
                                      (pos,)).fetchall()
                 if rows:
-                    for pos, body in rows:
-                        self.wfile.write(f"id: {pos}\ndata: {body}\n\n".encode())
+                    self.wfile.write("".join(f"id: {seq}\ndata: {body}\n\n" for seq, body in rows).encode())
+                    pos = rows[-1][0]
                 else:
                     self.wfile.write(b": ping\n\n")
                 self.wfile.flush()
-                time.sleep(0.3)
+                if len(rows) < 1000:
+                    time.sleep(0.3)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
@@ -1717,10 +1733,12 @@ class Server(ThreadingHTTPServer):
 
 def close_orphans():
     """Execuções que um servidor anterior deixou no meio (Ctrl+C, reinício) nunca teriam fim: fecha como interrompidas."""
-    ev = read_events()
     for start, end in (("task", "run_end"), ("plan_start", "plan_end")):
-        done = {e["run"] for e in ev if e["type"] == end}
-        for run in dict.fromkeys(e["run"] for e in ev if e["type"] == start and e["run"] not in done):
+        with db() as c:
+            pending = c.execute("SELECT DISTINCT a.run FROM events a WHERE a.type=? AND NOT EXISTS "
+                                "(SELECT 1 FROM events b WHERE b.run=a.run AND b.type=?) ORDER BY a.seq",
+                                (start, end)).fetchall()
+        for (run,) in pending:
             _ctx.run = run
             extra = {"attempts": 0, "final_level": None, "tokens": 0, "ms": 0} if end == "run_end" else {"subtasks": 0}
             emit(end, status="interrupted", answer="interrompida: o servidor foi reiniciado", **extra)
