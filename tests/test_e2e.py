@@ -147,6 +147,62 @@ class E2E(unittest.TestCase):
         self.assertEqual(got[3], (9, "claude", "Opus"))
         self.assertIn("[Proposta 3]", self.calls("worker")[3]["stdin"])
 
+    def interrupted_strategy(self, name, marker):
+        """Roda a estratégia e derruba o processo (simulado) quando a etapa com `marker` vai despachar."""
+        class Crash(BaseException):
+            pass
+        original = neural.solve
+        def solve(prompt, *a, **k):
+            if marker in prompt:
+                raise Crash
+            return original(prompt, *a, **k)
+        with mock.patch.object(neural, "solve", solve), self.assertRaises(Crash):
+            self.strategy(name)
+        neural.close_orphans()
+        return self.evs("plan_start")[0]["run"]
+
+    def test_strategy_resume_after_executor_calls_only_the_reviewer(self):
+        self.setup_fakes(gemini=(OK, lvl(2)))
+        old = self.interrupted_strategy("dupla", "REVISOR.")
+        self.assertEqual(self.evs("plan_end")[-1]["status"], "interrupted")
+        self.cfg["strategies"]["dupla"]["steps"][1]["level"] = 9  # o config mudou: vale o plano gravado
+        before = len(self.calls("worker"))
+        with neural.ThreadPoolExecutor(2) as pool:
+            requests = [pool.submit(neural.reserve_resume, old) for _ in range(2)]
+        self.assertEqual(sum(isinstance(f.exception(), ValueError) for f in requests), 1)
+        args = next(f.result() for f in requests if not f.exception())
+        self.assertEqual(list(args[-1]), [0])
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(neural.run_resumed(*args)[0], 0)
+        redo = self.calls("worker")[before:]
+        self.assertEqual(len(redo), 1)  # só o revisor, sem nova classificação
+        self.assertIn("REVISOR.", redo[0]["stdin"])
+        self.assertIn("RESULTADO DA ETAPA ANTERIOR:\nfeito", redo[0]["stdin"])
+        self.assertEqual(self.dispatched()[-1], (8, "claude", "Sonnet"))
+        self.assertEqual(self.evs("plan_start")[-1]["strategy"], "dupla")
+        self.assertEqual(self.evs("plan_end")[-1]["status"], "ok")
+        self.assertIsNone(neural.resumable(old))
+
+    def test_strategy_resume_keeps_parallel_and_skipped_steps(self):
+        self.setup_fakes()
+        self.cfg["verify_cmd"] = "tests"
+        self.cfg["strategies"]["x"] = {"steps": [
+            {"name": "Exec", "level": 2}, {"name": "Rev", "level": 8, "skip_if_verified": True, "role": "REV."},
+            {"name": "Par", "levels": [2, 5], "role": "PAR."}, {"name": "Fim", "level": 9, "role": "FIM."}]}
+        with mock.patch.object(neural, "verify_ok", return_value=(True, "ok")):
+            old = self.interrupted_strategy("x", "FIM.")
+            done = neural.resumable(old)[-1]
+            self.assertEqual(sorted(done), [0, 1, 2])
+            self.assertTrue(done[1]["skipped"])
+            before = len(self.calls("worker"))
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(neural.resume_plan(old)[0], 0)
+        redo = self.calls("worker")[before:]
+        self.assertEqual(len(redo), 1)
+        self.assertIn("FIM.", redo[0]["stdin"])
+        self.assertIn("[Proposta 2]", redo[0]["stdin"])
+        self.assertNotIn("REV.", " ".join(c["stdin"] for c in self.calls("worker")))
+
     def test_check_strategies_rejects_bad_custom_model(self):
         for bad in ({"x": {"steps": []}}, {"x": {"steps": [{"level": 10}]}}, {"x": {"steps": [{"levels": "2"}]}}):
             with self.assertRaises(ValueError):
@@ -273,6 +329,44 @@ os._exit(37)
         neural.close_orphans()
         self.assertEqual(neural.reserve_resume("crash")[-1], {0: "done"})
         self.assertEqual((self.proj / "output.txt").read_text(), "done")
+
+    def test_exit_between_two_files_keeps_manual_edit_and_blocks_dependents(self):
+        for name in ("a.txt", "b.txt"):
+            (self.proj / name).write_text("old")
+        program = """
+import os, neural
+cwd = str(neural.DATA / "proj")
+neural._ctx.run = "half"
+neural.emit("plan_start", task="x", cwd=cwd)
+neural.emit("planned", subtasks=["a", "b"], deps=[[], [0]], receipts=True)
+copy, base = neural.make_copy(cwd, "part")
+for name in ("a.txt", "b.txt"):
+    (copy / name).write_text("new")
+real = neural.git
+def git(path, *args, **kw):
+    if args[0] == "checkout-index" and "--stdin" in args:  # escreve só o 1º arquivo e cai
+        real(path, "checkout-index", "-f", "--", kw["stdin"].split("\\0")[0])
+        os._exit(37)
+    return real(path, *args, **kw)
+neural.git = git
+neural.merge_part(cwd, base, neural.snapshot(copy), 0, "done")
+"""
+        env = dict(os.environ, NEURAL_HOME=str(self.tmp))
+        env.pop("NEURAL_PROJECTS", None)
+        child = subprocess.run([sys.executable, "-c", program], cwd=neural.ROOT, env=env, timeout=30)
+        self.assertEqual(child.returncode, 37)
+        neural.close_orphans()
+        written = next(n for n in ("a.txt", "b.txt") if (self.proj / n).read_text() == "new")
+        other = ({"a.txt", "b.txt"} - {written}).pop()
+        with self.assertRaisesRegex(ValueError, f"aplicados: {written}; não aplicados: {other}"):
+            neural.reserve_resume("half")  # meio aplicado: não reaplica nem libera a parte 2
+        (self.proj / written).write_text("manual")
+        with self.assertRaisesRegex(ValueError, f"editados depois: {written}"):
+            neural.reserve_resume("half")
+        self.assertEqual((self.proj / written).read_text(), "manual")
+        self.assertEqual(len(self.evs("plan_start")), 1)  # nenhuma continuação reservada
+        (self.proj / written).write_text("old")  # o usuário desfaz: a parte roda de novo do zero
+        self.assertEqual(neural.reserve_resume("half")[-1], {})
 
     def test_resume_reconciles_interrupted_checkout_without_overwriting_edits(self):
         cwd = str(self.proj)

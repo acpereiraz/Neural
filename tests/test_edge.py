@@ -170,6 +170,25 @@ class Http(Base):
             self.assertTrue(finished.wait(5))
             self.assertEqual(seen, ["first", "other", "second"])
 
+    def test_exit_after_admission_dispatches_once_and_retry_reuses_the_run(self):
+        request = {"task": "x", "cwd": str(self.proj), "key": "admitted"}
+        with mock.patch.object(neural.SUBMISSIONS, "submit"):  # cai depois do 202, antes do despacho
+            first = json.loads(self.req("POST", "/task", request)[1])
+        neural.close_orphans()  # reinício
+        seen = []
+        scheduler = neural.SubmissionQueue(1)
+        with mock.patch.object(neural, "SUBMISSIONS", scheduler), \
+                mock.patch.object(neural, "dispatch_submission", lambda run, payload: seen.append(run)):
+            neural.requeue()
+            retry = json.loads(self.req("POST", "/task", request)[1])
+            for _ in range(50):
+                if not scheduler.active:
+                    break
+                time.sleep(0.05)
+        self.assertEqual(seen, [first["run_id"]])
+        self.assertTrue(retry["duplicate"])
+        self.assertEqual(retry["run_id"], first["run_id"])
+
     def test_receipt_identifies_the_queued_run_across_retries(self):
         request = {"task": "x", "cwd": str(self.proj), "key": "unique"}
         first, retry = [json.loads(self.req("POST", "/task", request)[1]) for _ in range(2)]

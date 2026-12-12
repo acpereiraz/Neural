@@ -1114,11 +1114,24 @@ def solve_strategy(task, cwd, level=None, name=None):
         return solve(task, cwd, level or lv_of(first.get("level")))
     _ctx.run = parent = next_run_id()
     emit("plan_start", task=task[:2000], cwd=str(cwd), strategy=name)
-    emit("planned", subtasks=[s.get("name") or f"Etapa {i}" for i, s in enumerate(steps, 1)], strategy=name, tokens=0)
+    # O plano efetivo vai no evento: a retomada não depende do config.json de depois.
+    emit("planned", subtasks=[s.get("name") or f"Etapa {i}" for i, s in enumerate(steps, 1)], strategy=name, tokens=0,
+         receipts=True, steps=steps, level=level, task=task, deps=[[i - 1] if i else [] for i in range(len(steps))])
+    return run_strategy(task, cwd, parent, steps, level, {})
+
+
+def run_strategy(task, cwd, parent, steps, level, done):
+    """Etapas em sequência; as de `done` (recibos de uma execução interrompida) não rodam de novo."""
+    lv_of = lambda v: v if type(v) is int else None  # noqa: E731  ("auto" = o orquestrador classifica)
     prev, code, base, verified = "", 0, level, False
     for i, s in enumerate(steps):
+        if i in done:  # recibo: restaura o que a etapa passou adiante
+            r = done[i]
+            if not r.get("skipped"):
+                prev, base, verified = r.get("answer", ""), r.get("base") or base, bool(r.get("verified"))
+            continue
         if s.get("skip_if_verified") and verified:  # os testes já provaram o resultado: poupa o revisor (~23 mil)
-            emit("step_skipped", name=s.get("name"), reason="verify_cmd passou")
+            emit("step_skipped", part=i, name=s.get("name"), reason="verify_cmd passou")
             continue
         prompt = task if not (s.get("role") or prev) else (
             (s.get("role", "") + "\n\n") + "TAREFA ORIGINAL:\n" + task
@@ -1135,8 +1148,10 @@ def solve_strategy(task, cwd, level=None, name=None):
             base = base or getattr(_ctx, "final", None)
         verified = "levels" not in s and bool(getattr(_ctx, "verified", None))
         _ctx.run = parent
-        if code:
+        if code or cancelled(parent):
             break
+        # recibo da etapa: com a revisão da pasta confirmada, a retomada começa na etapa seguinte
+        emit("part_ready", part=i, answer=prev[-6000:], base=base, verified=verified, tree=snapshot(cwd))
     if cancelled(parent):
         code, prev = 1, ""
     emit("plan_end", status="cancelled" if cancelled(parent) else "ok" if code == 0 else "partial",
@@ -1170,7 +1185,9 @@ def resumable(old):
     ev = read_events()  # shortcut: lê a tabela toda; com histórico enorme, trocar por consulta por run
     mine = {e["type"]: e for e in ev if e["run"] == old and e["type"] in ("plan_start", "planned", "plan_end")}
     start, planned, end = mine.get("plan_start"), mine.get("planned"), mine.get("plan_end")
-    if not (start and planned and end) or start.get("strategy") or end.get("status") == "ok" \
+    # estratégia só com o plano efetivo gravado (steps); histórico antigo e "multi" não retomam
+    if not (start and planned and end) or (start.get("strategy") and not planned.get("steps")) \
+            or end.get("status") == "ok" \
             or any(e["type"] == "plan_start" and e.get("resumed") == old for e in ev):  # já retomado: retome o novo
         return None
     subs = planned["subtasks"]
@@ -1178,7 +1195,12 @@ def resumable(old):
     done = {int(i): a for i, a in (planned.get("reused") or {}).items()}  # prontas numa retomada anterior
     if planned.get("receipts"):
         for event in ev:
-            if event["run"] == old and event["type"] == "part_ready":
+            if event["run"] != old:
+                continue
+            if planned.get("steps") and event["type"] in ("part_ready", "step_skipped") and "part" in event:
+                done[event["part"]] = {k: event.get(k) for k in ("answer", "base", "verified", "tree")} \
+                    if event["type"] == "part_ready" else {"skipped": True}
+            elif event["type"] == "part_ready":
                 done[event["part"]] = event["answer"]
     else:
         # Histórico v1: só reutilizar correspondências exatas e inequívocas.
@@ -1190,7 +1212,7 @@ def resumable(old):
             matches = [i for i, sub in enumerate(subs) if original == sub]
             if len(matches) == 1:
                 done[matches[0]] = event.get("answer", "")
-    return start["task"], start["cwd"], parts, done
+    return planned.get("task") or start["task"], start["cwd"], parts, done
 
 
 def reserve_resume(old):
@@ -1205,10 +1227,24 @@ def reserve_resume(old):
             raise ValueError("este plano não pode ser retomado")
         task, cwd, parts, done = info
         require_project(cwd)
-        pending = [json.loads(row[0]) for row in c.execute(
-            "SELECT body FROM events WHERE run=? AND type='merge_pending' ORDER BY seq", (old,))]
+        planned = json.loads(c.execute("SELECT body FROM events WHERE run=? AND type='planned'", (old,)).fetchone()[0])
+        steps = planned.get("steps")
+        pending = []
+        for kind, body in c.execute("SELECT type, body FROM events WHERE run=? AND type IN "
+                                    "('merge_pending','part_ready','step_skipped') ORDER BY seq", (old,)):
+            if kind == "merge_pending":
+                pending.append(json.loads(body))
+            elif steps:  # estratégia: "part" do merge é a proposta da etapa paralela; só vale o que veio depois do último recibo
+                pending = []
         for mark in pending:
             part = mark["part"]
+            if steps:  # a etapa paralela roda de novo inteira: só barrar se a pasta não bate com antes nem depois
+                now = snapshot(cwd)
+                hit = lambda tree: now and not any(f["path"] in mark["files"] for f in changed(cwd, tree, now))  # noqa: E731
+                if not (hit(mark["before"]) or hit(mark["after"])):
+                    raise ValueError("Integração incerta. Confira os arquivos antes de retomar: "
+                                     + ", ".join(sorted(mark["files"])))
+                continue
             if part in done:
                 continue
             # Queda entre checkout e recibo. Só reutilizar se todos os arquivos conferem.
@@ -1216,20 +1252,24 @@ def reserve_resume(old):
             if not now:
                 raise ValueError("não foi possível conferir a integração interrompida")
             paths = set(mark["files"])
-            def matches(tree):
-                return not any(f["path"] in paths for f in changed(cwd, tree, now))
-            if not mark["conflicts"] and matches(mark["after"]):
+            off_after = {f["path"] for f in changed(cwd, mark["after"], now)} & paths
+            off_before = {f["path"] for f in changed(cwd, mark["before"], now)} & paths
+            if not mark["conflicts"] and not off_after:
                 done[part] = mark["answer"]
-            elif not matches(mark["before"]):
-                raise ValueError("Integração incerta. Confira os arquivos antes de retomar: " + ", ".join(sorted(paths)))
+            elif off_before:  # escrita pela metade ou editada depois: nada é reaplicado nem liberado
+                status = [("aplicados", paths - off_after), ("não aplicados", paths - off_before),
+                          ("editados depois", off_after & off_before)]
+                raise ValueError(f"Integração incerta da parte {part + 1}; nada foi reaplicado. Confira os arquivos "
+                                 "antes de retomar. " + "; ".join(f"{k}: {', '.join(sorted(v))}" for k, v in status if v))
         parent = uuid.uuid4().hex
-        start = c.execute("SELECT body FROM events WHERE run=? AND type='plan_start'", (old,)).fetchone()
-        draft = json.loads(start[0]).get("draft")
+        start = json.loads(c.execute("SELECT body FROM events WHERE run=? AND type='plan_start'", (old,)).fetchone()[0])
+        extra = {k: planned[k] for k in ("strategy", "steps", "level") if k in planned}
         events = [
-            dict(type="plan_start", task=task, cwd=cwd, resumed=old, draft=draft),
+            dict(type="plan_start", task=task[:2000], cwd=cwd, resumed=old, draft=start.get("draft"),
+                 **({"strategy": start["strategy"]} if steps else {})),
             dict(type="planned", receipts=True, subtasks=[s for s, _, _ in parts],
-                 levels=[lv for _, lv, _ in parts], deps=[d for _, _, d in parts],
-                 tokens=0, ms=0, reused={str(i): a for i, a in done.items()}),
+                 levels=[lv for _, lv, _ in parts], deps=[d for _, _, d in parts], task=task,
+                 tokens=0, ms=0, reused={str(i): a for i, a in done.items()}, **extra),
         ]
         for event in events:
             event.update(run=parent, v=1, ts=time.time())
@@ -1238,8 +1278,19 @@ def reserve_resume(old):
         return cwd, parent, parts, done
 
 
+def run_resumed(cwd, parent, parts, done):
+    """Continua a execução reservada pelo mesmo contrato: plano dividido ou estratégia."""
+    ev = read_events(parent)
+    planned = next(e for e in ev if e["type"] == "planned")
+    if planned.get("steps"):
+        draft = next(e for e in ev if e["type"] == "plan_start").get("draft")
+        _ctx.run, _ctx.attachments = parent, attachment_dir(cwd, draft) if draft else None
+        return run_strategy(planned["task"], cwd, parent, planned["steps"], planned.get("level"), done)
+    return run_plan(cwd, parent, parts, done)
+
+
 def resume_plan(old):
-    return run_plan(*reserve_resume(old))
+    return run_resumed(*reserve_resume(old))
 
 
 def make_copy(cwd, name):
@@ -1903,7 +1954,7 @@ class View(BaseHTTPRequestHandler):
                         raise
                     require_project(existing["cwd"])
                     return self.reply(200, {"ok": True, "duplicate": True, "run_id": existing["run"]})
-                threading.Thread(target=run_plan, args=args, daemon=True).start()
+                threading.Thread(target=run_resumed, args=args, daemon=True).start()
                 return self.reply(202, {"ok": True, "run_id": args[1]})
             if self.path == "/config":
                 return self.reply(200, save_config(data))
@@ -1986,14 +2037,19 @@ def close_orphans():
     _ctx.run = ""
 
 
-def serve(port):
-    # Só localhost: o neural.db tem o texto das suas tarefas.
-    close_orphans()
-    httpd = Server(("127.0.0.1", port), View)
+def requeue():
+    """Pedidos admitidos que não chegaram a despachar (queda depois do 202) voltam à fila, cada um uma vez."""
     with db() as c:
         queued = c.execute("SELECT run, payload FROM queued ORDER BY rowid").fetchall()
     for run, payload in queued:
         SUBMISSIONS.submit(run, json.loads(payload))
+
+
+def serve(port):
+    # Só localhost: o neural.db tem o texto das suas tarefas.
+    close_orphans()
+    httpd = Server(("127.0.0.1", port), View)
+    requeue()
     port = httpd.server_port  # --port 0: o sistema escolhe uma porta livre (o app usa assim)
     print(f"Live view em http://127.0.0.1:{port}  (Ctrl+C para sair)")
     print(f"NEURAL_PORT={port}", flush=True)  # o app lê esta linha para saber onde abrir
