@@ -145,6 +145,12 @@ class Http(Base):
         request = {"task": "x", "cwd": str(self.proj), "key": "unique"}
         first, retry = [json.loads(self.req("POST", "/task", request)[1]) for _ in range(2)]
         self.assertEqual(first["run_id"], retry["run_id"])
+        url = "/runs/" + first["run_id"]
+        self.assertEqual(self.req("GET", url, token=False)[0], 403)
+        snapshot = json.loads(self.req("GET", url)[1])
+        self.assertEqual(snapshot["state"], "queued")
+        self.assertEqual(snapshot["events"][0]["type"], "queued")
+        self.assertGreater(snapshot["cursor"], 0)
         with neural.db() as conn:
             self.assertEqual(conn.execute("SELECT run FROM queued").fetchall(), [(first["run_id"],)])
 
@@ -171,6 +177,18 @@ class Http(Base):
         head, data = buf.split(b"\n\n")[0].split(b"\n")
         self.assertEqual((head, json.loads(data[6:])["type"]), (b"id: 2", "b"))
 
+    def test_http_resume_returns_existing_continuation(self):
+        neural._ctx.run = "paused"
+        neural.emit("plan_start", task="goal", cwd=str(self.proj))
+        neural.emit("planned", subtasks=["one"], receipts=True)
+        neural.emit("plan_end", status="interrupted")
+        with mock.patch.object(neural, "run_plan") as run:
+            first = self.req("POST", "/resume", {"run": "paused"})
+            second = self.req("POST", "/resume", {"run": "paused"})
+            self.assertEqual((first[0], second[0]), (202, 200))
+            self.assertEqual(json.loads(first[1])["run_id"], json.loads(second[1])["run_id"])
+            run.assert_called_once()
+
     def test_post_resume_unknown_plan_is_400(self):
         self.assertEqual(self.req("POST", "/resume", {"run": "nada"})[0], 400)
 
@@ -190,6 +208,13 @@ class Http(Base):
         neural._ctx.run = "r1"
         neural.emit("changes", before=before, after=after, files=files)
         self.assertIn("+depois", neural.diff_of("r1"))
+        query = {"run": "r1", "after": after, "limit": 2}
+        page = json.loads(self.req("POST", "/diff", query)[1])
+        self.assertEqual((page["total"], page["next"]), (3, 2))
+        last = json.loads(self.req("POST", "/diff", {**query, "cursor": 2})[1])
+        self.assertIsNone(last["next"])
+        self.assertEqual(page["diff"] + last["diff"], neural.diff_of("r1"))
+        self.assertEqual(self.req("POST", "/diff", {**query, "after": "stale"})[0], 409)
         (proj / "b.txt").write_text("editado por você", encoding="utf-8")  # depois da execução
         res = self.req("POST", "/undo", {"run": "r1"})
         self.assertEqual(res[0], 200)

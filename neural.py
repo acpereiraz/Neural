@@ -628,6 +628,23 @@ def diff_of(run):
     return git(cwd, "diff", "--no-renames", ch["before"], ch["after"])
 
 
+def diff_page(run, data):
+    cwd, ch, undone = run_changes(run)
+    require_project(cwd)
+    if undone or data.get("after", ch["after"]) != ch["after"]:
+        return 409, {"error": "revisão desatualizada", "after": None if undone else ch["after"]}
+    files = ch["files"]
+    cursor, limit = data.get("cursor", 0), data.get("limit", 20)
+    if type(cursor) is not int or type(limit) is not int or not 0 <= cursor < len(files) or not 1 <= limit <= 100:
+        raise ValueError("página inválida")
+    page = files[cursor:cursor + limit]
+    paths = [f["path"] for f in page]
+    text = git(cwd, "--literal-pathspecs", "diff", "--no-renames", ch["before"], ch["after"], "--", *paths)
+    return 200, {"diff": text, "after": ch["after"], "total": len(files), "files": page,
+                 "binary": [f["path"] for f in page if f["add"] is None], "truncated": False,
+                 "next": cursor + limit if cursor + limit < len(files) else None}
+
+
 def undo(run):
     """Volta os arquivos que a execução mudou. Arquivo editado depois dela fica como está (não perde trabalho seu)."""
     cwd, ch, done = run_changes(run)
@@ -724,7 +741,9 @@ def solve_locked(task, cwd, level, parent, verify):
         work = getattr(_ctx, "workdir", None) or cwd  # parte de plano: a cópia dela
         before = snapshot(work)
         try:
-            if cancelled(run):  # o plano foi cancelado com esta parte ainda na fila: nem aparece
+            if cancelled(run):
+                if not parent:
+                    emit("run_end", status="cancelled", attempts=0, final_level=None, tokens=0, answer="", ms=0)
                 return 1, "cancelada"
             return _solve(task, cwd, level, parent, verify)
         except Cancelled:
@@ -1323,6 +1342,20 @@ def read_events(run=None, *, types=()):
         return [json.loads(b) for (b,) in c.execute(sql + " ORDER BY seq", params)]
 
 
+def run_snapshot(run):
+    with db() as c:
+        c.execute("BEGIN")
+        cursor = c.execute("SELECT coalesce(max(seq),0) FROM events").fetchone()[0]
+        rows = [json.loads(b) for b, in c.execute("SELECT body FROM events WHERE run=? ORDER BY seq", (run,))]
+        queued = c.execute("SELECT 1 FROM queued WHERE run=?", (run,)).fetchone()
+    if not rows and not queued:
+        return None
+    terminal = next((e for e in reversed(rows) if e["type"] in ("run_end", "plan_end")), None)
+    revision = next((e.get("after") for e in reversed(rows) if e["type"] in ("changes", "undone")), None)
+    state = terminal["status"] if terminal and "status" in terminal else "queued" if queued else "running"
+    return dict(run_id=run, state=state, revision=revision, cursor=cursor, events=rows)
+
+
 def stats():
     """Central de estatísticas, só com o que está no events.jsonl: gasto, cache, economia e acerto da distribuição."""
     ev = read_events(types=("result", "classified", "planned", "run_end", "skip", "verify"))
@@ -1539,6 +1572,13 @@ class View(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.reply(403, {"error": "proibido"})
+        if self.path.startswith("/runs/"):
+            if self.headers.get("X-Neural-Token") != TOKEN:
+                return self.reply(403, {"error": "proibido"})
+            snapshot_data = run_snapshot(self.path.removeprefix("/runs/"))
+            if not snapshot_data:
+                return self.reply(404, {"error": "execução desconhecida"})
+            return self.reply(200, snapshot_data)
         if self.path.startswith("/doctor/"):
             provider = self.path.removeprefix("/doctor/")
             if provider not in CONFIG["warriors"]:
@@ -1645,19 +1685,25 @@ class View(BaseHTTPRequestHandler):
                     raise ValueError("IA desconhecida")
                 update_state(lambda s: s.get("cooldown", {}).pop(w, None))
                 return self.reply(200, {"ok": True})
-            if self.path == "/review":
+            if self.path in ("/review", "/decisions"):
                 revisions = data.get("revisions")
                 if not isinstance(revisions, list) or not revisions:
                     raise ValueError("informe as revisões")
                 pending = {}
                 with LOCK, db() as c:
+                    c.execute("BEGIN IMMEDIATE")
                     for item in revisions:
                         if not isinstance(item, dict) or not isinstance(item.get("run"), str):
                             raise ValueError("revisão inválida")
+                        if os.environ.get("NEURAL_PROJECTS"):
+                            task_row = c.execute("SELECT body FROM events WHERE run=? AND type='task'", (item["run"],)).fetchone()
+                            if not task_row:
+                                raise ValueError("execução desconhecida")
+                            require_project(json.loads(task_row[0])["cwd"])
                         row = c.execute("SELECT body FROM events WHERE run=? AND type IN ('changes','undone','reviewed') "
                                         "ORDER BY seq DESC LIMIT 1", (item["run"],)).fetchone()
                         if not row or not item.get("after") or json.loads(row[0]).get("after") != item["after"]:
-                            return self.reply(409, {"error": "revisão desatualizada"})
+                            return self.reply(409, {"error": "revisão desatualizada", "after": json.loads(row[0]).get("after") if row else None})
                         if json.loads(row[0])["type"] != "reviewed":
                             pending[item["run"]] = item
                     for item in pending.values():
@@ -1666,9 +1712,19 @@ class View(BaseHTTPRequestHandler):
                                   (item["run"], "reviewed", json.dumps(event)))
                 return self.reply(200, {"ok": True})
             if self.path == "/diff":
+                if any(key in data for key in ("cursor", "limit", "after")):
+                    return self.reply(*diff_page(str(data.get("run", "")), data))
                 return self.reply(200, {"diff": diff_of(str(data.get("run", "")))})
             if self.path == "/resume":
-                args = reserve_resume(str(data.get("run", "")))
+                old = str(data.get("run", ""))
+                try:
+                    args = reserve_resume(old)
+                except ValueError:
+                    existing = next((e for e in read_events(types=("plan_start",)) if e.get("resumed") == old), None)
+                    if not existing:
+                        raise
+                    require_project(existing["cwd"])
+                    return self.reply(200, {"ok": True, "duplicate": True, "run_id": existing["run"]})
                 threading.Thread(target=run_plan, args=args, daemon=True).start()
                 return self.reply(202, {"ok": True, "run_id": args[1]})
             if self.path == "/config":
@@ -1713,17 +1769,24 @@ class View(BaseHTTPRequestHandler):
             payload["tasks"] = [with_attachments(line.strip(), files, folder) for line in original.splitlines() if line.strip()]
         digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
         with LOCK, db() as c:
+            c.execute("BEGIN IMMEDIATE")
             row = c.execute("SELECT digest, run FROM submits WHERE key = ?", (key,)).fetchone() if key else None
             if not row:
                 if key:
                     c.execute("INSERT INTO submits VALUES (?, ?, ?, ?)", (key, digest, time.time(), run))
                 c.execute("INSERT INTO queued VALUES (?, ?)", (run, json.dumps(payload)))
+                event = dict(v=1, ts=time.time(), type="queued", run=run, cwd=cwd, mode=mode, task=original[:2000], follows=follows)
+                c.execute("INSERT INTO events(run,type,body) VALUES (?,?,?)", (run, "queued", json.dumps(event)))
         if row:
             if row[0] != digest:
                 return self.reply(409, {"error": "chave de envio já usada com outro pedido"})
-            return self.reply(200, {"ok": True, "mode": mode, "duplicate": True, "run_id": row[1]})
+            state = run_snapshot(row[1]) if row[1] else None
+            if not state:
+                return self.reply(409, {"error": "envio anterior sem execução identificável"})
+            return self.reply(200, {"ok": True, "mode": mode, "duplicate": True, "run_id": row[1],
+                                    "state": state["state"], "revision": state["revision"]})
         threading.Thread(target=dispatch_submission, args=(run, payload), daemon=True).start()
-        return self.reply(202, {"ok": True, "mode": mode, "run_id": run})
+        return self.reply(202, {"ok": True, "mode": mode, "run_id": run, "state": "queued", "revision": None, "duplicate": False})
 
 
 class Server(ThreadingHTTPServer):

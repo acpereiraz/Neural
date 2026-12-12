@@ -1565,12 +1565,22 @@ function diffHtml(text, rev, run) {
     return `<div class="dfile" data-file="${esc(file)}"><svg class="ic"><use href="#i-file"/></svg><b title="${esc(path)}">${esc(path)}</b>${pager}${rev ? `<span class="rev">rev-${esc(rev)}</span>` : ""}</div><div class="code">${body}</div>`;
   }).join("");
 }
+async function loadRevision(run) {
+  let cursor = 0;
+  const parts = [];
+  do {
+    const page = await post("/diff", { run: run.id, after: run.after, cursor });
+    parts.push(page.diff);
+    cursor = page.next;
+  } while (cursor != null);
+  return parts.join("");
+}
 async function loadDiff(list) {
   const key = list.map(x => x.id + x.after).join(",");
   if (diffs.has(key)) return diffs.get(key);
   diffs.set(key, null);
   try {
-    const parts = await Promise.all(list.map(x => x.demoDiff != null ? x.demoDiff : post("/diff", { run: x.id }).then(j => j.diff)));
+    const parts = await Promise.all(list.map(x => x.demoDiff != null ? x.demoDiff : loadRevision(x)));
     diffs.set(key, parts);
   } catch (err) { diffs.set(key, ""); formMsg(err.message, false); }
   if (screenName === "chat") renderReview();
@@ -1671,7 +1681,7 @@ $("ractions").addEventListener("click", async e => {
     keep.disabled = true;
     const revisions = JSON.parse(keep.dataset.revisions);
     try {
-      if (!root.demo) await post("/review", { revisions });
+      if (!root.demo) await post("/decisions", { revisions });
       for (const { run, after } of revisions) if (runs.has(run)) runs.get(run).reviewed = after;
       renderLive();
     } catch (err) { keep.disabled = false; formMsg(err.message, false); }
@@ -1885,6 +1895,7 @@ function onEvent(e) {
   if (!e.demo) evCount++;
   let r = runs.get(e.run);
   switch (e.type) {
+    case "queued": r = newRun(e.run, e); claim(r, e); break;
     case "plan_start":
       r = newRun(e.run, e); r.plan = true; nodes.orch.work.set(e.run, e.task);
       if (e.resumed && runs.get(e.resumed)) runs.get(e.resumed).resumedBy = e.run;
