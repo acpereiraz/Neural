@@ -1,0 +1,99 @@
+// Smoke isolado. Nenhum teste envia tarefas aos provedores.
+const { app } = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
+const dir = fs.mkdtempSync(path.join(app.getPath("temp"), "neural-test-"));
+const preferences = { "neural.projects": JSON.stringify([{ path: dir }]), "neural.cwd": dir };
+fs.writeFileSync(path.join(dir, "projects.json"), JSON.stringify(preferences));
+const rows = Array.from({ length: 10000 }, (_, i) => JSON.stringify({
+  run: String(Math.floor(i / 2)), type: i % 2 ? "run_end" : "task", ts: 1, cwd: dir,
+  status: "ok", attempts: 1, ms: 500, task: "Task " + i,
+}));
+function event(run, type, fields) {
+  rows.push(JSON.stringify({ run, type, ts: 1, cwd: dir, ...fields }));
+}
+event("p", "plan_start", { task: "Parallel" });
+event("p", "planned", { subtasks: ["API", "API web"], deps: [[], [0]], receipts: true, reused: { 0: "ok" } });
+event("child", "task", { parent: "p", part: 1, task: "API web" });
+for (const attempt of [1, 2]) {
+  const worker = { attempt, agent: "Astra", level: 6, warrior: "chatgpt" };
+  event("child", "dispatch", worker);
+  event("child", "result", { ...worker, status: attempt === 1 ? "escalate" : "ok", tokens: 10, ms: 100 });
+}
+event("child", "run_end", { status: "ok", attempts: 2 });
+event("p", "part_ready", { part: 1 });
+event("p", "plan_end", { status: "ok" });
+fs.writeFileSync(path.join(dir, "events.jsonl"), rows.join("\n"));
+
+async function checkDesktop() {
+  const q = s => document.querySelector(s);
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  async function until(condition, message) {
+    const end = performance.now() + 20000;
+    while (!condition()) {
+      check(performance.now() < end, message);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  }
+  await until(() => q('[data-sel="p"]'), "History did not reach event 10000");
+  const replay = Math.round(performance.now());
+  check(window.neural.projectState()["neural.cwd"] === q("#cwd").value, "Project migration");
+  check(!window.neural.saveProjects({ "neural.projects": JSON.stringify([{ path: ".." }]) }), "Unbound folder accepted");
+  check(!q("#scene canvas"), "WebGL started on welcome");
+  q("#welcome").close();
+  q("#cfgNav").click();
+  q('[data-view="stats"]').click();
+  await until(() => q("#page .figs"), "Metrics unavailable");
+  q("#setClose").click();
+  q('[data-sel="p"]').click();
+  q("#t-plan").click();
+  await until(() => document.querySelectorAll("#p-rev li.ok").length === 2, "Part receipts missing");
+  check(q("#p-rev").textContent.includes("API web"), "Wrong plan order");
+  q("#demo").click();
+  await until(() => q('[data-sel^="demo"][aria-current="true"]'), "Demo missing");
+  q("#msg").value = "first draft";
+  const files = new DataTransfer();
+  files.items.add(new File(["example"], "draft.txt"));
+  q("#attFile").files = files.files;
+  q("#attFile").dispatchEvent(new Event("change"));
+  q("#newTask").click();
+  check(!q("#msg").value && !q(".att"), "Draft leaked");
+  q('[data-sel^="demo"]').click();
+  await until(() => q(".att"), "Attachment missing");
+  check(q("#msg").value === "first draft", "Draft lost");
+  const context = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+    return kind.includes("webgl") ? null : context.call(this, kind, ...args);
+  };
+  q("#brainNav").click();
+  await until(() => q("#scene button"), "No WebGL fallback");
+  q("#scene button").click();
+  q('[data-sel="p"]').click();
+  q("#brainNav").click();
+  await until(() => q('#scene [data-node="6"]'), "Agent missing");
+  q('#scene [data-node="6"]').click();
+  check(document.querySelectorAll("#agent [data-step]").length === 2, "Repeated attempt missing");
+  q("#agent [data-step]").click();
+  q('[data-sel^="demo"]').click();
+  await until(() => q(".dfile") && q("#keepBtn:enabled"), "Diff unavailable");
+  q("#keepBtn").click();
+  await until(() => q("#keepBtn:disabled"), "Review missing");
+  return "PASS desktop, 10000 events rendered through the last task in " + replay + " ms";
+}
+
+process.env.NEURAL_SMOKE_MS = "90000";
+delete process.env.NEURAL_SMOKE_JS;
+app.once("browser-window-created", (_, win) => {
+  win.webContents.once("did-finish-load", async () => {
+    try {
+      console.log(await win.webContents.executeJavaScript("(" + checkDesktop.toString() + ")()"));
+      app.quit();
+    } catch (error) {
+      console.error(error);
+      app.emit("before-quit");
+      app.exit(1);
+    }
+  });
+});
+require("../app/main.js");
+app.setPath("userData", dir);

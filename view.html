@@ -725,6 +725,7 @@ const I18N = {
     w_step1: "Conexões", w_step2: "Pasta do projeto",
     w_checking: "Verificando…", w_ready: "Conectado",
     timeout_l: "Sem resposta",
+    attempt_l: "Tentativa", part_l: "Parte", reused_l: "Reutilizada", wait_merge: "Aguardando integração", pending_l: "Somente pendentes", all_revs: "Todas as revisões", blocked_l: "Bloqueada",
     verified_l: "Execuções verificadas", tokens_verified: "Tokens conhecidos por execução verificada", known_calls: "Chamadas com tokens registrados", regressions_l: "Regressões detectadas", f_prompt_max_chars: "Limite de caracteres por tentativa (0 desativa)", missing_tests: "Testes ausentes ou ignorados", junit_hint: "Relatório opcional", new_msgs: "Novas mensagens", on_disk: "Já alterado na pasta", needs_user: "Precisa de você", in_progress: "Em andamento", recent_l: "Recentes", inconclusive: "Comparação inconclusiva", new_fail: "Novas falhas", w_nologin: "Desconectado", w_missing: "Não instalado",
     w_install: "Instalar (PowerShell)", w_login: "Depois, entrar", w_login_only: "Entrar na conta",
     w_hint_gemini: "Antigravity CLI (agy). Entre com sua conta Google; a cota vem da sua assinatura do Gemini.",
@@ -791,6 +792,7 @@ const I18N = {
     w_step1: "Connections", w_step2: "Project folder",
     w_checking: "Checking…", w_ready: "Connected",
     timeout_l: "No response",
+    attempt_l: "Attempt", part_l: "Part", reused_l: "Reused", wait_merge: "Waiting for integration", pending_l: "Pending only", all_revs: "All revisions", blocked_l: "Blocked",
     verified_l: "Verified runs", tokens_verified: "Known tokens per verified run", known_calls: "Calls with recorded tokens", regressions_l: "Regressions detected", f_prompt_max_chars: "Character limit per attempt (0 disables)", missing_tests: "Missing or skipped tests", junit_hint: "Optional report", new_msgs: "New messages", on_disk: "Already changed on disk", needs_user: "Needs you", in_progress: "In progress", recent_l: "Recent", inconclusive: "Inconclusive comparison", new_fail: "New failures", w_nologin: "Not signed in", w_missing: "Not installed",
     w_install: "Install (PowerShell)", w_login: "Then sign in", w_login_only: "Sign in",
     w_hint_gemini: "Antigravity CLI (agy). Sign in with your Google account; usage comes from your Gemini subscription.",
@@ -857,6 +859,7 @@ const I18N = {
     w_step1: "Conexiones", w_step2: "Carpeta del proyecto",
     w_checking: "Verificando…", w_ready: "Conectada",
     timeout_l: "Sin respuesta",
+    attempt_l: "Intento", part_l: "Parte", reused_l: "Reutilizada", wait_merge: "Esperando integración", pending_l: "Solo pendientes", all_revs: "Todas las revisiones", blocked_l: "Bloqueada",
     verified_l: "Ejecuciones verificadas", tokens_verified: "Tokens conocidos por ejecución verificada", known_calls: "Llamadas con tokens registrados", regressions_l: "Regresiones detectadas", f_prompt_max_chars: "Límite de caracteres por intento (0 desactiva)", missing_tests: "Pruebas ausentes u omitidas", junit_hint: "Informe opcional", new_msgs: "Mensajes nuevos", on_disk: "Ya modificado en la carpeta", needs_user: "Requiere atención", in_progress: "En curso", recent_l: "Recientes", inconclusive: "Comparación no concluyente", new_fail: "Fallos nuevos", w_nologin: "Sin sesión", w_missing: "No instalada",
     w_install: "Instalar (PowerShell)", w_login: "Después, iniciar sesión", w_login_only: "Iniciar sesión",
     w_hint_gemini: "Antigravity CLI (agy). Inicia sesión con tu cuenta de Google; el uso sale de tu suscripción de Gemini.",
@@ -1123,7 +1126,6 @@ function routeOf(r) {
   for (const owner of owners) for (const step of owner.steps) {
     if (step.status === "skip") continue;
     const node = { id: step.level, status: step.status, owner, step };
-    if (out.at(-1).id === node.id && out.at(-1).owner === owner) out.pop();
     out.push(node);
   }
   return out;
@@ -1144,7 +1146,9 @@ function updateBrain() {
     const paths = new Map();
     for (const x of route.slice(1)) {
       if (!paths.has(x.owner)) paths.set(x.owner, [route[0]]);
-      paths.get(x.owner).push(x);
+      const path = paths.get(x.owner);
+      if (path.at(-1).id === x.id) path.pop();
+      path.push(x);
     }
     for (const [owner, path] of paths) {
       const deps = r.deps?.[owner.part] || [];
@@ -1314,7 +1318,7 @@ function select(id) {
     drafts.set(key, { text: $("msg").value, atts, draftId, follow, sendKey, route: $("route").value, top });
   }
   draftProject = normDir($("cwd").value);
-  selected = id; revTab = "diff";
+  selected = id; revTab = "diff"; pendingOnly = false;
   const draft = drafts.get(draftProject + "|" + (id || ""));
   $("msg").value = draft?.text || ""; growMsg();
   $("route").value = draft?.route || "auto";
@@ -1401,7 +1405,7 @@ function timeline(r) {
       const s = k.steps.at(-1), w = s ? s.warrior || warriorOf(s.level) : "gemini";
       items.push(`<div class="step"><div class="pic ${k.status === "run" ? "run" : ""}">${providerIcon(w)}</div><div><div class="nm"><b>${esc(firstLine(k.task))}</b><span>${esc(k.steps.map(x => x.agent).join(" → "))} · ${hm(k.ts)}</span></div>`
         + `<div class="tx${s ? stepCls(s) : ""}">${s ? stepText(s, k) : esc(t("tl_wait"))}</div></div></div>`);
-      const i = (r.subtasks || []).findIndex(x => k.task.startsWith(x.slice(0, 200))), m = r.merges?.[i + 1];
+      const i = k.part, m = i != null && r.merges?.[i + 1];
       if (m) {  // a parte foi juntada ao projeto (como o merge da branch de um dev)
         const txt = !m.conflicts.length ? t("tl_merged", { n: m.files.length }) : m.fixed === undefined ? t("tl_conflict", { f: m.conflicts.join(", ") })
           : m.fixed ? t("tl_conflict_ok", { f: m.conflicts.join(", ") }) : t("tl_conflict_left", { f: (m.left.length ? m.left : m.conflicts).join(", ") });
@@ -1528,6 +1532,7 @@ function hl(code, ext) {
 }
 const diffPages = new Map();
 $("p-rev").addEventListener("click", e => {
+  if (e.target.closest("#togglePending")) { pendingOnly = !pendingOnly; renderReview(); return; }
   const b = e.target.closest("[data-page]");
   if (!b) return;
   diffPages.set(b.dataset.file, Number(b.dataset.page));
@@ -1591,6 +1596,27 @@ const testRows = v => { const ts = parseTests(v.log);
   if (!v.ok) return check("fail", esc(testsLine(v)));
   return ts.length ? ts.map(x => check(x.ok ? "ok" : "fail", esc(x.name))).join("") : check(v.ok ? "ok" : "fail", esc(t(v.ok ? "rc_tests_ok" : "rc_tests_fail"))); };
 const check = (cls, label, extra = "") => `<li class="${cls}"><svg class="ic"><use href="#i-${cls === "ok" ? "checkc" : cls === "fail" ? "xc" : "waitc"}"/></svg><span>${label}</span>${extra}</li>`;
+function planRows(plan) {
+  const kids = plan.kids.map(id => runs.get(id)).filter(Boolean);
+  const numbered = kids.some(k => k.part != null) || plan.receipts;
+  const tasks = plan.subtasks || kids.map(k => k.task);
+  return tasks.map((task, i) => {
+    const workers = numbered ? kids.filter(k => k.part === i) : kids.slice(i, i + 1);
+    const deps = plan.deps?.[i] || [], merge = plan.merges?.[i + 1];
+    const confirmed = plan.ready?.has(i) || (!plan.receipts && workers.at(-1)?.status === "ok");
+    const stopped = !confirmed && (plan.status !== "run" || workers.some(k => k.status === "fail"));
+    const notes = workers.flatMap(k => k.steps.map(s => s.agent));
+    if (deps.length) notes.unshift(t("plan_after", { n: deps.map(j => j + 1).join(", ") }));
+    if (plan.reused && i in plan.reused) notes.push(t("reused_l"));
+    if (merge?.conflicts.length && !merge.fixed) notes.push(t("tl_conflict", { f: merge.conflicts.join(", ") }));
+    else if (confirmed && merge) notes.push(t("tl_merged", { n: merge.files.length }));
+    else if (!confirmed && !stopped && workers.at(-1)?.status === "ok") notes.push(t("wait_merge"));
+    if (stopped) notes.push(t("blocked_l"));
+    return check(confirmed ? "ok" : stopped ? "fail" : "wait", esc((i + 1) + ". " + firstLine(task)),
+      "<small>" + esc(notes.join(" · ") || t("tl_wait")) + "</small>");
+  }).join("");
+}
+let pendingOnly = false;
 function renderReview() {
   REV_TABS.forEach(n => { const on = n === revTab; $("t-" + n).setAttribute("aria-selected", String(on)); $("t-" + n).tabIndex = on ? 0 : -1; });
   $("p-rev").setAttribute("aria-labelledby", "t-" + revTab);
@@ -1598,7 +1624,10 @@ function renderReview() {
   let h = "";
   if (!root) h = `<p class="empty">${esc(t("rev_empty"))}</p>`;
   else if (revTab === "diff") {
-    const ch = conv.flatMap(changesOf);
+    const all = conv.flatMap(changesOf);
+    const pending = all.filter(x => !x.after || x.after !== x.reviewed);
+    const canFilter = pending.length && pending.length !== all.length;
+    const ch = pendingOnly && canFilter ? pending : all;
     if (!ch.length) h = `<p class="empty">${esc(t(conv.some(x => familyOf(x).some(y => y.undone)) ? "rev_undone" : conv.at(-1).status === "run" ? "rev_waiting" : "rev_nochange"))}</p>`;
     else {
       const key = ch.map(x => x.id + x.after).join(","), text = diffs.get(key);
@@ -1606,6 +1635,8 @@ function renderReview() {
       h = (text == null ? `<p class="empty">${esc(t("loading"))}</p>` : text ? text.map((part, i) => diffHtml(part, (ch[i].after || "").slice(0, 7), ch[i].id)).join("") : esc(t("offline")))
         + (ver ? `<ul class="checks">${testRows(ver)}</ul>` : "");
       if (!root.demo) h = '<p class="help">' + esc(t("on_disk")) + '</p>' + h;
+      if (canFilter) h = '<button type="button" class="btn" id="togglePending">' +
+        esc(t(pendingOnly ? "all_revs" : "pending_l")) + '</button>' + h;
       if (!diffs.has(key)) loadDiff(ch);
     }
   } else if (revTab === "tests") {
@@ -1617,17 +1648,17 @@ function renderReview() {
         + `<small>${esc(t(v.ok ? "tests_pass" : "tests_failing"))}</small></summary><pre>${esc([v.revision ? "rev-" + v.revision.slice(0, 7) : "", v.missing?.length ? t("missing_tests") + " · " + v.missing.join(", ") : "", v.counts && Object.keys(v.counts).length ? Object.entries(v.counts).map(([k, n]) => k + " " + n).join(" · ") : "", v.inconclusive ? t("inconclusive") : "", v.regressions?.length ? t("new_fail") + " · " + v.regressions.join(", ") : "", v.log].filter(Boolean).join("\n"))}</pre></details></li>`).join("") + `</ul>`;
   } else {
     const last = conv.at(-1);
-    if (last.plan) h = `<ul class="checks">${last.kids.map(id => runs.get(id)).filter(Boolean).map((k, i) => check(k.status === "ok" ? "ok" : k.status === "run" || k.status === "blocked" ? "wait" : "fail",
-      `${i + 1}. ${esc(firstLine(k.task))}`, `<small>${esc(k.steps.map(s => s.agent).join(" → ") || t("tl_wait"))}</small>`)).join("")}`
-      + (last.subtasks || []).slice(last.kids.length).map((s, i) => check("wait", `${last.kids.length + i + 1}. ${esc(s)}`, `<small>${esc(t("tl_wait"))}</small>`)).join("") + `</ul>`;
+    if (last.plan) h = '<ul class="checks">' + planRows(last) + '</ul>';
     else h = last.steps.length ? `<p class="help">${esc(t("plan_single"))}</p><ul class="checks">${last.steps.map(s => check(s.status === "ok" ? "ok" : s.status === "run" ? "wait" : "fail",
       `${esc(s.agent)} <small>${AI[s.warrior || warriorOf(s.level)]} · ${t("level")} ${s.level}</small>`, `<small>${esc(t("bs_" + s.status))}</small>`)).join("")}</ul>`
       : `<p class="empty">${esc(t("tl_wait"))}</p>`;
   }
   $("p-rev").innerHTML = h;
   const ch = root ? conv.flatMap(changesOf) : [], busy = conv.at(-1)?.status === "run";
-  const revisions = ch.map(x => ({ run: x.id, after: x.after }));
-  const ready = diffs.get(ch.map(x => x.id + x.after).join(","))?.length;
+  const pending = ch.filter(x => !x.after || x.after !== x.reviewed);
+  const visible = pendingOnly && pending.length ? pending : ch;
+  const revisions = visible.map(x => ({ run: x.id, after: x.after }));
+  const ready = diffs.get(visible.map(x => x.id + x.after).join(","))?.length;
   const stopId = busy && root && !conv.at(-1).demo ? conv.at(-1).id : null;
   $("ractions").innerHTML = (stopId ? `<button type="button" class="btn" id="stopBtn" title="${esc(t("stop_title"))}">${esc(t("stop"))}</button>` : "")
     + (ch.length && !busy ? `<button type="button" class="btn primary" id="keepBtn" data-revisions="${esc(JSON.stringify(revisions))}" ${!ready || isReviewed(root) ? "disabled" : ""}>${esc(t(isReviewed(root) ? "cs_kept" : "keep"))}</button>`
@@ -1657,10 +1688,13 @@ $("ractions").addEventListener("click", async e => {
 });
 
 // ================= inspetor do agente (Cérebro) =================
+let selectedStep = null;
 function renderAgent(r, route) {
   const id = selAgent, n = id != null ? nodes[id] : null;
   if (!n) { $("agent").innerHTML = `<p class="empty">${esc(t("brain_none"))}</p>`; return; }
-  const i = route.findLastIndex(x => x.id === id), x = route[i], w = warriorOf(id), c = hexCss(n.color);
+  const choices = route.filter(x => x.id === id && x.step);
+  const x = choices.find(item => item.step === selectedStep) || route.findLast(item => item.id === id);
+  const i = route.indexOf(x), w = warriorOf(id), c = hexCss(n.color);
   const stTxt = x ? t("bs_" + x.status) : t("bs_idle");
   const deps = r?.deps?.[x?.owner?.part] || [];
   const prev = i <= 0 ? null : route[i - 1].owner === x.owner ? route[i - 1].id : deps.length ? null : "orch";
@@ -1669,7 +1703,11 @@ function renderAgent(r, route) {
   const file = ch[0]?.changes.find(f => f.path === s?.file || owner.steps.length === 1)?.path;
   let h = `<div class="ah">${providerIcon(w)}<span>${esc(agentName(id))}</span></div><span class="pill" style="--c:${c}"><i></i>${esc(stTxt[0].toUpperCase() + stTxt.slice(1))}</span><hr>`;
   if (deps.length) h += `<div class="arow"><span>${esc(t("plan_after", { n: deps.map(i => i + 1).join(", ") }))}</span></div>`;
-  if (prev != null) h += `<div class="arow"><svg class="ic"><use href="#i-recv"/></svg><span>${esc(t("ag_from"))} <b>${esc(agentName(prev))}</b></span></div><hr>`;
+  if (choices.length > 1) h += choices.map(item => {
+    const part = item.owner.part == null ? "" : t("part_l") + " " + (item.owner.part + 1) + " · ";
+    return `<button type="button" class="btn" data-step="${route.indexOf(item)}" aria-pressed="${item === x}">${esc(part + t("attempt_l") + " " + (item.step.attempt || 1) + " · " + t("bs_" + item.status))}</button>`;
+  }).join("");
+  if (prev != null && prev !== id) h += `<div class="arow"><svg class="ic"><use href="#i-recv"/></svg><span>${esc(t("ag_from"))} <b>${esc(agentName(prev))}</b></span></div><hr>`;
   if (x && file) h += `<button type="button" class="chip" data-open="diff"><svg class="ic"><use href="#i-file"/></svg><span>${esc(file)}</span></button>`;
   if (x && ver) h += `<div class="arow ${ver.ok ? "ok" : "fail"}"><svg class="ic"><use href="#i-${ver.ok ? "check" : "xc"}"/></svg><span>${esc(testsLine(ver))}</span></div>`;
   if (s?.tokens) h += `<div class="arow"><span>${fmt(s.tokens)} tokens · ${((s.ms || 0) / 1000).toFixed(1)}s</span></div>`;
@@ -1680,6 +1718,13 @@ function renderAgent(r, route) {
   $("agent").innerHTML = h;
 }
 $("agent").addEventListener("click", e => {
+  const attempt = e.target.closest("[data-step]");
+  if (attempt) {
+    selectedStep = routeOf(brainRun())[Number(attempt.dataset.step)]?.step;
+    updateBrain();
+    $("agent").querySelector('[aria-pressed="true"]')?.focus();
+    return;
+  }
   const b = e.target.closest("[data-open]"); if (!b) return;
   const r = brainRun(); if (!r) return;
   select(rootOf(r).id); if (b.dataset.open === "diff") openReview("diff");
@@ -1844,7 +1889,10 @@ function onEvent(e) {
       r = newRun(e.run, e); r.plan = true; nodes.orch.work.set(e.run, e.task);
       if (e.resumed && runs.get(e.resumed)) runs.get(e.resumed).resumedBy = e.run;
       claim(r, e); break;
-    case "planned": nodes.orch.work.delete(e.run); if (r) { r.subtasks = e.subtasks; r.deps = e.deps || []; } break;
+    case "planned": nodes.orch.work.delete(e.run); if (r) { r.subtasks = e.subtasks; r.deps = e.deps || [];
+      r.receipts = e.receipts; r.reused = e.reused || {}; r.ready = new Set(Object.keys(r.reused).map(Number));
+    } break;
+    case "part_ready": r?.ready?.add(e.part); break;
     case "plan_end": endRun(r, e); refreshStats(); break;
     case "task": r = newRun(e.run, e); claim(r, e); break;
     case "classify_start": nodes.orch.work.set(e.run, 1); break;

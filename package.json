@@ -8,6 +8,7 @@
   "scripts": {
     "start": "electron .",
     "smoke": "electron . --smoke",
+    "test:desktop": "electron tests/desktop.js --smoke",
     "dist": "electron-builder --win nsis"
   },
   "build": {
