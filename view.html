@@ -414,6 +414,14 @@
     #reviewBack { display:inline-flex; }
     .answer, .ask { margin-left:0; }
   }
+  /* zoom de 200% em 960x600 deixa ~300px de altura: a coluna rola e a conversa nunca fica com altura zero */
+  @media (max-height: 520px) { #conv { overflow:auto; padding:10px 16px 8px; } #convTitle { font-size:1.15em; margin:0; } #chat { flex:1 0 80px; margin:8px -8px 6px 0; } }
+  .sr-focus:not(:focus-within) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .sr-focus:focus-within { position:absolute; top:104px; left:16px; z-index:3; display:flex; flex-direction:column; gap:6px; max-height:calc(100% - 80px); overflow:auto; }
+  @media (forced-colors: active) {
+    .rdot, .state i, #brainDot { forced-color-adjust:none; }
+    [aria-current="true"], [aria-pressed="true"], [aria-selected="true"] { outline:2px solid Highlight; outline-offset:-2px; }
+  }
   @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
   /* markdown nas respostas */
   .msg.md { white-space:normal; }
@@ -561,7 +569,7 @@
   </defs>
 </svg>
 <header>
-  <button type="button" class="icon-btn" id="navBtn" data-i18n-title="nav_btn"><svg class="ic"><use href="#i-menu"/></svg></button>
+  <button type="button" class="icon-btn" id="navBtn" data-i18n-title="nav_btn" aria-expanded="false" aria-controls="nav"><svg class="ic"><use href="#i-menu"/></svg></button>
   <div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg><span>Neural V2</span></div>
   <span class="vsep"></span>
   <div class="crumb"><span data-i18n="projects"></span><span aria-hidden="true">/</span><b id="crumbProj"></b></div>
@@ -576,7 +584,7 @@
   <button type="button" class="nav-item" id="activity" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg><span class="tt" data-i18n="h_activity"></span><span class="badge num" id="actBadge"></span></button>
   <hr>
   <div class="proj-row" data-i18n-title="cwd"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg><b id="projName"></b><svg class="ic sm" aria-hidden="true"><use href="#i-down"/></svg><select id="cwd" data-i18n-title="cwd"></select><button type="button" class="icon-btn" id="addProjBtn" data-i18n-title="p_add"><svg class="ic"><use href="#i-plus"/></svg></button></div>
-  <div id="runs" role="list"></div>
+  <div id="runs"></div>
   <button type="button" class="nav-item" id="brainNav"><svg class="ic" aria-hidden="true"><use href="#i-brain"/></svg><span class="tt" data-i18n="i_brain"></span></button>
   <div class="nav-foot">
     <hr>
@@ -590,13 +598,13 @@
   <div class="rsz" role="separator" aria-orientation="vertical" tabindex="0" data-var="revw" data-i18n-label="resize"></div>
   <div id="conv">
     <div class="conv-head">
-      <div><h1 id="convTitle"></h1><p class="state" id="convState"><i></i><span></span></p></div>
-      <details class="menu" id="convMenu"><summary class="icon-btn" data-i18n-title="more_actions"><svg class="ic"><use href="#i-more"/></svg></summary><div></div></details>
+      <div><h1 id="convTitle" tabindex="-1"></h1><p class="state" id="convState" role="status"><i></i><span></span></p></div>
+      <details class="menu" id="convMenu"><summary class="icon-btn" data-i18n-title="more_actions"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></summary><div></div></details>
     </div>
     <div id="chat"></div>
     <button class="btn" type="button" id="unread" hidden data-i18n="new_msgs"></button>
     <form id="composer">
-      <div id="follow" hidden><span></span><button type="button" id="followX" aria-label="×">×</button></div>
+      <div id="follow" hidden><span></span><button type="button" id="followX" data-i18n-label="close">×</button></div>
       <div id="atts"></div>
       <div class="cbox">
         <button type="button" class="icon-btn" id="attBtn" data-i18n-title="attach_title"><svg class="ic"><use href="#i-clip"/></svg></button>
@@ -625,6 +633,7 @@
   <div class="rsz" role="separator" aria-orientation="vertical" tabindex="0" data-var="agentw" data-i18n-label="resize"></div>
   <div id="brainMain">
     <div id="scene"></div>
+    <div id="agentKeys" class="sr-focus" role="group" data-i18n-label="i_brain"></div>
     <div class="vignette" aria-hidden="true"></div>
     <div class="brain-head">
       <div><h1 data-i18n="i_brain"></h1><p class="state"><i id="brainDot"></i><span id="brainCrumb"></span></p></div>
@@ -650,7 +659,7 @@
       <label class="set-search"><svg class="ic sm" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="setSearch" data-i18n-placeholder="search" data-i18n-label="search"></label>
       <div id="views" role="tablist" aria-orientation="vertical"><button type="button" role="tab" data-view="appearance" aria-selected="false" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-palette"/></svg><span data-i18n="set_appearance"></span></button><button type="button" role="tab" data-view="permissions" aria-selected="false" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span data-i18n="set_permissions"></span></button><hr><button type="button" role="tab" data-view="orchestration" aria-selected="false" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-split"/></svg><span data-i18n="set_orchestration"></span></button><button type="button" role="tab" data-view="execution" aria-selected="false" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg><span data-i18n="set_execution"></span></button><button type="button" role="tab" data-view="agents" aria-selected="false" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-effort"/></svg><span data-i18n="set_agents"></span></button><hr><button type="button" role="tab" data-view="connections" aria-selected="false" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-plug"/></svg><span data-i18n="set_connections"></span></button><button type="button" role="tab" data-view="projects" aria-selected="false" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg><span data-i18n="set_projects"></span></button><button type="button" role="tab" data-view="skills" aria-selected="false" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-spark"/></svg><span data-i18n="set_skills"></span></button><button type="button" role="tab" data-view="stats" aria-selected="false" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg><span data-i18n="set_stats"></span></button><hr><button type="button" role="tab" data-view="help" aria-selected="false" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-help"/></svg><span data-i18n="set_help"></span></button></div>
     </nav>
-    <div class="set-main">
+    <div class="set-main" role="tabpanel">
       <section class="set-sec" data-sec="appearance"><h3 data-i18n="set_appearance"></h3>
         <div class="set-row"><div><b data-i18n="theme_l"></b><p data-i18n="theme_l_d"></p></div><select id="themeSel"><option value="system" data-i18n="th_system"></option><option value="dark" data-i18n="th_dark"></option><option value="light" data-i18n="th_light"></option></select></div>
         <div class="set-row"><div><b data-i18n="lang"></b><p data-i18n="lang_d"></p></div><select id="lang"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select></div>
@@ -673,7 +682,7 @@
     </div>
   </div>
 </dialog>
-<dialog id="palette" aria-label="">
+<dialog id="palette" data-i18n-label="h_k_pal">
   <div class="pal-in"><svg class="ic sm" aria-hidden="true"><use href="#i-search"/></svg>
     <input id="palQ" type="text" role="combobox" aria-expanded="true" aria-controls="palList" aria-autocomplete="list" autocomplete="off" spellcheck="false" data-i18n-placeholder="pal_ph" data-i18n-label="pal_ph">
     <kbd>Esc</kbd></div>
@@ -951,6 +960,7 @@ function initRenderer() {
     renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     host.appendChild(renderer.domElement);
+    renderer.domElement.setAttribute("aria-hidden", "true");  // os mesmos dados estão em #agentKeys
     labels = new CSS2DRenderer();
     Object.assign(labels.domElement.style, { position: "absolute", top: 0, left: 0, pointerEvents: "none" });
     host.appendChild(labels.domElement);
@@ -1181,10 +1191,11 @@ function updateBrain() {
   const st = r ? convState(r) : null;
   $("brainCrumb").textContent = r ? `${projLabel() || "—"} / ${firstLine(r.task)}` : t("brain_none");
   $("brainDot").style.setProperty("--c", st ? st.color : "var(--faint)");
-  if (renderer === null) {
-    const focus = host.contains(document.activeElement) ? document.activeElement.dataset.node : null;
+  const list = renderer === null ? host : $("agentKeys");
+  {
+    const focus = list.contains(document.activeElement) ? document.activeElement.dataset.node : null;
     const ids = brainAll ? ["orch", ...Object.keys(nodes).filter(id => id !== "orch").map(Number)] : [...on.keys()];
-    host.replaceChildren(...ids.map(id => {
+    list.replaceChildren(...ids.map(id => {
       const b = document.createElement("button");
       b.type = "button"; b.className = "btn"; b.dataset.node = id;
       b.setAttribute("aria-pressed", String(selAgent === id));
@@ -1192,8 +1203,8 @@ function updateBrain() {
       b.onclick = () => { selAgent = id; updateBrain(); };
       return b;
     }));
-    if (focus) [...host.children].find(b => b.dataset.node === focus)?.focus();
-    if (!ids.length) host.textContent = t("brain_none");
+    if (focus) [...list.children].find(b => b.dataset.node === focus)?.focus();
+    if (!ids.length) list.textContent = t("brain_none");
   }
   renderAgent(r, route);
 }
@@ -1286,8 +1297,8 @@ function renderNav() {
   $("runs").innerHTML = groups.filter(([, rows]) => rows.length).map(([label, rows]) =>
     (label ? '<p class="help">' + esc(t(label)) + '</p>' : "") + rows.slice(0, 60).map(r => {
     const last = convOf(r).at(-1), dot = last.status === "run" ? "run" : needsYou(r) ? "need" : last.status === "fail" ? "fail" : "";
-    return `<button type="button" role="listitem" class="nav-item" data-sel="${esc(r.id)}" aria-current="${r.id === selected && screenName === "chat"}" title="${esc(r.task)}">`
-      + `<svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><span class="tt">${esc(firstLine(r.task))}</span>${dot ? `<i class="rdot ${dot}"></i>` : ""}</button>`;
+    return `<button type="button" class="nav-item" data-sel="${esc(r.id)}" aria-current="${r.id === selected && screenName === "chat"}" title="${esc(r.task)}">`
+      + `<svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><span class="tt">${esc(firstLine(r.task))}</span>${dot ? `<i class="rdot ${dot}" role="img" aria-label="${esc(t({ run: "bs_run", need: "st_blocked", fail: "cs_fail" }[dot]))}"></i>` : ""}</button>`;
   }).join("")).join("") || `<p class="empty nav-empty">${esc(t(actFilter ? "act_none" : "runs_empty"))}</p>`;
   $("brainNav").setAttribute("aria-current", String(screenName === "brain"));
   $("cfgNav").setAttribute("aria-current", String($("settings").open));
@@ -1334,6 +1345,7 @@ function select(id) {
 }
 $("runs").addEventListener("click", e => { const b = e.target.closest("[data-sel]"); if (b) {
   select(b.dataset.sel);
+  $("convTitle").focus();
   const root = runs.get(selected);
   if (actFilter && root && needsYou(root) && convOf(root).some(hasChanges)) openReview("diff");
 } });
@@ -1358,6 +1370,9 @@ function filterViews() {
 }
 $("setSearch").addEventListener("input", filterViews);
 $("navBtn").onclick = () => document.body.classList.toggle("nav-open");
+// aria-expanded acompanha a classe, seja quem for que abre ou fecha o painel
+new MutationObserver(() => $("navBtn").setAttribute("aria-expanded", String(document.body.classList.contains("nav-open"))))
+  .observe(document.body, { attributes: true, attributeFilter: ["class"] });
 
 // ================= conversa =================
 const providerIcon = w => `<svg class="pv" aria-hidden="true" style="color:var(--ink)"><use href="#p-${w}"/></svg>`;
@@ -1454,7 +1469,8 @@ function renderCenter() {
   $("unread").hidden = true;
   $("convTitle").textContent = root ? firstLine(root.task) : t("new_conv");
   const st = root ? convState(root) : { color: "var(--faint)", text: t("cs_draft") };
-  $("convState").style.setProperty("--c", st.color); $("convState").lastElementChild.textContent = st.text;
+  $("convState").style.setProperty("--c", st.color);
+  if ($("convState").lastElementChild.textContent !== st.text) $("convState").lastElementChild.textContent = st.text;
   const last = conv.at(-1), acts = [];
   if (last?.status === "run" && !last.demo) acts.push(["stop", "", last.id]);
   if (last?.plan && !last.demo && !last.resumedBy && (last.status === "fail" || NEUTRAL.has(last.status))) acts.push(["resume", "", last.id]);
@@ -2280,7 +2296,8 @@ let view = "appearance";
 const CONFIG_VIEWS = ["orchestration", "execution", "agents"];  // partes da antiga página de Configurações
 function setView(next) {
   view = next;
-  document.querySelectorAll("#views button").forEach(b => { const on = b.dataset.view === next; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
+  document.querySelectorAll("#views button").forEach(b => { const on = b.dataset.view === next; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1;
+    if (on) document.querySelector(".set-main").setAttribute("aria-label", b.textContent.trim()); });
   document.querySelectorAll(".set-sec").forEach(s => s.hidden = s.dataset.sec !== next);
   $("page").hidden = !["stats", "skills", ...CONFIG_VIEWS].includes(next); $("page").dataset.view = next;
   if (next === "stats") { renderStats(); refreshStats(true); }

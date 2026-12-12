@@ -49,6 +49,13 @@ async function checkDesktop() {
   await until(() => q("#page .figs"), "Metrics unavailable");
   q("#setClose").click();
   q('[data-sel="p"]').click();
+  check(document.activeElement === q("#convTitle"), "Focus lost after opening a conversation");
+  check(!q('#runs [role="listitem"]') && !q("#runs .rdot:not([aria-label])"), "History items not announced as buttons with status");
+  check(q("#palette").getAttribute("aria-label") && q("#convState").getAttribute("role") === "status", "Unnamed palette or silent status");
+  q("#navBtn").click();
+  await new Promise(resolve => setTimeout(resolve));  // o MutationObserver roda depois do clique
+  check(q("#navBtn").getAttribute("aria-expanded") === "true", "Menu state not exposed");
+  q("#navBtn").click();
   q("#t-plan").click();
   await until(() => document.querySelectorAll("#p-rev li.ok").length === 2, "Part receipts missing");
   check(q("#p-rev").textContent.includes("API web"), "Wrong plan order");
