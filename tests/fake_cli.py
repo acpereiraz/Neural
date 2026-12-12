@@ -18,6 +18,15 @@ if os.environ.get("FAKE_LOG"):
         f.write(json.dumps({"tag": tag, "role": role, "args": sys.argv[4:], "cwd": os.getcwd(),
                             "stdin": prompt, "env": dict(os.environ)}) + "\n")
 beh = worker if role == "worker" else classifier
+if role == "worker" and "CONFLITO DE MERGE" in prompt:  # resolve como um dev: fica com os dois lados, sem marcadores
+    for name in prompt.split("Arquivos em conflito:", 1)[1].split("\n- ")[1:]:
+        p = name.strip().splitlines()[0]
+        lines = open(p, encoding="utf-8").read().splitlines()
+        open(p, "w", encoding="utf-8").write("\n".join(l for l in lines if not l.startswith(("<<<<<<<", "=======", ">>>>>>>"))) + "\n")
+elif role == "worker":  # "@write arquivo texto" na tarefa (não no que veio de outras partes): a IA edita a pasta
+    import re
+    for path, text in re.findall(r"@write (\S+) (.+)", prompt.split("JÁ FEITO ANTES")[0]):
+        open(path, "w", encoding="utf-8").write(text + "\n")
 if beh.startswith("fail"):
     print(beh[5:] or "boom", file=sys.stderr)
     sys.exit(3)

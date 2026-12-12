@@ -32,6 +32,7 @@ DB = DATA / "neural.db"  # eventos e chaves de envio (ADR-3); contém o texto da
 ATTACH = DATA / "attachments"  # A-01: anexos ficam fora do projeto (não sujam o git dele)
 ATTACH_MAX = 20 * 1024 * 1024
 SHADOW = DATA / "shadow"  # X-01: um git por pasta de projeto, fora dela; o .git do projeto não é tocado
+WORK = DATA / "work"  # G-03: a cópia de cada parte de um plano (a "branch" de cada dev da equipe)
 EVENTS = DATA / "events.jsonl"  # formato antigo: importado para o DB na primeira abertura
 
 
@@ -519,15 +520,22 @@ def waiting(lock, reason):
 SNAP_LOCKS = defaultdict(threading.Lock)  # duas execuções na mesma pasta não disputam o index do git sombra
 
 
-def git(cwd, *args, check=True):
-    d = SHADOW / hashlib.sha256(str(Path(cwd).resolve()).lower().encode()).hexdigest()[:16]
+COPIES = {}  # pasta da cópia -> (pasta do projeto, index próprio): fotos da cópia caem no git sombra do projeto
+
+
+def git(cwd, *args, check=True, stdin=None):
+    proj, index = COPIES.get(str(cwd), (cwd, None))
+    d = SHADOW / hashlib.sha256(str(Path(proj).resolve()).lower().encode()).hexdigest()[:16]
+    env = clean_env()
+    if index:
+        env["GIT_INDEX_FILE"] = index
     base = ["git", f"--git-dir={d}", f"--work-tree={cwd}", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false",
             "-c", "gc.auto=0"]  # sem gc: as árvores das fotos não têm commit e seriam apagadas
     if not d.exists():
         d.parent.mkdir(parents=True, exist_ok=True)  # o git não cria a pasta-mãe do --git-dir
         subprocess.run([*base, "init", "-q"], check=True, capture_output=True, timeout=60)
-    return subprocess.run([*base, *args], check=check, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", timeout=300, env=clean_env(), cwd=cwd).stdout  # caminhos relativos à pasta
+    return subprocess.run([*base, *args], check=check, capture_output=True, text=True, encoding="utf-8", input=stdin,
+                          errors="replace", timeout=300, env=env, cwd=cwd).stdout  # caminhos relativos à pasta
 
 
 def snapshot(cwd):
@@ -623,7 +631,8 @@ def solve(task, cwd, level=None, parent=None, verify=None):
     with waiting(SLOTS, "queue"):  # no máximo max_parallel execuções ao mesmo tempo; as outras esperam na fila
         _ctx.run = run = uuid.uuid4().hex[:8]
         PARENTS[run] = parent
-        before = snapshot(cwd)
+        work = getattr(_ctx, "workdir", None) or cwd  # parte de plano: a cópia dela
+        before = snapshot(work)
         try:
             if cancelled(run):  # o plano foi cancelado com esta parte ainda na fila: nem aparece
                 return 1, "cancelada"
@@ -636,11 +645,11 @@ def solve(task, cwd, level=None, parent=None, verify=None):
             return 1, f"erro interno: {e}"
         finally:
             PARENTS.pop(run, None)
-            after = before and snapshot(cwd)
+            after = before and snapshot(work)
             if after:  # shortcut: execuções em paralelo na mesma pasta podem levar mudanças uma da outra
                 _ctx.run = run
                 with contextlib.suppress(subprocess.SubprocessError, OSError):
-                    files = changed(cwd, before, after) if after != before else []
+                    files = changed(work, before, after) if after != before else []
                     if files:
                         emit("changes", before=before, after=after, files=files)
 
@@ -675,9 +684,10 @@ def _solve(task, cwd, level, parent, verify=None):
         level = classify(task)
     first = need = level  # need: nível que a tarefa exigiu; pulos por cota/crash não contam
     handoff, attempt, spent, t0 = "", 0, 0, time.time()
-    context, rules = project_map(task, cwd), skills_block()
+    work = getattr(_ctx, "workdir", None) or cwd
+    context, rules = project_map(task, work), skills_block()
     # Linha de base: testes que já falhavam antes não podem mandar a tarefa até o Opus. 0 tokens.
-    base_ok = verify_ok(verify, cwd)[0] if verify else True
+    base_ok = verify_ok(verify, work)[0] if verify else True
     if verify:
         emit("verify_baseline", ok=base_ok, cmd=verify)
     while True:
@@ -702,11 +712,11 @@ def _solve(task, cwd, level, parent, verify=None):
         try:
             eff = CONFIG["warriors"][tier["warrior"]].get("effort", {}).get(agent.get("effort"), [])
             rc, out, err, tokens = run_cli(tier["warrior"], agent["args"] + eff, rules + context + WORKER_RULE + task + handoff,
-                                           cwd,
+                                           work,
                                            CONFIG["timeout_seconds"])
             status = status_of(rc, out, err)
             if status == "ok" and verify:
-                passed, log = verify_ok(verify, cwd)
+                passed, log = verify_ok(verify, work)
                 _ctx.verified = passed
                 emit("verify", ok=passed, cmd=verify, log=log[-3000:], attempt=attempt)  # aba Testes da revisão
                 if not passed and base_ok:  # quebrou o que passava antes: culpa desta tentativa
@@ -896,10 +906,79 @@ def resume_plan(old):
     return run_plan(cwd, parent, parts, done)
 
 
+def make_copy(cwd, name):
+    """Cópia da pasta tirada da foto atual. Pastas ignoradas pelo git (node_modules, .venv) entram como link."""
+    base = snapshot(cwd)
+    if not base:
+        return None
+    path = WORK / name
+    shutil.rmtree(path, ignore_errors=True)
+    path.mkdir(parents=True)
+    COPIES[str(path)] = (cwd, str(WORK / f"{name}.index"))
+    try:
+        git(path, "read-tree", base)
+        git(path, "checkout-index", "-a", "-f")
+        for entry in Path(cwd).iterdir():  # shortcut: só o 1º nível; ignorado mais fundo (a/node_modules) não vem
+            dst = path / entry.name
+            if entry.name == ".git" or dst.exists():
+                continue
+            if entry.is_dir():
+                if os.name == "nt":
+                    import _winapi
+                    _winapi.CreateJunction(str(entry), str(dst))  # junction não pede admin
+                else:
+                    dst.symlink_to(entry, target_is_directory=True)
+            else:
+                shutil.copy2(entry, dst)  # .env e afins: cópia, a parte pode precisar
+    except (subprocess.SubprocessError, OSError):
+        drop_copy(path)
+        return None
+    return path, base
+
+
+def drop_copy(path):
+    for entry in path.iterdir() if path.exists() else []:  # links primeiro: apagar a cópia não pode entrar no original
+        if entry.is_symlink() or (os.name == "nt" and entry.is_junction()):
+            entry.unlink() if entry.is_symlink() else os.rmdir(entry)
+    shutil.rmtree(path, onexc=lambda f, p, e: (os.chmod(p, 0o700), f(p)))
+    _, index = COPIES.pop(str(path), (None, None))
+    if index:
+        Path(index).unlink(missing_ok=True)
+
+
+def merge_part(cwd, base, mine):
+    """Junta a cópia de uma parte na pasta do projeto (merge de 3 vias). Devolve (arquivos, arquivos em conflito)."""
+    current = snapshot(cwd)
+    out = git(cwd, "merge-tree", "--write-tree", "--name-only", f"--merge-base={base}", current, mine,
+              check=False).split("\n")
+    tree, conflicts = out[0].strip(), []
+    for line in out[1:]:
+        if not line.strip():
+            break
+        conflicts.append(line.strip())
+    files = changed(cwd, current, tree)
+    with SNAP_LOCKS[str(cwd)]:
+        git(cwd, "read-tree", tree)  # o index do git sombra vira o resultado; a próxima foto refaz com add -A
+        exists = set(git(cwd, "ls-tree", "-r", "-z", "--name-only", tree).split("\0"))
+        keep = [f["path"] for f in files if f["path"] in exists]
+        for f in files:
+            if f["path"] not in keep:
+                (Path(cwd) / f["path"]).unlink(missing_ok=True)  # a parte apagou
+        if keep:
+            git(cwd, "checkout-index", "-f", "-z", "--stdin", stdin="\0".join(keep) + "\0")  # \0: o Windows vira \n em \r\n
+    return files, sorted(set(conflicts))
+
+
+MERGE_RULE = ("CONFLITO DE MERGE: duas partes da equipe mudaram os mesmos trechos e os arquivos abaixo estão com "
+              "marcadores <<<<<<< ======= >>>>>>>. Resolva cada conflito mantendo a intenção das duas partes, tire "
+              "todos os marcadores e não mude mais nada.\n\nPartes:\n{parts}\n\nArquivos em conflito:\n{files}")
+
+
 def run_plan(cwd, parent, parts, ready):
     """Roda as partes respeitando as dependências; as de `ready` já estão prontas e não gastam nada."""
     subs = [s for s, _, _ in parts]
     futs, writer = [], threading.Lock()
+    isolated = len(parts) - len(ready) > 1 and shutil.which("git") is not None and Path(cwd).is_dir()
 
     def part(i):
         if i in ready:
@@ -912,9 +991,36 @@ def run_plan(cwd, parent, parts, ready):
             sub += "\n\nJÁ FEITO ANTES (esta parte depende disso):\n" + "\n\n".join(
                 f"[{j + 1}] {subs[j]}\n{done[k][1][-1500:]}" for k, j in enumerate(deps))
         _ctx.run = parent
-        # G-03 fase 0: partes no mesmo checkout escrevem uma de cada vez (sem worktree, duas edições se atropelam)
-        with waiting(writer, "folder"):
-            return solve(sub, cwd, lv, parent)
+        box = make_copy(cwd, f"{parent}-{i + 1}") if isolated else None
+        if not box:  # sem git: partes no mesmo checkout escrevem uma de cada vez
+            with waiting(writer, "folder"):
+                return solve(sub, cwd, lv, parent)
+        path, base = box
+        try:  # G-03: cada parte na sua cópia, todas ao mesmo tempo, como devs em branches
+            _ctx.workdir = path
+            code, res = solve(sub, cwd, lv, parent)
+            _ctx.workdir = None
+            mine = snapshot(path)
+            if code != 0 or cancelled(parent) or not mine or mine == base:
+                return code, res  # parte que falhou não entra no projeto (branch sem merge)
+            with waiting(writer, "merge"):  # uma junção por vez; o conflito é resolvido antes da próxima
+                _ctx.run = parent
+                files, conflicts = merge_part(cwd, base, mine)
+                emit("merge", part=i + 1, files=[f["path"] for f in files], conflicts=conflicts)
+                if conflicts:
+                    others = "\n".join(f"[{j + 1}] {s[:300]}" for j, s in enumerate(subs))
+                    fix, why = solve(MERGE_RULE.format(parts=others, files="\n".join(f"- {c}" for c in conflicts)),
+                                     cwd, None, parent)
+                    left = [c for c in conflicts if "<<<<<<<" in (Path(cwd) / c).read_text(encoding="utf-8", errors="replace")]
+                    _ctx.run = parent
+                    emit("merged", part=i + 1, ok=fix == 0 and not left, left=left)
+                    if fix != 0 or left:
+                        return 1, f"{res}\n\nConflito de merge sem solução em: {', '.join(left or conflicts)}. {why[-300:]}"
+            return code, res
+        finally:
+            _ctx.workdir = None
+            with contextlib.suppress(OSError):
+                drop_copy(path)
 
     with ThreadPoolExecutor(max(1, min(len(parts), CONFIG.get("max_parallel", 3)))) as ex:
         for i in range(len(parts)):

@@ -176,11 +176,45 @@ class E2E(unittest.TestCase):
         self.assertEqual(self.evs("planned")[0]["deps"], [[], [0], []])
         order = [(e["type"], e.get("level")) for e in self.evs() if e["type"] in ("result", "dispatch")]
         self.assertLess(order.index(("result", 1)), order.index(("dispatch", 4)))  # frontend só depois do backend
-        self.assertEqual([k for k, _ in order], ["dispatch", "result"] * 3)  # G-03: uma parte escreve por vez
-        self.assertEqual(self.evs("waiting")[0]["reason"], "folder")
+        self.assertEqual(order[:2], [("dispatch", 1), ("dispatch", 7)])  # G-03: backend e docs ao mesmo tempo
+        self.assertNotIn("folder", [e["reason"] for e in self.evs("waiting")])
         front = next(c["stdin"] for c in self.calls("worker") if "frontend" in c["stdin"])
         self.assertIn("JÁ FEITO ANTES", front)
         self.assertIn("[1] backend\nfeito", front)
+
+    def test_plan_parts_work_in_their_own_copies_and_merge(self):
+        (self.proj / "base.txt").write_text("antes\n", encoding="utf-8")
+        plan = 'reply:{"subtasks": [{"task": "@write a.txt A", "level": 1}, {"task": "@write b.txt B", "level": 1}]}'
+        code, _ = self.plan_with(plan, gemini=("sleep1", "x"))
+        self.assertEqual(code, 0)
+        self.assertEqual((self.proj / "a.txt").read_text(encoding="utf-8"), "A\n")
+        self.assertEqual((self.proj / "b.txt").read_text(encoding="utf-8"), "B\n")
+        self.assertEqual((self.proj / "base.txt").read_text(encoding="utf-8"), "antes\n")
+        dirs = {Path(c["cwd"]) for c in self.calls("worker")}
+        self.assertEqual(len(dirs), 2)
+        self.assertNotIn(self.proj, dirs)  # cada parte na sua cópia, nunca na pasta real
+        kinds = [e["type"] for e in self.evs() if e["type"] in ("dispatch", "result")]
+        self.assertEqual(kinds[:2], ["dispatch", "dispatch"])  # as duas trabalhando ao mesmo tempo
+        self.assertEqual(sorted(f for e in self.evs("merge") for f in e["files"]), ["a.txt", "b.txt"])
+        self.assertFalse(any(d.exists() for d in dirs))  # cópias apagadas
+        self.assertEqual(neural.diff_of(self.evs("changes")[0]["run"]).count("+++"), 1)  # diff da parte segue legível
+
+    def test_plan_conflict_is_resolved_by_an_ai(self):
+        (self.proj / "f.txt").write_text("x\n", encoding="utf-8")
+        plan = 'reply:{"subtasks": [{"task": "@write f.txt A", "level": 1}, {"task": "@write f.txt B", "level": 1}]}'
+        code, _ = self.plan_with(plan)
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted((self.proj / "f.txt").read_text(encoding="utf-8").split()), ["A", "B"])
+        self.assertEqual(self.evs("merge")[1]["conflicts"], ["f.txt"])
+        self.assertTrue(self.evs("merged")[0]["ok"])
+        self.assertIn("CONFLITO DE MERGE", self.calls("worker")[-1]["stdin"])
+
+    def test_failed_part_is_not_merged(self):
+        plan = 'reply:{"subtasks": [{"task": "@write a.txt A", "level": 9}, {"task": "@write b.txt B", "level": 1}]}'
+        code, _ = self.plan_with(plan, claude=("fail", "fail"))
+        self.assertEqual(code, 1)
+        self.assertFalse((self.proj / "a.txt").exists())  # a parte do Claude falhou: a cópia dela é descartada
+        self.assertTrue((self.proj / "b.txt").exists())
 
     def test_each_run_records_its_file_changes(self):
         self.setup_fakes(gemini=("spawnwrite", lvl(1)))
