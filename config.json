@@ -138,6 +138,7 @@
   "cache_classification": true,
   "triage": true,
   "verify_cmd": "",
+  "prompt_max_chars": 0,
   "quota_cooldown_minutes": 30,
   "graphify": true,
   "graphify_max_chars": 2000,

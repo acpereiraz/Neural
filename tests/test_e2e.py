@@ -385,6 +385,33 @@ class E2E(unittest.TestCase):
         self.assertEqual(self.calls("classifier"), [])
         self.assertEqual(self.dispatched(), [(1, "gemini", "Hydrogen")])
 
+    def test_required_context_is_never_silently_truncated(self):
+        self.setup_fakes()
+        self.cfg["prompt_max_chars"] = 100
+        self.assertEqual(self.run_solve("x" * 101, 1)[0], 1)
+        self.assertEqual(self.evs("run_end")[-1]["status"], "blocked")
+        self.assertFalse(self.calls())
+
+    def test_unsupported_plan_mode_never_starts_worker(self):
+        self.setup_fakes()
+        self.cfg["permission"] = "plan"
+        self.assertEqual(self.run_solve("task", 1)[0], 1)
+        self.assertFalse(self.calls())
+
+    def test_junit_checks_missing_cases_even_with_zero_exit_code(self):
+        reports = iter(['<testcase name="a"/><testcase name="b"/><testcase name="c"/>',
+                        '<testcase name="a"/><testcase name="b"><skipped/></testcase>'])
+        def run(path, cwd):
+            Path(path).write_text("<testsuite>" + next(reports) + "</testsuite>")
+            return True, ""
+        with mock.patch.object(neural, "verify_ok", side_effect=run):
+            base = neural.verify_report("{junit}", self.proj)
+            result = neural.verify_report("{junit}", self.proj, base)
+        self.assertTrue(base["ok"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["missing"], ["::b", "::c"])
+        self.assertEqual(result["counts"], {"passed": 1, "skipped": 1})
+
     def test_verify_cmd_failure_escalates(self):
         self.setup_fakes(gemini=(OK, lvl(1)))
         flag = self.tmp / "linha-de-base"  # passa na linha de base (cria o arquivo) e falha depois de cada tentativa

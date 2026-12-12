@@ -12,7 +12,9 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
+import xml.etree.ElementTree as ET
 import time
 import urllib.parse
 import urllib.request
@@ -379,7 +381,7 @@ def cancel(run):
     return len(victims)
 
 
-def run_cli(warrior, args, prompt, cwd, timeout):
+def run_cli(warrior, args, prompt, cwd, timeout, mode=None):
     spec = CONFIG["warriors"][warrior]
     cmd = spec["cmd"]
     _ctx.cached = 0
@@ -392,7 +394,7 @@ def run_cli(warrior, args, prompt, cwd, timeout):
     as_arg = "{prompt}" in cmd
     resume = getattr(_ctx, "resume", None)  # C-01: continuar a sessão anterior, só no mesmo CLI
     extra = [a.replace("{session}", resume[1]) for a in spec.get("resume", [])] if resume and resume[0] == warrior else []
-    mode = CONFIG.get("permission", "edits")
+    mode = mode or CONFIG.get("permission", "edits")
     perm = spec.get("permissions", {}).get(mode)
     if not perm and (mode == "plan" or "permissions" in spec):
         raise ValueError(f"{warrior} não declara suporte ao modo {mode}")
@@ -750,6 +752,44 @@ def verify_ok(cmd, cwd):
     return p.returncode == 0, (p.stdout + "\n" + p.stderr).strip()
 
 
+def junit_cases(path):
+    if path.stat().st_size > 16 * 1024 * 1024:
+        raise ValueError("JUnit XML excedeu 16 MB")
+    cases = {}
+    for case in ET.parse(path).iter("testcase"):
+        name = case.get("classname", "") + "::" + case.attrib["name"]
+        if name in cases:
+            raise ValueError(f"identidade duplicada no JUnit XML: {name}")
+        tags = {child.tag for child in case}
+        cases[name] = "failed" if tags & {"failure", "error"} else "skipped" if "skipped" in tags else "passed"
+    if not cases:
+        raise ValueError("JUnit XML sem testes")
+    return cases
+
+
+def verify_report(cmd, cwd, base=None):
+    revision = snapshot(cwd)
+    cases, invalid = {}, False
+    if "{junit}" in cmd:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "report.xml"
+            ok, log = verify_ok(cmd.replace("{junit}", str(path)), cwd)
+            try:
+                cases = junit_cases(path)
+            except (ET.ParseError, OSError, KeyError, ValueError) as exc:
+                ok, invalid, log = False, True, f"{log}\nJUnit XML: {exc}"
+    else:
+        ok, log = verify_ok(cmd, cwd)
+    failures = {k for k, v in cases.items() if v == "failed"} if cases else failed_tests(log)
+    active = {k for k, v in cases.items() if v != "skipped"}
+    lost = set(base["active"]) - active if base and cases else set()
+    regressions = failures - set(base["failures"]) if base else set()
+    passed = ok and not lost and (not cases or bool(active) and not failures)
+    return dict(ok=passed, cmd=cmd, revision=revision, failures=sorted(failures), active=sorted(active),
+                counts=dict(Counter(cases.values())), missing=sorted(lost), regressions=sorted(regressions),
+                inconclusive=invalid or (not passed and not failures and not lost), log=log[-3000:])
+
+
 def _solve(task, cwd, level, parent, verify=None):
     emit("task", task=task[:2000], cwd=str(cwd), parent=parent, part=getattr(_ctx, "part", None), follows=getattr(_ctx, "follows", None))
     verify = verify if verify is not None else CONFIG.get("verify_cmd", "")
@@ -759,11 +799,12 @@ def _solve(task, cwd, level, parent, verify=None):
     first = need = level  # need: nível que a tarefa exigiu; pulos por cota/crash não contam
     handoff, attempt, spent, t0 = "", 0, 0, time.time()
     work = getattr(_ctx, "workdir", None) or cwd
+    mode, budget = CONFIG.get("permission", "edits"), CONFIG.get("prompt_max_chars", 0)
     context, rules = project_map(task, work), skills_block()
     # Linha de base: testes que já falhavam antes não podem mandar a tarefa até o Opus. 0 tokens.
     if verify:
-        base_ok, baseline = verify_ok(verify, work)
-        emit("verify_baseline", ok=base_ok, cmd=verify, failures=sorted(failed_tests(baseline)))
+        baseline = verify_report(verify, work)
+        emit("verify_baseline", **{k: v for k, v in baseline.items() if k != "active"})
     while True:
         if cancelled(_ctx.run):
             raise Cancelled
@@ -780,23 +821,32 @@ def _solve(task, cwd, level, parent, verify=None):
                 return 1, "Todas as IAs restantes estão sem cota no momento."
             level = next_level(level, True)
             continue
-        emit("dispatch", **who)
+        required = rules + WORKER_RULE + task + handoff
+        if budget and len(required) > budget:
+            msg = "O pedido e as instruções excedem o limite de contexto. Divida a tarefa ou aumente o limite."
+            emit("run_end", status="blocked", attempts=attempt - 1, final_level=level, tokens=spent,
+                 answer=msg, ms=int((time.time() - t0) * 1000))
+            return 1, msg
+        extra = context if not budget or len(required) + len(context) <= budget else ""
+        prompt = rules + extra + WORKER_RULE + task + handoff
+        manifest = dict(permission=mode, prompt_chars=len(prompt), limit=budget, map_chars=len(extra),
+                        handoff_chars=len(handoff), verify=verify, task_sha256=hashlib.sha256(task.encode()).hexdigest())
+        emit("dispatch", manifest=manifest, **who)
         print(f"[{tier['name']} {level} / {agent['name']}] trabalhando...", file=sys.stderr)
         t = time.time()
         try:
             eff = CONFIG["warriors"][tier["warrior"]].get("effort", {}).get(agent.get("effort"), [])
-            rc, out, err, tokens = run_cli(tier["warrior"], agent["args"] + eff, rules + context + WORKER_RULE + task + handoff,
-                                           work,
-                                           CONFIG["timeout_seconds"])
+            rc, out, err, tokens = run_cli(tier["warrior"], agent["args"] + eff, prompt, work,
+                                           CONFIG["timeout_seconds"], mode)
             status = status_of(rc, out, err)
             if status == "ok" and verify:
-                passed, log = verify_ok(verify, work)
-                _ctx.verified = passed
-                regressions = failed_tests(log) - failed_tests(baseline)
-                emit("verify", ok=passed, cmd=verify, log=log[-3000:], attempt=attempt,
-                     regressions=sorted(regressions), inconclusive=not passed and not base_ok and not failed_tests(log))
-                if not passed and (base_ok or regressions):  # quebrou o que passava antes: culpa desta tentativa
-                    status, out = "unverified", f"A verificação '{verify}' falhou:\n{log[-3000:]}"
+                report = verify_report(verify, work, baseline)
+                report.pop("active")
+                _ctx.verified = report["ok"]
+                emit("verify", attempt=attempt, **report)
+                if not report["ok"] and (baseline["ok"] or report["regressions"] or report["missing"]):
+                    reason = ", ".join(report["regressions"] + report["missing"])
+                    status, out = "unverified", f"A verificação '{verify}' falhou: {reason}\n{report['log']}"
         except subprocess.TimeoutExpired:
             # o str() da exceção traz o argv, que no agy é o prompt inteiro: não serve de motivo
             rc, out, err, tokens, status = -1, f"Estourou o tempo de {CONFIG['timeout_seconds']} s.", "", None, "timeout"
@@ -1103,9 +1153,10 @@ def verify_integrated(cwd):
     if not cmd:
         return True
     with workspace_lock(cwd):
-        ok, log = verify_ok(cmd, cwd)
-        emit("verify", ok=ok, cmd=cmd, log=log[-3000:], integrated=True)
-        return ok
+        report = verify_report(cmd, cwd)
+        report.pop("active")
+        emit("verify", integrated=True, **report)
+        return report["ok"]
 
 
 def run_plan(cwd, parent, parts, ready, batch=False):
@@ -1367,6 +1418,8 @@ def check_structure(cfg):
     good = good and isinstance(O, dict) and O.get("warrior") in W and isinstance(O.get("args", []), list)
     if not good:
         raise ValueError("estrutura inválida em warriors, tiers ou orchestrator (3 tiers de 3 agentes)")
+    if cfg.get("prompt_max_chars", 0) < 0:
+        raise ValueError("prompt_max_chars precisa ser positivo ou zero")
     if cfg.get("permission", "edits") not in PERMISSIONS:
         raise ValueError(f"permission precisa ser um de: {', '.join(PERMISSIONS)}")
     for k in ("max_parallel", "timeout_seconds", "classify_timeout_seconds", "plan_max_subtasks"):

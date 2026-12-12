@@ -724,7 +724,7 @@ const I18N = {
     w_lead: "Conecte suas IAs e escolha a pasta do projeto.", w_connect: "Conectar", w_unknown: "Diagnóstico indisponível", w_get: "Instalar",
     w_step1: "Conexões", w_step2: "Pasta do projeto",
     w_checking: "Verificando…", w_ready: "Conectado",
-    timeout_l: "Sem resposta", new_msgs: "Novas mensagens", on_disk: "Já alterado na pasta", needs_user: "Precisa de você", in_progress: "Em andamento", recent_l: "Recentes", inconclusive: "Comparação inconclusiva", new_fail: "Novas falhas", w_nologin: "Desconectado", w_missing: "Não instalado",
+    timeout_l: "Sem resposta", f_prompt_max_chars: "Limite de caracteres por tentativa (0 desativa)", missing_tests: "Testes ausentes ou ignorados", junit_hint: "Relatório opcional", new_msgs: "Novas mensagens", on_disk: "Já alterado na pasta", needs_user: "Precisa de você", in_progress: "Em andamento", recent_l: "Recentes", inconclusive: "Comparação inconclusiva", new_fail: "Novas falhas", w_nologin: "Desconectado", w_missing: "Não instalado",
     w_install: "Instalar (PowerShell)", w_login: "Depois, entrar", w_login_only: "Entrar na conta",
     w_hint_gemini: "Antigravity CLI (agy). Entre com sua conta Google; a cota vem da sua assinatura do Gemini.",
     w_hint_chatgpt: "Codex CLI. No login, escolha “Sign in with ChatGPT” para usar seu plano Plus ou Pro.",
@@ -789,7 +789,7 @@ const I18N = {
     w_lead: "Connect your AIs and choose a project folder.", w_connect: "Connect", w_unknown: "Status unavailable", w_get: "Install",
     w_step1: "Connections", w_step2: "Project folder",
     w_checking: "Checking…", w_ready: "Connected",
-    timeout_l: "No response", new_msgs: "New messages", on_disk: "Already changed on disk", needs_user: "Needs you", in_progress: "In progress", recent_l: "Recent", inconclusive: "Inconclusive comparison", new_fail: "New failures", w_nologin: "Not signed in", w_missing: "Not installed",
+    timeout_l: "No response", f_prompt_max_chars: "Character limit per attempt (0 disables)", missing_tests: "Missing or skipped tests", junit_hint: "Optional report", new_msgs: "New messages", on_disk: "Already changed on disk", needs_user: "Needs you", in_progress: "In progress", recent_l: "Recent", inconclusive: "Inconclusive comparison", new_fail: "New failures", w_nologin: "Not signed in", w_missing: "Not installed",
     w_install: "Install (PowerShell)", w_login: "Then sign in", w_login_only: "Sign in",
     w_hint_gemini: "Antigravity CLI (agy). Sign in with your Google account; usage comes from your Gemini subscription.",
     w_hint_chatgpt: "Codex CLI. At sign-in, choose “Sign in with ChatGPT” to use your Plus or Pro plan.",
@@ -854,7 +854,7 @@ const I18N = {
     w_lead: "Conecta tus IAs y elige la carpeta del proyecto.", w_connect: "Conectar", w_unknown: "Diagnóstico no disponible", w_get: "Instalar",
     w_step1: "Conexiones", w_step2: "Carpeta del proyecto",
     w_checking: "Verificando…", w_ready: "Conectada",
-    timeout_l: "Sin respuesta", new_msgs: "Mensajes nuevos", on_disk: "Ya modificado en la carpeta", needs_user: "Requiere atención", in_progress: "En curso", recent_l: "Recientes", inconclusive: "Comparación no concluyente", new_fail: "Fallos nuevos", w_nologin: "Sin sesión", w_missing: "No instalada",
+    timeout_l: "Sin respuesta", f_prompt_max_chars: "Límite de caracteres por intento (0 desactiva)", missing_tests: "Pruebas ausentes u omitidas", junit_hint: "Informe opcional", new_msgs: "Mensajes nuevos", on_disk: "Ya modificado en la carpeta", needs_user: "Requiere atención", in_progress: "En curso", recent_l: "Recientes", inconclusive: "Comparación no concluyente", new_fail: "Fallos nuevos", w_nologin: "Sin sesión", w_missing: "No instalada",
     w_install: "Instalar (PowerShell)", w_login: "Después, iniciar sesión", w_login_only: "Iniciar sesión",
     w_hint_gemini: "Antigravity CLI (agy). Inicia sesión con tu cuenta de Google; el uso sale de tu suscripción de Gemini.",
     w_hint_chatgpt: "Codex CLI. Al iniciar sesión, elige “Sign in with ChatGPT” para usar tu plan Plus o Pro.",
@@ -1579,10 +1579,12 @@ function parseTests(log) {
   return out.slice(0, 200);
 }
 function testsLine(v) {
+  if (!v.ok) return t(v.inconclusive ? "inconclusive" : "rc_tests_fail");
   const ts = parseTests(v.log), bad = ts.filter(x => !x.ok).length;
   return !ts.length ? t(v.ok ? "rc_tests_ok" : "rc_tests_fail") : bad ? t("rc_tests_bad", { n: bad }) : t("rc_tests_n", { n: ts.length });
 }
 const testRows = v => { const ts = parseTests(v.log);
+  if (!v.ok) return check("fail", esc(testsLine(v)));
   return ts.length ? ts.map(x => check(x.ok ? "ok" : "fail", esc(x.name))).join("") : check(v.ok ? "ok" : "fail", esc(t(v.ok ? "rc_tests_ok" : "rc_tests_fail"))); };
 const check = (cls, label, extra = "") => `<li class="${cls}"><svg class="ic"><use href="#i-${cls === "ok" ? "checkc" : cls === "fail" ? "xc" : "waitc"}"/></svg><span>${label}</span>${extra}</li>`;
 function renderReview() {
@@ -1608,7 +1610,7 @@ function renderReview() {
     else h = `<p class="cmd">${esc((vs[0] || base).cmd)}</p><ul class="checks">`
       + (base ? check(base.ok ? "ok" : "fail", esc(t("tests_base")), `<small>${esc(t(base.ok ? "tests_pass" : "tests_failing"))}</small>`) : "")
       + vs.map(v => `<li class="${v.ok ? "ok" : "fail"}"><details><summary><svg class="ic"><use href="#i-${v.ok ? "checkc" : "xc"}"/></svg><span>${esc(t("tests_after", { a: v.agent || "" }))}</span>`
-        + `<small>${esc(t(v.ok ? "tests_pass" : "tests_failing"))}</small></summary><pre>${esc([v.inconclusive ? t("inconclusive") : "", v.regressions?.length ? t("new_fail") + " · " + v.regressions.join(", ") : "", v.log].filter(Boolean).join("\n"))}</pre></details></li>`).join("") + `</ul>`;
+        + `<small>${esc(t(v.ok ? "tests_pass" : "tests_failing"))}</small></summary><pre>${esc([v.revision ? "rev-" + v.revision.slice(0, 7) : "", v.missing?.length ? t("missing_tests") + " · " + v.missing.join(", ") : "", v.counts && Object.keys(v.counts).length ? Object.entries(v.counts).map(([k, n]) => k + " " + n).join(" · ") : "", v.inconclusive ? t("inconclusive") : "", v.regressions?.length ? t("new_fail") + " · " + v.regressions.join(", ") : "", v.log].filter(Boolean).join("\n"))}</pre></details></li>`).join("") + `</ul>`;
   } else {
     const last = conv.at(-1);
     if (last.plan) h = `<ul class="checks">${last.kids.map(id => runs.get(id)).filter(Boolean).map((k, i) => check(k.status === "ok" ? "ok" : k.status === "run" || k.status === "blocked" ? "wait" : "fail",
@@ -2301,7 +2303,7 @@ function renderStats() {
   $("statsRefresh").onclick = () => refreshStats(true);
 }
 
-const NUMS = ["timeout_seconds", "classify_timeout_seconds", "max_parallel", "plan_max_subtasks", "quota_cooldown_minutes", "graphify_max_chars"];
+const NUMS = ["prompt_max_chars", "timeout_seconds", "classify_timeout_seconds", "max_parallel", "plan_max_subtasks", "quota_cooldown_minutes", "graphify_max_chars"];
 const BOOLS = ["triage", "cache_classification", "graphify"];
 const lvTxt = l => l === "auto" || l === undefined ? t("auto") : agentName(l);
 const stepTxt = s => `${esc(trName("sn_", s.name || t("step")))} (${s.levels ? s.levels.map(lvTxt).join(" + ") : lvTxt(s.level)})`;
@@ -2319,6 +2321,7 @@ function renderConfig() {
     <div data-part="execution" data-auto="general"><h2>${t("c_general")}</h2>
     <div class="form">${NUMS.map(k => `<label>${t("f_" + k)}<input type="number" min="0" id="cf-${k}" value="${esc(cfg[k])}"></label>`).join("")}
       <label>${t("f_verify_cmd")}<input type="text" id="cf-verify_cmd" value="${esc(cfg.verify_cmd || "")}" spellcheck="false"></label>
+      <p class="help">${esc(t("junit_hint"))} · <code>pytest --junitxml="{junit}"</code></p>
       ${BOOLS.map(k => `<label class="chk"><input type="checkbox" id="cf-${k}" ${cfg[k] ? "checked" : ""}>${t("f_" + k)}</label>`).join("")}</div>
     <div class="actions"><span class="out" role="status" aria-live="polite"></span></div></div>
     <div data-part="agents"><h2>${t("c_effort")}</h2><p class="help">${t("c_effort_help")}</p>
