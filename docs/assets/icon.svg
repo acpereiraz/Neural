@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112" width="112" height="112" role="img" aria-label="Neural">
+  <rect width="112" height="112" rx="25" fill="#17181D"/>
+  <g transform="translate(16 21) scale(1.25)">
+    <path fill="#AAAFFF" d="M0 0h15v56H0zM49 0h15v56H49z"/>
+    <path fill="#858DDD" d="M0 0h16l48 56H48z"/>
+  </g>
+</svg>

@@ -1,6 +1,9 @@
 <div align="center">
 
-# 🧠 Neural
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+  <img src="docs/assets/logo-light.svg" alt="Neural" width="320">
+</picture>
 
 **Três IAs, um cérebro só, nenhuma chave de API.**
 
@@ -10,7 +13,7 @@ Gemini, ChatGPT e Claude trabalhando como uma equipe, pagos pelas assinaturas qu
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
 [![Zero dependências](https://img.shields.io/badge/depend%C3%AAncias-zero%20(stdlib)-success)](neural.py)
 [![Gemini × ChatGPT × Claude](https://img.shields.io/badge/Gemini%20%C3%97%20ChatGPT%20%C3%97%20Claude-um%20c%C3%A9rebro-8A2BE2)](#como-funciona)
-[![Testes](https://img.shields.io/badge/testes-37%20passando-brightgreen)](tests/)
+[![Testes](https://img.shields.io/badge/testes-111%20passando-brightgreen)](tests/)
 
 **Português** · [English](README.en.md)
 
@@ -265,6 +268,18 @@ python neural.py --doctor
 
 O `--doctor` confere, IA por IA, se o CLI está instalado e logado, e diz o comando de login do que faltar.
 
+### 4. App para Windows (opcional)
+
+A interface com o Cérebro 3D, a revisão de alterações e as Configurações roda num app Electron (precisa de Node.js):
+
+```powershell
+npm install
+npm start          # abre o app a partir do código
+npm run dist       # gera dist/Neural Setup 0.1.0.exe
+```
+
+O instalador não é assinado, então o Windows pode avisar na primeira execução.
+
 ---
 
 ## Comandos
@@ -280,7 +295,7 @@ O `--doctor` confere, IA por IA, se o CLI está instalado e logado, e diz o coma
 | `python neural.py --serve [--port 8765]` | Live view com chat |
 | `python neural.py --doctor` | Instalação e login dos 3 CLIs (o e-mail aparece mascarado) |
 | `python neural.py --stats` | Tokens por IA, taxa de sucesso, níveis, economia, gasto por dia |
-| `python -m unittest discover -s tests` | 37 testes com um CLI falso, sem gastar cota |
+| `python -m unittest discover -s tests` | 111 testes com um CLI falso, sem gastar cota |
 
 O código de saída é `0` quando resolve e `1` quando todas as tentativas falham.
 
@@ -363,7 +378,7 @@ O Neural responde "todas as IAs restantes estão sem cota no momento" e sai com 
 trabalho; milagre ainda não está no roadmap.
 
 **Os testes gastam minha cota?**
-Não. Os 37 testes usam `tests/fake_cli.py`, um CLI falso que finge ser cada IA, inclusive quando ela
+Não. Os 111 testes usam `tests/fake_cli.py`, um CLI falso que finge ser cada IA, inclusive quando ela
 trava, estoura a cota ou deixa um processo neto segurando o pipe.
 
 **Posso trocar os modelos?**
@@ -383,7 +398,7 @@ view.html          o painel ao vivo, o cérebro 3D e o chat (three.js via CDN)
 rubrica.md         critério de nota 1-9 do orquestrador
 config.json        CLIs, 9 agentes, modelos de orquestração, timeouts e padrões
 skills/            neural-core + hub.json com a curadoria
-tests/             37 testes e o CLI falso
+tests/             111 testes e o CLI falso
 ```
 
 Cada passo vira uma linha na tabela `events` do `neural.db` (`task` → `classified` → `dispatch` → `result` … → `run_end`), que

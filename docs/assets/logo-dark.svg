@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 112" width="430" height="112" role="img" aria-label="Neural">
+  <rect x=".75" y=".75" width="110.5" height="110.5" rx="24.5" fill="#17181D" stroke="#3A3B43" stroke-width="1.5"/>
+  <g transform="translate(16 21) scale(1.25)">
+    <path fill="#AAAFFF" d="M0 0h15v56H0zM49 0h15v56H49z"/>
+    <path fill="#858DDD" d="M0 0h16l48 56H48z"/>
+  </g>
+  <text x="140" y="86" fill="#F1F1F4" font-family="'Segoe UI Variable Display','Segoe UI',-apple-system,'Helvetica Neue',Arial,sans-serif" font-size="84" font-weight="600" letter-spacing="-2">Neural</text>
+</svg>

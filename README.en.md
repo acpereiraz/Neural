@@ -1,6 +1,9 @@
 <div align="center">
 
-# 🧠 Neural
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+  <img src="docs/assets/logo-light.svg" alt="Neural" width="320">
+</picture>
 
 **Three AIs, one brain, no API keys.**
 
@@ -10,7 +13,7 @@ Gemini, ChatGPT and Claude working as a team, paid for by the subscriptions you 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
 [![Zero dependencies](https://img.shields.io/badge/dependencies-zero%20(stdlib)-success)](neural.py)
 [![Gemini × ChatGPT × Claude](https://img.shields.io/badge/Gemini%20%C3%97%20ChatGPT%20%C3%97%20Claude-one%20brain-8A2BE2)](#how-it-works)
-[![Tests](https://img.shields.io/badge/tests-37%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-111%20passing-brightgreen)](tests/)
 
 [Português](README.md) · **English**
 
@@ -268,6 +271,18 @@ python neural.py --doctor
 `--doctor` checks, AI by AI, whether the CLI is installed and logged in, and prints the login command for
 whatever is missing. Your e-mail is masked in its output.
 
+### 4. Windows app (optional)
+
+The interface with the 3D Brain, change review and Settings runs as an Electron app (needs Node.js):
+
+```powershell
+npm install
+npm start          # opens the app from source
+npm run dist       # builds dist/Neural Setup 0.1.0.exe
+```
+
+The installer is unsigned, so Windows may warn on first run.
+
 ---
 
 ## Commands
@@ -283,7 +298,7 @@ whatever is missing. Your e-mail is masked in its output.
 | `python neural.py --serve [--port 8765]` | Live view with chat |
 | `python neural.py --doctor` | Install and login of the 3 CLIs (e-mail masked) |
 | `python neural.py --stats` | Tokens per AI, success rate, levels, savings, spend per day |
-| `python -m unittest discover -s tests` | 37 tests with a fake CLI, no quota spent |
+| `python -m unittest discover -s tests` | 111 tests with a fake CLI, no quota spent |
 
 The exit code is `0` when it solves the task and `1` when all attempts fail.
 
@@ -366,7 +381,7 @@ Neural answers "all remaining AIs are out of quota right now" and exits with cod
 miracles aren't on the roadmap yet.
 
 **Do the tests spend my quota?**
-No. The 37 tests use `tests/fake_cli.py`, a fake CLI that pretends to be each AI, including when it hangs,
+No. The 111 tests use `tests/fake_cli.py`, a fake CLI that pretends to be each AI, including when it hangs,
 runs out of quota or leaves a grandchild process holding the pipe.
 
 **Can I swap the models?**
@@ -386,7 +401,7 @@ view.html          the live dashboard, the 3D brain and the chat (three.js via C
 rubrica.md         the orchestrator's 1-9 scoring criterion
 config.json        CLIs, 9 agents, orchestration models, timeouts and defaults
 skills/            neural-core + hub.json with the curated list
-tests/             37 tests and the fake CLI
+tests/             111 tests and the fake CLI
 ```
 
 Each step becomes a row in the `events` table of `neural.db` (`task` → `classified` → `dispatch` → `result` … → `run_end`),
