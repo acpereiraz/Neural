@@ -32,7 +32,7 @@ A direção aprovada combina três painéis, superfícies grafite, hierarquia ti
 
 ## 4. Integração com o core
 
-O renderer consome o snapshot da execução e os eventos numerados via HTTP/SSE local. A seleção de aba, a largura dos painéis, a posição de leitura e o rascunho pertencem à interface. O estado da execução, a tentativa aceita, as permissões e os resultados de verificação vêm do sidecar. Os contratos completos estão nas seções 5.13 a 5.15 do [TDD principal](TDD.md).
+O renderer consome o snapshot da execução e os eventos numerados via HTTP/SSE local. A seleção de aba, a largura dos painéis, a posição de leitura e o rascunho pertencem à interface. O estado da execução, a tentativa aceita, as permissões e os resultados de verificação vêm do sidecar. Os contratos completos estão nas seções 3 a 5 do [TDD principal](TDD.md).
 
 | Situação | Resposta da interface |
 |---|---|
@@ -46,7 +46,7 @@ O renderer consome o snapshot da execução e os eventos numerados via HTTP/SSE 
 
 Usar o mockup para orientar composição, contraste relativo e destaque da ação primária. Implementar os valores por tokens semânticos para fundo, superfície, texto, seleção, foco e estado. Manter o lilás do botão principal e da aba ativa no tema grafite. Provedores têm identificação textual. Adições e remoções usam sinais e cor. Código e revisões usam fonte monoespaçada.
 
-Em janela ampla, manter conversa e revisão lado a lado. Com menos espaço, recolher a navegação e, quando necessário, abrir a revisão em largura integral com diff unificado. “Voltar à conversa” restaura foco e posição de leitura. O tema claro, o alto contraste e os detalhes de dimensionamento seguem a seção 6.7 do TDD principal. A validação visual dessas variantes fica registrada separadamente da aprovação do mockup grafite.
+Em janela ampla, manter conversa e revisão lado a lado. Com menos espaço, recolher a navegação e, quando necessário, abrir a revisão em largura integral com diff unificado. “Voltar à conversa” restaura foco e posição de leitura. O tema claro, o alto contraste e os detalhes de dimensionamento seguem a seção 5 do TDD principal. A validação visual dessas variantes fica registrada separadamente da aprovação do mockup grafite.
 
 Permitir por teclado abrir Atividade, escolher a pendência, alternar abas, examinar testes, pedir ajuste ou aplicar. O leitor de tela anuncia mudanças de etapa e decisões pendentes. A chegada de texto em streaming preserva a posição de quem está lendo uma mensagem anterior.
 
