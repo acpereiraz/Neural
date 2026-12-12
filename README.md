@@ -13,7 +13,7 @@ Gemini, ChatGPT and Claude working as a team, paid for by the subscriptions you 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
 [![Zero dependencies](https://img.shields.io/badge/dependencies-zero%20(stdlib)-success)](neural.py)
 [![Gemini × ChatGPT × Claude](https://img.shields.io/badge/Gemini%20%C3%97%20ChatGPT%20%C3%97%20Claude-one%20brain-8A2BE2)](#how-it-works)
-[![Tests](https://img.shields.io/badge/tests-111%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-130%20passing-brightgreen)](tests/)
 
 **English** · [Português](README.pt-BR.md)
 
@@ -297,12 +297,23 @@ The installer is unsigned, so Windows may warn on first run.
 | `python neural.py "task" --strategy dupla` | Picks the orchestration model |
 | `python neural.py --serve [--port 8765]` | Live view with chat |
 | `python neural.py --doctor` | Install and login of the 3 CLIs (e-mail masked) |
+| `npm run test:desktop` | Run the isolated Electron test with 10,000 history events and no provider tasks |
+| `python neural.py --backup-to DEST` | Export the idle local profile into a new directory |
+| `python neural.py --restore BACKUP DEST` | Verify the exported files and restore into a new directory |
 | `python neural.py --stats` | Tokens per AI, success rate, levels, savings, spend per day |
-| `python -m unittest discover -s tests` | 111 tests with a fake CLI, no quota spent |
+| `python -m unittest discover -s tests` | 130 tests with a fake CLI, no quota spent |
 
 The exit code is `0` when it solves the task and `1` when all attempts fail.
 
 ---
+
+## Profile recovery and verification
+
+Close Neural and set `NEURAL_HOME` to the profile directory containing `neural.db` before using the backup commands. The CLI defaults to the repository directory. Choose a destination outside the profile. Keep exports private. They contain prompts, attachments, preferences, configuration and Git snapshots. Restoration checks SHA-256 and SQLite integrity. It leaves the original profile and your project files untouched. Absolute paths in old conversations still refer to their original locations.
+
+For structured test results, set `verify_cmd` to a command such as `pytest --junitxml="{junit}"`. Neural substitutes a temporary report path and compares test identities before and after each attempt. A previously active test that disappears or becomes skipped blocks verification. Marking a revision as reviewed records a decision. The edits are already on disk.
+
+`prompt_max_chars` limits the worker prompt. Zero disables the limit. When space runs out, Neural omits the optional project map first and asks to split the task if required instructions still do not fit. The CLI permission check verifies advertised options. The provider remains responsible for enforcing its execution mode.
 
 ## Configuration
 
@@ -381,7 +392,7 @@ Neural answers "all remaining AIs are out of quota right now" and exits with cod
 miracles aren't on the roadmap yet.
 
 **Do the tests spend my quota?**
-No. The 111 tests use `tests/fake_cli.py`, a fake CLI that pretends to be each AI, including when it hangs,
+No. The 130 tests use `tests/fake_cli.py`, a fake CLI that pretends to be each AI, including when it hangs,
 runs out of quota or leaves a grandchild process holding the pipe.
 
 **Can I swap the models?**
@@ -401,7 +412,7 @@ view.html          the live dashboard, the 3D brain and the chat (three.js via C
 rubrica.md         the orchestrator's 1-9 scoring criterion
 config.json        CLIs, 9 agents, orchestration models, timeouts and defaults
 skills/            neural-core + hub.json with the curated list
-tests/             111 tests and the fake CLI
+tests/             130 tests and the fake CLI
 ```
 
 Each step becomes a row in the `events` table of `neural.db` (`task` → `classified` → `dispatch` → `result` … → `run_end`),
