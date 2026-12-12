@@ -176,7 +176,8 @@ class E2E(unittest.TestCase):
         self.assertEqual(self.evs("planned")[0]["deps"], [[], [0], []])
         order = [(e["type"], e.get("level")) for e in self.evs() if e["type"] in ("result", "dispatch")]
         self.assertLess(order.index(("result", 1)), order.index(("dispatch", 4)))  # frontend só depois do backend
-        self.assertEqual(order[:2], [("dispatch", 1), ("dispatch", 7)])  # G-03: backend e docs ao mesmo tempo
+        # Partes independentes podem começar em qualquer ordem. G-03 testa a sobreposição separadamente.
+        self.assertIn(("dispatch", 7), order)
         self.assertNotIn("folder", [e["reason"] for e in self.evs("waiting")])
         front = next(c["stdin"] for c in self.calls("worker") if "frontend" in c["stdin"])
         self.assertIn("JÁ FEITO ANTES", front)
@@ -238,6 +239,14 @@ class E2E(unittest.TestCase):
         self.assertEqual([d[0] for d in self.dispatched()], [4, 4])  # mesma IA, sem classificar
         self.assertIsNone(neural.continuable("nada"))
         self.assertIsNone(getattr(neural._ctx, "resume"))  # não vaza para a próxima tarefa da thread
+
+    def test_resume_uses_confirmed_part_instead_of_task_prefix(self):
+        neural._ctx.run = "p"
+        neural.emit("plan_start", task="x", cwd=str(self.proj))
+        neural.emit("planned", subtasks=["API", "API web", "API"], receipts=True)
+        neural.emit("part_ready", part=1, answer="web")
+        neural.emit("plan_end", status="interrupted")
+        self.assertEqual(neural.resumable("p")[-1], {1: "web"})
 
     def test_resume_plan_reruns_only_unfinished_parts(self):
         plan = ('reply:{"subtasks": [{"task": "backend", "level": 1}, {"task": "frontend", "level": 9, "after": [1]},'

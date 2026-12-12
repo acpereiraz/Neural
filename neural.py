@@ -527,13 +527,15 @@ def git(cwd, *args, check=True, stdin=None):
     proj, index = COPIES.get(str(cwd), (cwd, None))
     d = SHADOW / hashlib.sha256(str(Path(proj).resolve()).lower().encode()).hexdigest()[:16]
     env = clean_env()
+    # O Git sombra usa sua própria configuração. Um ambiente parcial quebra até o git init.
+    env["GIT_CONFIG_COUNT"] = "0"
     if index:
         env["GIT_INDEX_FILE"] = index
     base = ["git", f"--git-dir={d}", f"--work-tree={cwd}", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false",
             "-c", "gc.auto=0"]  # sem gc: as árvores das fotos não têm commit e seriam apagadas
     if not d.exists():
         d.parent.mkdir(parents=True, exist_ok=True)  # o git não cria a pasta-mãe do --git-dir
-        subprocess.run([*base, "init", "-q"], check=True, capture_output=True, timeout=60)
+        subprocess.run([*base, "init", "-q"], check=True, capture_output=True, timeout=60, env=env)
     return subprocess.run([*base, *args], check=check, capture_output=True, text=True, encoding="utf-8", input=stdin,
                           errors="replace", timeout=300, env=env, cwd=cwd).stdout  # caminhos relativos à pasta
 
@@ -582,7 +584,7 @@ def undo(run):
     if done:
         raise ValueError("essa execução já foi desfeita")
     restored, kept = [], []
-    with SNAP_LOCKS[str(cwd)]:
+    with workspace_lock(cwd), SNAP_LOCKS[str(cwd)]:
         for f in ch["files"]:
             path, file = f["path"], Path(cwd) / f["path"]
             now = git(cwd, "hash-object", "--", path).strip() if file.is_file() else ""
@@ -627,7 +629,20 @@ def with_attachments(task, paths):
             + "\n".join(f"- {f}" for f in files))
 
 
+WORKSPACE_LOCKS = defaultdict(threading.RLock)
+
+
+def workspace_lock(cwd):
+    return WORKSPACE_LOCKS[os.path.normcase(str(Path(cwd).resolve()))]
+
+
 def solve(task, cwd, level=None, parent=None, verify=None):
+    work = getattr(_ctx, "workdir", None) or cwd
+    with waiting(workspace_lock(work), "folder"):
+        return solve_locked(task, cwd, level, parent, verify)
+
+
+def solve_locked(task, cwd, level, parent, verify):
     with waiting(SLOTS, "queue"):  # no máximo max_parallel execuções ao mesmo tempo; as outras esperam na fila
         _ctx.run = run = uuid.uuid4().hex[:8]
         PARENTS[run] = parent
@@ -798,8 +813,8 @@ def parse_subtasks(text, n):
 
 def solve_many(tasks, cwd, parent=None, levels=None):
     """Várias tarefas ao mesmo tempo, cada uma classificada (ou no nível dado) e roteada para a sua IA."""
-    with ThreadPoolExecutor(max(1, min(len(tasks), CONFIG.get("max_parallel", 3)))) as ex:
-        return list(ex.map(lambda t, lv: solve(t, cwd, lv, parent), tasks, levels or [None] * len(tasks)))
+    parts = [(task, lv, []) for task, lv in zip(tasks, levels or [None] * len(tasks))]
+    return run_plan(cwd, parent, parts, {}, batch=True)
 
 
 def check_strategies(strategies, chosen):
@@ -869,7 +884,7 @@ def solve_plan(task, cwd):
         out, tokens = "", None
     parts = parse_subtasks(out, n) or [(task, None, [])]
     subs = [s for s, _, _ in parts]
-    emit("planned", subtasks=subs, levels=[lv for _, lv, _ in parts], deps=[d for _, _, d in parts], tokens=tokens,
+    emit("planned", receipts=True, subtasks=subs, levels=[lv for _, lv, _ in parts], deps=[d for _, _, d in parts], tokens=tokens,
          ms=int((time.time() - t) * 1000))
     return run_plan(cwd, parent, parts, {})
 
@@ -885,12 +900,20 @@ def resumable(old):
     subs = planned["subtasks"]
     parts = list(zip(subs, planned.get("levels") or [None] * len(subs), planned.get("deps") or [[]] * len(subs)))
     done = {int(i): a for i, a in (planned.get("reused") or {}).items()}  # prontas numa retomada anterior
-    kids = {e["run"]: e["task"] for e in ev if e["type"] == "task" and e.get("parent") == old}
-    for e in ev:
-        if e["type"] == "run_end" and e["run"] in kids and e.get("status") == "ok":
-            for i, sub in enumerate(subs):  # a parte com dependência tem o "JÁ FEITO ANTES" no fim do texto
-                if kids[e["run"]].startswith(sub[:2000]):
-                    done[i] = e.get("answer", "")
+    if planned.get("receipts"):
+        for event in ev:
+            if event["run"] == old and event["type"] == "part_ready":
+                done[event["part"]] = event["answer"]
+    else:
+        # Histórico v1: só reutilizar correspondências exatas e inequívocas.
+        kids = {e["run"]: e["task"] for e in ev if e["type"] == "task" and e.get("parent") == old}
+        for event in ev:
+            if event["type"] != "run_end" or event.get("status") != "ok" or event["run"] not in kids:
+                continue
+            original = kids[event["run"]].split("\n\nJÁ FEITO ANTES (", 1)[0]
+            matches = [i for i, sub in enumerate(subs) if original == sub]
+            if len(matches) == 1:
+                done[matches[0]] = event.get("answer", "")
     return start["task"], start["cwd"], parts, done
 
 
@@ -901,7 +924,7 @@ def resume_plan(old):
         raise ValueError("este plano não pode ser retomado")
     _ctx.run = parent = uuid.uuid4().hex[:8]
     emit("plan_start", task=task, cwd=cwd, resumed=old)
-    emit("planned", subtasks=[s for s, _, _ in parts], levels=[lv for _, lv, _ in parts],
+    emit("planned", receipts=True, subtasks=[s for s, _, _ in parts], levels=[lv for _, lv, _ in parts],
          deps=[d for _, _, d in parts], tokens=0, ms=0, reused={str(i): a for i, a in done.items()})
     return run_plan(cwd, parent, parts, done)
 
@@ -974,13 +997,21 @@ MERGE_RULE = ("CONFLITO DE MERGE: duas partes da equipe mudaram os mesmos trecho
               "todos os marcadores e não mude mais nada.\n\nPartes:\n{parts}\n\nArquivos em conflito:\n{files}")
 
 
-def run_plan(cwd, parent, parts, ready):
+def run_plan(cwd, parent, parts, ready, batch=False):
     """Roda as partes respeitando as dependências; as de `ready` já estão prontas e não gastam nada."""
+    copy_prefix = uuid.uuid4().hex if batch else parent
     subs = [s for s, _, _ in parts]
-    futs, writer = [], threading.Lock()
+    futs, writer = [], workspace_lock(cwd)
     isolated = len(parts) - len(ready) > 1 and shutil.which("git") is not None and Path(cwd).is_dir()
 
     def part(i):
+        result = execute_part(i)
+        if not batch and i not in ready and result[0] == 0 and not cancelled(parent):
+            _ctx.run = parent
+            emit("part_ready", part=i, answer=result[1][-6000:])
+        return result
+
+    def execute_part(i):
         if i in ready:
             return 0, ready[i]
         sub, lv, deps = parts[i]
@@ -991,7 +1022,8 @@ def run_plan(cwd, parent, parts, ready):
             sub += "\n\nJÁ FEITO ANTES (esta parte depende disso):\n" + "\n\n".join(
                 f"[{j + 1}] {subs[j]}\n{done[k][1][-1500:]}" for k, j in enumerate(deps))
         _ctx.run = parent
-        box = make_copy(cwd, f"{parent}-{i + 1}") if isolated else None
+        with writer:
+            box = make_copy(cwd, f"{copy_prefix}-{i + 1}") if isolated else None
         if not box:  # sem git: partes no mesmo checkout escrevem uma de cada vez
             with waiting(writer, "folder"):
                 return solve(sub, cwd, lv, parent)
@@ -1001,7 +1033,9 @@ def run_plan(cwd, parent, parts, ready):
             code, res = solve(sub, cwd, lv, parent)
             _ctx.workdir = None
             mine = snapshot(path)
-            if code != 0 or cancelled(parent) or not mine or mine == base:
+            if not mine and code == 0:
+                return 1, "Não foi possível verificar a cópia da parte."
+            if code != 0 or cancelled(parent) or mine == base:
                 return code, res  # parte que falhou não entra no projeto (branch sem merge)
             with waiting(writer, "merge"):  # uma junção por vez; o conflito é resolvido antes da próxima
                 _ctx.run = parent
@@ -1026,6 +1060,8 @@ def run_plan(cwd, parent, parts, ready):
         for i in range(len(parts)):
             futs.append(ex.submit(part, i))
         results = [f.result() for f in futs]
+    if batch:
+        return results
     _ctx.run = parent
     ok = all(code == 0 for code, _ in results)
     answer = "\n\n".join(f"[{i}] {sub}\n{res}" for i, (sub, (_, res)) in enumerate(zip(subs, results), 1))
