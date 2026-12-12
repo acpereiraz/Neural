@@ -67,6 +67,21 @@ TOKEN = secrets.token_urlsafe(16)
 SLOTS = threading.BoundedSemaphore(CONFIG.get("max_parallel", 3))  # execuções simultâneas
 
 
+def require_project(cwd):
+    """No desktop, só o processo principal pode vincular uma pasta."""
+    filename = os.environ.get("NEURAL_PROJECTS")
+    if not filename:
+        return
+    try:
+        prefs = json.loads(Path(filename).read_text(encoding="utf-8"))
+        roots = dict(prefs.get("roots", []))
+        if cwd in roots and roots[cwd] and Path(cwd).resolve(strict=True) == Path(roots[cwd]):
+            return
+    except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
+        pass
+    raise ValueError("Vincule a pasta pelo seletor de projetos antes de continuar.")
+
+
 def clean_env():
     return {k: v for k, v in os.environ.items() if k.upper() in KEEP or not STRIP.match(k)}
 
@@ -90,15 +105,37 @@ def db():
         c.close()
 
 
+SCHEMA = 1
+
+
+def backup_db(c):
+    """Cópia consistente inclusive do WAL. Confere restauração antes de alterar o banco."""
+    target = DB.with_name(f"{DB.name}.{time.time_ns()}.bak")
+    with contextlib.closing(sqlite3.connect(target)) as backup, contextlib.closing(sqlite3.connect(":memory:")) as check:
+        c.backup(backup)
+        backup.backup(check)
+        if check.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+            raise sqlite3.DatabaseError("backup inválido")
+    return target
+
+
 def init_db(c):
+    version = c.execute("PRAGMA user_version").fetchone()[0]
+    if version > SCHEMA:
+        raise sqlite3.DatabaseError("banco criado por uma versão mais nova do Neural")
+    if version < SCHEMA and c.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
+        backup_db(c)
     c.execute("PRAGMA journal_mode=WAL")  # a SSE lê enquanto as execuções escrevem
     c.executescript("""
+        BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT, type TEXT, body TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS events_run ON events(run);
         CREATE TABLE IF NOT EXISTS queued (run TEXT PRIMARY KEY, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS submits (key TEXT PRIMARY KEY, digest TEXT NOT NULL, ts REAL NOT NULL);""")
     if "run" not in {row[1] for row in c.execute("PRAGMA table_info(submits)")}:
         c.execute("ALTER TABLE submits ADD COLUMN run TEXT")
+    c.execute(f"PRAGMA user_version = {SCHEMA}")
+    c.commit()
     if EVENTS.exists() and not c.execute("SELECT 1 FROM events LIMIT 1").fetchone():
         rows = []
         with EVENTS.open(encoding="utf-8", errors="replace") as f:
@@ -355,7 +392,11 @@ def run_cli(warrior, args, prompt, cwd, timeout):
     as_arg = "{prompt}" in cmd
     resume = getattr(_ctx, "resume", None)  # C-01: continuar a sessão anterior, só no mesmo CLI
     extra = [a.replace("{session}", resume[1]) for a in spec.get("resume", [])] if resume and resume[0] == warrior else []
-    perm = spec.get("permissions", {}).get(CONFIG.get("permission", "edits"), [])  # o que a IA pode fazer sem perguntar
+    mode = CONFIG.get("permission", "edits")
+    perm = spec.get("permissions", {}).get(mode)
+    if not perm and (mode == "plan" or "permissions" in spec):
+        raise ValueError(f"{warrior} não declara suporte ao modo {mode}")
+    perm = perm or []
     argv = [exe, *(prompt if a == "{prompt}" else str(ATTACH) if a == "{attach}" else a for a in cmd[1:]), *perm, *args, *extra]
     if "{attach}" in cmd:
         ATTACH.mkdir(parents=True, exist_ok=True)  # o claude recusa --add-dir de pasta que não existe
@@ -580,12 +621,14 @@ def run_changes(run):
 
 def diff_of(run):
     cwd, ch, _ = run_changes(run)
+    require_project(cwd)
     return git(cwd, "diff", "--no-renames", ch["before"], ch["after"])
 
 
 def undo(run):
     """Volta os arquivos que a execução mudou. Arquivo editado depois dela fica como está (não perde trabalho seu)."""
     cwd, ch, done = run_changes(run)
+    require_project(cwd)
     if done:
         raise ValueError("essa execução já foi desfeita")
     restored, kept = [], []
@@ -937,12 +980,33 @@ def resumable(old):
 
 def reserve_resume(old):
     """Reserva a continuação antes de responder ao cliente, inclusive com pedidos simultâneos."""
-    with LOCK, db() as c:
+    initial = resumable(old)
+    if not initial:
+        raise ValueError("este plano não pode ser retomado")
+    with workspace_lock(initial[1]), LOCK, db() as c:
         c.execute("BEGIN IMMEDIATE")
         info = resumable(old)
         if not info or not Path(info[1]).is_dir():
             raise ValueError("este plano não pode ser retomado")
         task, cwd, parts, done = info
+        require_project(cwd)
+        pending = [json.loads(row[0]) for row in c.execute(
+            "SELECT body FROM events WHERE run=? AND type='merge_pending' ORDER BY seq", (old,))]
+        for mark in pending:
+            part = mark["part"]
+            if part in done:
+                continue
+            # Queda entre checkout e recibo. Só reutilizar se todos os arquivos conferem.
+            now = snapshot(cwd)
+            if not now:
+                raise ValueError("não foi possível conferir a integração interrompida")
+            paths = set(mark["files"])
+            def matches(tree):
+                return not any(f["path"] in paths for f in changed(cwd, tree, now))
+            if not mark["conflicts"] and matches(mark["after"]):
+                done[part] = mark["answer"]
+            elif not matches(mark["before"]):
+                raise ValueError("Integração incerta. Confira os arquivos antes de retomar: " + ", ".join(sorted(paths)))
         parent = uuid.uuid4().hex
         events = [
             dict(type="plan_start", task=task, cwd=cwd, resumed=old),
@@ -1001,7 +1065,7 @@ def drop_copy(path):
         Path(index).unlink(missing_ok=True)
 
 
-def merge_part(cwd, base, mine):
+def merge_part(cwd, base, mine, part, answer):
     """Junta a cópia de uma parte na pasta do projeto (merge de 3 vias). Devolve (arquivos, arquivos em conflito)."""
     current = snapshot(cwd)
     out = git(cwd, "merge-tree", "--write-tree", "--name-only", f"--merge-base={base}", current, mine,
@@ -1012,6 +1076,11 @@ def merge_part(cwd, base, mine):
             break
         conflicts.append(line.strip())
     files = changed(cwd, current, tree)
+    paths = [f["path"] for f in files]
+    require_project(cwd)
+    if snapshot(cwd) != current:
+        raise ValueError("A pasta mudou durante a integração. Confira as alterações antes de retomar.")
+    emit("merge_pending", part=part, before=current, after=tree, files=paths, conflicts=conflicts, answer=answer[-6000:])
     with SNAP_LOCKS[str(cwd)]:
         git(cwd, "read-tree", tree)  # o index do git sombra vira o resultado; a próxima foto refaz com add -A
         exists = set(git(cwd, "ls-tree", "-r", "-z", "--name-only", tree).split("\0"))
@@ -1044,7 +1113,7 @@ def run_plan(cwd, parent, parts, ready, batch=False):
     copy_prefix = uuid.uuid4().hex if batch else parent
     subs = [s for s, _, _ in parts]
     futs, writer = [], workspace_lock(cwd)
-    isolated = len(parts) - len(ready) > 1 and shutil.which("git") is not None and Path(cwd).is_dir()
+    isolated = len(parts) > 1 and shutil.which("git") is not None and Path(cwd).is_dir()
 
     def part(i):
         _ctx.part = i
@@ -1082,7 +1151,12 @@ def run_plan(cwd, parent, parts, ready, batch=False):
                 return code, res  # parte que falhou não entra no projeto (branch sem merge)
             with waiting(writer, "merge"):  # uma junção por vez; o conflito é resolvido antes da próxima
                 _ctx.run = parent
-                files, conflicts = merge_part(cwd, base, mine)
+                if cancelled(parent):
+                    return 1, "cancelada"
+                try:
+                    files, conflicts = merge_part(cwd, base, mine, i, res)
+                except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                    return 1, f"Integração interrompida: {exc}"
                 emit("merge", part=i + 1, files=[f["path"] for f in files], conflicts=conflicts)
                 if conflicts:
                     others = "\n".join(f"[{j + 1}] {s[:300]}" for j, s in enumerate(subs))
@@ -1117,10 +1191,12 @@ def run_plan(cwd, parent, parts, ready, batch=False):
     return (0 if ok else 1), answer
 
 
-def check_clis():
+def check_clis(provider=None):
     """Para cada IA: o CLI está instalado? Está logado? Usado pelo --doctor e pela tela de boas-vindas do app."""
     out = []
     for name, spec in CONFIG["warriors"].items():
+        if provider and provider != name:
+            continue
         row = {"name": name, "cli": spec["cmd"][0], "install": spec.get("install", ""), "login": spec.get("login", ""),
                "found": False, "ok": False, "detail": ""}
         exe = shutil.which(spec["cmd"][0])
@@ -1130,7 +1206,10 @@ def check_clis():
                                    errors="replace", env=clean_env(), timeout=60)
                 text, rc = " ".join((p.stdout + " " + p.stderr).split()), p.returncode
             except subprocess.TimeoutExpired:
+                row["timeout"] = True
                 text, rc = "sem resposta em 60s", -1
+            except OSError as exc:
+                text, rc = str(exc), -1
             # e-mail mascarado: não vaza a conta em print de tela ou issue
             row.update(found=True, ok=not (rc != 0 or re.search(spec.get("bad", r"$^"), text)),
                        detail=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<e-mail>", text)[:160], version=cli_version(name))
@@ -1328,6 +1407,7 @@ def dispatch_submission(run, payload):
     _ctx.reserved = _ctx.run = run
     task, cwd = payload["task"], payload["cwd"]
     try:
+        require_project(cwd)
         if payload["follows"]:
             continue_run(payload["follows"], task)
         elif payload["mode"] == "plan":
@@ -1361,6 +1441,11 @@ class View(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.reply(403, {"error": "proibido"})
+        if self.path.startswith("/doctor/"):
+            provider = self.path.removeprefix("/doctor/")
+            if provider not in CONFIG["warriors"]:
+                return self.reply(404, {"error": "IA desconhecida"})
+            return self.reply(200, check_clis(provider)[0])
         if self.path in ("/stats", "/skills", "/config", "/doctor"):
             return self.reply(200, {"/stats": stats, "/skills": list_skills, "/config": lambda: CONFIG,
                                     "/doctor": check_clis}[self.path]())
@@ -1451,6 +1536,7 @@ class View(BaseHTTPRequestHandler):
             if self.path == "/undo":
                 return self.reply(200, undo(str(data.get("run", ""))))
             if self.path == "/branch":  # cabeçalho: branch do projeto ativo
+                require_project(str(data.get("cwd", "")))
                 return self.reply(200, {"branch": branch_of(str(data.get("cwd", "")))})
             if self.path == "/cooldown/clear":  # Conexões: tentar de novo uma IA pausada por cota
                 w = str(data.get("warrior", ""))
@@ -1503,6 +1589,7 @@ class View(BaseHTTPRequestHandler):
         if not task or not Path(cwd).is_dir() or (level is not None and not 1 <= level <= 9):
             return self.reply(400, {"error": "informe a tarefa e uma pasta de projeto que exista"})
         try:
+            require_project(cwd)
             task = with_attachments(task, data.get("attachments") or [])
         except ValueError as e:
             return self.reply(400, {"error": str(e)})

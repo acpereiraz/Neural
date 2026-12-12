@@ -248,6 +248,26 @@ class E2E(unittest.TestCase):
         neural.emit("plan_end", status="interrupted")
         self.assertEqual(neural.resumable("p")[-1], {1: "web"})
 
+    def test_resume_reconciles_interrupted_checkout_without_overwriting_edits(self):
+        cwd = str(self.proj)
+        neural._ctx.run = "merge"
+        neural.emit("plan_start", task="x", cwd=cwd)
+        neural.emit("planned", subtasks=["a", "b"], receipts=True)
+        before = neural.snapshot(cwd)
+        file = self.proj / "a.txt"
+        file.write_text("applied")
+        after = neural.snapshot(cwd)
+        neural.emit("merge_pending", part=0, before=before, after=after,
+                    files=["a.txt"], conflicts=[], answer="done")
+        neural.close_orphans()
+        file.write_text("manual")
+        with self.assertRaisesRegex(ValueError, "a.txt"):
+            neural.reserve_resume("merge")
+        self.assertEqual(file.read_text(), "manual")
+        file.write_text("applied")
+        (self.proj / "other").write_text("unrelated")
+        self.assertEqual(neural.reserve_resume("merge")[-1], {0: "done"})
+
     def test_concurrent_resumes_reserve_one_continuation(self):
         neural._ctx.run = "p"
         neural.emit("plan_start", task="x", cwd=str(self.proj))

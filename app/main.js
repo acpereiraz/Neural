@@ -15,10 +15,14 @@ app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(
 
 function startCore() {
   // shortcut: usa o Python da máquina (3.10+); empacotar o core com PyInstaller quando for distribuir para leigos
+  try {
+    const old = readProjects();
+    if (old["neural.projects"] && !old.roots) saveProjects(old);
+  } catch (error) { console.error("Project migration failed", error.message); }
   const py = process.env.NEURAL_PYTHON || (process.platform === "win32" ? "python" : "python3");
   core = spawn(py, ["neural.py", "--serve", "--port", "0"], {
     cwd: CORE_DIR, windowsHide: true,
-    env: { ...process.env, NEURAL_HOME: app.getPath("userData"), PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8" },
+    env: { ...process.env, NEURAL_PROJECTS: projectFile(), NEURAL_HOME: app.getPath("userData"), PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8" },
   });
   let buf = "";
   core.stdout.on("data", d => {
@@ -56,7 +60,7 @@ function openWindow() {
   });
   win.removeMenu();
   // Nada de navegar para fora do core: links externos abrem no navegador do usuário.
-  win.webContents.on("will-navigate", (e, to) => { if (!to.startsWith(url)) { e.preventDefault(); openExternal(to); } });
+  win.webContents.on("will-navigate", (e, to) => { if (to !== url) { e.preventDefault(); openExternal(to); } });
   win.webContents.setWindowOpenHandler(({ url: to }) => { openExternal(to); return { action: "deny" }; });
   win.once("ready-to-show", () => { if (!SMOKE) win.show(); });
   win.on("closed", () => { win = null; });
@@ -78,25 +82,54 @@ function openExternal(to) {
 
 // O core muda de porta a cada abertura. As preferências do projeto pertencem ao app.
 const projectFile = () => path.join(app.getPath("userData"), "projects.json");
+const picked = new Map();
+function readProjects() {
+  if (!fs.existsSync(projectFile())) return {};
+  return JSON.parse(fs.readFileSync(projectFile(), "utf8"));
+}
+function trusted(event) {
+  return !!win && !win.isDestroyed() && event.sender === win.webContents &&
+    event.senderFrame === win.webContents.mainFrame && event.senderFrame?.url === 'http://127.0.0.1:' + port + '/';
+}
+function handle(channel, callback) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!trusted(event)) throw Error("Untrusted window");
+    return callback(event, ...args);
+  });
+}
 function projectPreferences(data) {
   if (!data || typeof data !== "object") return null;
   return Object.fromEntries(["neural.projects", "neural.cwd", "neural.welcomed"]
     .filter(key => typeof data[key] === "string").map(key => [key, data[key]]));
 }
 ipcMain.on("project-state", event => {
-  try { event.returnValue = projectPreferences(JSON.parse(fs.readFileSync(projectFile(), "utf8"))); }
+  try { event.returnValue = trusted(event) ? projectPreferences(readProjects()) : null; }
   catch { event.returnValue = null; }
 });
 ipcMain.on("save-projects", (event, data) => {
-  const prefs = projectPreferences(data);
-  try {
-    if (!prefs) throw Error("invalid preferences");
-    fs.writeFileSync(projectFile() + ".tmp", JSON.stringify(prefs));
-    fs.renameSync(projectFile() + ".tmp", projectFile());
-    event.returnValue = true;
-  } catch (err) { console.error("project preferences:", err.message); event.returnValue = false; }
+  try { event.returnValue = trusted(event) && saveProjects(data); }
+  catch (err) { console.error("project preferences:", err.message); event.returnValue = false; }
 });
-ipcMain.handle("connect-cli", (_event, provider) => {
+function saveProjects(data) {
+  const prefs = projectPreferences(data);
+  if (!prefs) throw Error("invalid preferences");
+  const old = readProjects(), roots = new Map(old.roots || []);
+  const previous = JSON.parse(old["neural.projects"] || "[]").map(p => p.path);
+  const paths = JSON.parse(prefs["neural.projects"] || "[]").map(p => p.path);
+  if (prefs["neural.cwd"] && !paths.includes(prefs["neural.cwd"])) throw Error("Unknown project");
+  prefs.roots = paths.map(p => {
+    if (!picked.has(p) && !previous.includes(p)) throw Error("Choose the folder first");
+    const root = picked.get(p) || roots.get(p);
+    if (root) return [p, root];
+    // Projetos antigos podem estar em discos temporariamente desconectados.
+    try { return [p, fs.realpathSync.native(p)]; } catch { return [p, null]; }
+  });
+  fs.writeFileSync(projectFile() + ".tmp", JSON.stringify(prefs));
+  fs.renameSync(projectFile() + ".tmp", projectFile());
+  picked.clear();
+  return true;
+}
+handle("connect-cli", (_event, provider) => {
   const commands = new Map([["gemini", "agy"], ["claude", "claude auth login"], ["chatgpt", "codex login"]]);
   if (process.platform !== "win32" || !commands.has(provider)) return false;
   // Login interativo do provedor em um terminal próprio, sem argumentos vindos do renderer.
@@ -108,17 +141,24 @@ ipcMain.handle("connect-cli", (_event, provider) => {
     child.once("spawn", () => { child.unref(); resolve(true); });
   });
 });
-ipcMain.handle("pick-folder", async () => {
+handle("pick-folder", async event => {
   const r = await dialog.showOpenDialog(win, { properties: ["openDirectory"], title: "Escolha a pasta do projeto" });
-  return r.canceled ? null : r.filePaths[0];
+  if (r.canceled || !trusted(event)) return null;
+  const folder = r.filePaths[0];
+  picked.set(folder, fs.realpathSync.native(folder));
+  return folder;
 });
-ipcMain.handle("open-path", (_e, p) => typeof p === "string" && p ? shell.openPath(p) : "");
-ipcMain.handle("notify", (_e, title, body) => {
+handle("open-path", (_e, p) => {
+  const root = new Map(readProjects().roots || []).get(p);
+  if (!root || fs.realpathSync.native(p) !== root || !fs.statSync(p).isDirectory()) return "Unknown project";
+  return shell.openPath(root);
+});
+handle("notify", (_e, title, body) => {
   if (Notification.isSupported() && !win?.isFocused()) new Notification({ title: String(title), body: String(body).slice(0, 200) }).show();
 });
 
 // os botões do Windows (minimizar, fechar) acompanham o tema da página
-ipcMain.handle("theme", (_e, dark) => {
+handle("theme", (_e, dark) => {
   win?.setTitleBarOverlay?.({ color: "#00000000", symbolColor: dark ? "#c9cfdb" : "#20242b", height: 52 });
 });
 

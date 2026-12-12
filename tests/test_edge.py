@@ -131,6 +131,16 @@ class Http(Base):
         self.assertEqual(self.post({**body, "key": "k2"}), 202)  # "rodar de novo" é outra chave
         self.assertEqual(self.mocks["solve_strategy"].call_count, 2)
 
+    def test_desktop_scope_checks_canonical_root_before_submission(self):
+        prefs = self.tmp / "projects.json"
+        p = str(self.proj)
+        with mock.patch.dict("os.environ", NEURAL_PROJECTS=str(prefs)):
+            self.assertEqual(self.post({"task": "x", "cwd": p}), 400)
+            prefs.write_text(json.dumps({"roots": [[p, str(self.tmp)]]}))
+            self.assertEqual(self.post({"task": "x", "cwd": p}), 400)
+            prefs.write_text(json.dumps({"roots": [[p, p]]}))
+            self.assertEqual(self.post({"task": "x", "cwd": p}), 202)
+
     def test_receipt_identifies_the_queued_run_across_retries(self):
         request = {"task": "x", "cwd": str(self.proj), "key": "unique"}
         first, retry = [json.loads(self.req("POST", "/task", request)[1]) for _ in range(2)]
@@ -322,6 +332,19 @@ class Edge(Base):
             self.assertEqual((s["runs"], s["ok"], s["avg_attempts"], s["tokens_total"]), (0, 0, 0, 0))
             self.assertEqual(s["saved"]["tokens"], 0)
             self.assertEqual(s["days"], {})
+
+    def test_migration_keeps_a_restorable_copy_and_runs_once(self):
+        import sqlite3
+        with contextlib.closing(sqlite3.connect(neural.DB)) as c:
+            c.executescript("CREATE TABLE submits (key TEXT PRIMARY KEY, digest TEXT, ts REAL);"
+                            "INSERT INTO submits VALUES ('id', 'abc', 1);")
+            neural.init_db(c)
+            neural.init_db(c)
+            self.assertEqual(c.execute("SELECT digest,run FROM submits").fetchone(), ("abc", None))
+            self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], neural.SCHEMA)
+        backup, = neural.DB.parent.glob("neural.db.*.bak")
+        with contextlib.closing(sqlite3.connect(backup)) as restored:
+            self.assertEqual(restored.execute("SELECT * FROM submits").fetchone(), ("id", "abc", 1))
 
     def test_legacy_jsonl_is_imported_once_and_kept(self):  # P-07; a linha cortada fica de fora
         self.events.write_text('{"type": "run_end", "status": "ok", "attempts": 2}\n{"type": "run_en', encoding="utf-8")
