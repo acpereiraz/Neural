@@ -399,9 +399,10 @@ def run_cli(warrior, args, prompt, cwd, timeout, mode=None):
     if not perm and (mode == "plan" or "permissions" in spec):
         raise ValueError(f"{warrior} não declara suporte ao modo {mode}")
     perm = perm or []
-    argv = [exe, *(prompt if a == "{prompt}" else str(ATTACH) if a == "{attach}" else a for a in cmd[1:]), *perm, *args, *extra]
+    folder = getattr(_ctx, "attachments", None) or ATTACH / "empty"
+    argv = [exe, *(prompt if a == "{prompt}" else str(folder) if a == "{attach}" else a for a in cmd[1:]), *perm, *args, *extra]
     if "{attach}" in cmd:
-        ATTACH.mkdir(parents=True, exist_ok=True)  # o claude recusa --add-dir de pasta que não existe
+        folder.mkdir(parents=True, exist_ok=True)  # o claude recusa --add-dir de pasta que não existe
     run = getattr(_ctx, "run", "")
     if cancelled(run):
         raise Cancelled
@@ -652,24 +653,42 @@ def undo(run):
     return {"restored": restored, "kept": kept}
 
 
-def save_attachment(name, data):
+def attachment_dir(cwd, draft):
+    if not draft and not os.environ.get("NEURAL_PROJECTS"):
+        return ATTACH  # compatibilidade com o cliente local anterior
+    if not isinstance(draft, str) or not re.fullmatch(r"[0-9a-f-]{36}", draft):
+        raise ValueError("rascunho inválido")
+    require_project(cwd)
+    scope = hashlib.sha256(f"{Path(cwd).resolve()}|{draft}".encode()).hexdigest()
+    folder = ATTACH / scope
+    if folder.resolve().parent != ATTACH.resolve():
+        raise ValueError("diretório de anexos inválido")
+    return folder
+
+
+def save_attachment(name, data, folder=None):
     """Guarda o anexo por conteúdo (o mesmo arquivo duas vezes vira um só) e devolve o caminho."""
     if not data or len(data) > ATTACH_MAX:
         raise ValueError(f"anexo vazio ou maior que {ATTACH_MAX // 1024 // 1024} MB")
     safe = re.sub(r"[^\w.\-]+", "_", Path(name).name).strip("._")[-80:] or "anexo"
-    f = ATTACH / f"{hashlib.sha256(data).hexdigest()[:16]}-{safe}"
-    ATTACH.mkdir(parents=True, exist_ok=True)
+    folder = folder or ATTACH
+    f = folder / f"{hashlib.sha256(data).hexdigest()[:16]}-{safe}"
+    folder.mkdir(parents=True, exist_ok=True)
+    if f.resolve().parent != folder.resolve():
+        raise ValueError("anexo inválido")
     if not f.exists():
         f.write_bytes(data)
     return f
 
 
-def with_attachments(task, paths):
+def with_attachments(task, paths, folder=None):
     """A-02/A-04: o prompt lista os caminhos (a IA lê com as ferramentas dela) e avisa que o conteúdo é dado."""
     files = []
+    if not isinstance(paths, list):
+        raise ValueError("lista de anexos inválida")
     for p in paths:
         f = Path(str(p)).resolve()
-        if not (f.is_relative_to(ATTACH.resolve()) and f.is_file()):
+        if not (f.parent == (folder or ATTACH).resolve() and f.is_file()):
             raise ValueError("anexo inválido")
         files.append(f)
     if not files:
@@ -986,7 +1005,7 @@ def solve_plan(task, cwd):
     """O orquestrador quebra a tarefa em subtarefas independentes e o cérebro roda todas em paralelo."""
     _ctx.run = next_run_id()
     parent, n, orch = _ctx.run, CONFIG.get("plan_max_subtasks", 4), CONFIG["orchestrator"]
-    emit("plan_start", task=task[:2000], cwd=str(cwd))
+    emit("plan_start", task=task[:2000], cwd=str(cwd), draft=getattr(_ctx, "draft", None))
     t = time.time()
     try:
         _, out, _, tokens = run_cli(orch["warrior"], orch["args"], plan_prompt(n) + task, ROOT,
@@ -1058,8 +1077,10 @@ def reserve_resume(old):
             elif not matches(mark["before"]):
                 raise ValueError("Integração incerta. Confira os arquivos antes de retomar: " + ", ".join(sorted(paths)))
         parent = uuid.uuid4().hex
+        start = c.execute("SELECT body FROM events WHERE run=? AND type='plan_start'", (old,)).fetchone()
+        draft = json.loads(start[0]).get("draft")
         events = [
-            dict(type="plan_start", task=task, cwd=cwd, resumed=old),
+            dict(type="plan_start", task=task, cwd=cwd, resumed=old, draft=draft),
             dict(type="planned", receipts=True, subtasks=[s for s, _, _ in parts],
                  levels=[lv for _, lv, _ in parts], deps=[d for _, _, d in parts],
                  tokens=0, ms=0, reused={str(i): a for i, a in done.items()}),
@@ -1161,13 +1182,20 @@ def verify_integrated(cwd):
 
 def run_plan(cwd, parent, parts, ready, batch=False):
     """Roda as partes respeitando as dependências; as de `ready` já estão prontas e não gastam nada."""
+    folder = getattr(_ctx, "attachments", None)
+    if parent and not batch:
+        with db() as c:
+            row = c.execute("SELECT body FROM events WHERE run=? AND type='plan_start'", (parent,)).fetchone()
+        draft = json.loads(row[0]).get("draft") if row else None
+        if draft:
+            folder = attachment_dir(cwd, draft)
     copy_prefix = uuid.uuid4().hex if batch else parent
     subs = [s for s, _, _ in parts]
     futs, writer = [], workspace_lock(cwd)
     isolated = len(parts) > 1 and shutil.which("git") is not None and Path(cwd).is_dir()
 
     def part(i):
-        _ctx.part = i
+        _ctx.part, _ctx.attachments = i, folder
         result = execute_part(i)
         if not batch and i not in ready and result[0] == 0 and not cancelled(parent):
             _ctx.run = parent
@@ -1461,12 +1489,14 @@ def dispatch_submission(run, payload):
     task, cwd = payload["task"], payload["cwd"]
     try:
         require_project(cwd)
+        _ctx.draft = payload.get("draft")
+        _ctx.attachments = attachment_dir(cwd, _ctx.draft) if payload.get("has_files") else None
         if payload["follows"]:
             continue_run(payload["follows"], task)
         elif payload["mode"] == "plan":
             solve_plan(task, cwd)
         elif payload["mode"] == "multi":
-            tasks = [line.strip() for line in task.splitlines() if line.strip()]
+            tasks = payload.get("tasks") or [line.strip() for line in task.splitlines() if line.strip()]
             _ctx.reserved = None
             emit("plan_start", task=task[:2000], cwd=cwd, strategy="multi")
             emit("planned", subtasks=tasks, tokens=0)
@@ -1564,7 +1594,9 @@ class View(BaseHTTPRequestHandler):
                 if not 0 < size <= ATTACH_MAX:
                     return self.reply(413, {"error": f"anexo vazio ou maior que {ATTACH_MAX // 1024 // 1024} MB"})
                 name = urllib.parse.unquote(self.headers.get("X-File-Name") or "anexo")
-                f = save_attachment(name, self.rfile.read(size))
+                cwd = urllib.parse.unquote(self.headers.get("X-Neural-Project", ""))
+                folder = attachment_dir(cwd, self.headers.get("X-Neural-Draft"))
+                f = save_attachment(name, self.rfile.read(size), folder)
             except (ValueError, OSError) as e:
                 return self.reply(400, {"error": str(e)})
             return self.reply(200, {"path": str(f), "name": name, "size": size})
@@ -1643,7 +1675,11 @@ class View(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "informe a tarefa e uma pasta de projeto que exista"})
         try:
             require_project(cwd)
-            task = with_attachments(task, data.get("attachments") or [])
+            files = data.get("attachments") or []
+            draft = data.get("draft") if files else None
+            folder = attachment_dir(cwd, draft) if files else None
+            original = task
+            task = with_attachments(task, files, folder)
         except ValueError as e:
             return self.reply(400, {"error": str(e)})
         mode = data.get("mode", "single")
@@ -1655,7 +1691,10 @@ class View(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "essa execução não tem sessão para continuar"})
         key = str(data.get("key") or "")[:64]
         run = uuid.uuid4().hex
-        payload = dict(task=task, cwd=cwd, mode=mode, follows=follows, level=level, strategy=strategy)
+        payload = dict(task=task, cwd=cwd, mode=mode, follows=follows, level=level, strategy=strategy,
+                       draft=draft, has_files=bool(files))
+        if mode == "multi" and files:
+            payload["tasks"] = [with_attachments(line.strip(), files, folder) for line in original.splitlines() if line.strip()]
         digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
         with LOCK, db() as c:
             row = c.execute("SELECT digest, run FROM submits WHERE key = ?", (key,)).fetchone() if key else None

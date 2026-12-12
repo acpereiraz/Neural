@@ -1308,7 +1308,7 @@ function select(id) {
   if (draftProject !== null) {
     const c = $("chat"), key = draftProject + "|" + (selected || "");
     const top = screenName !== "chat" ? drafts.get(key)?.top : c.scrollHeight - c.scrollTop - c.clientHeight < 80 ? Infinity : c.scrollTop;
-    drafts.set(key, { text: $("msg").value, atts, follow, sendKey, route: $("route").value, top });
+    drafts.set(key, { text: $("msg").value, atts, draftId, follow, sendKey, route: $("route").value, top });
   }
   draftProject = normDir($("cwd").value);
   selected = id; revTab = "diff";
@@ -1317,6 +1317,7 @@ function select(id) {
   $("route").value = draft?.route || "auto";
   if (!$("route").value) $("route").value = "auto";
   $("route").nselRender?.();
+  draftId = draft?.draftId || crypto.randomUUID();
   atts = draft?.atts || []; renderAtts();
   setFollow(runs.get(draft?.follow));
   sendKey = draft?.sendKey || null;
@@ -2057,7 +2058,7 @@ $("wStart").onclick = () => {
 };
 $("welcome").addEventListener("close", () => { pendingFolder = ""; applyTheme(); });
 $("msg").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("composer").requestSubmit(); } });
-let sendKey = null, follow = null, atts = [];
+let sendKey = null, follow = null, atts = [], draftId = crypto.randomUUID();
 // A-01: anexos. Os bytes vão crus para /attach; a tarefa leva só os caminhos (a IA lê com as ferramentas dela).
 const attTokens = a => /\.(png|jpe?g|gif|webp|bmp)$/i.test(a.name) ? 1500 : Math.round(a.size / 4);  // shortcut: imagem ~1,5 mil, resto tamanho/4
 function renderAtts() {
@@ -2067,11 +2068,12 @@ function renderAtts() {
 const uploading = new Set();
 async function addFiles(files) {
   pendingSelect = null;
-  const target = atts, upload = { target };
+  const target = atts, upload = { target }, project = $("cwd").value, draft = draftId;
+  if (!project) { formMsg(t("p_none"), false); return; }
   uploading.add(upload);
   for (const f of files) {
     try {
-      const r = await fetch("/attach", { method: "POST", headers: { "X-Neural-Token": TOKEN, "X-File-Name": encodeURIComponent(f.name || "print.png") }, body: f });
+      const r = await fetch("/attach", { method: "POST", headers: { "X-Neural-Token": TOKEN, "X-Neural-Project": encodeURIComponent(project), "X-Neural-Draft": draft, "X-File-Name": encodeURIComponent(f.name || "print.png") }, body: f });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
       if (!target.some(a => a.path === j.path)) target.push(j);
@@ -2168,13 +2170,13 @@ $("composer").addEventListener("submit", async ev => {
   localStorage.setItem("neural.cwd", cwd);
   $("send").disabled = true;
   sendKey ||= crypto.randomUUID();  // M-07: mesmo envio (duplo clique, retry) = mesma chave; editar o texto gera outra
-  const key = sendKey, origin = atts, draftId = draftProject + "|" + (selected || "");
+  const key = sendKey, origin = atts, draftKey = draftProject + "|" + (selected || "");
   try {
-    const { run_id } = await post("/task", { key, follows: follow, attachments: atts.map(a => a.path), task, cwd, mode, level, strategy });
+    const { run_id } = await post("/task", { key, follows: follow, draft: atts.length ? draftId : null, attachments: atts.map(a => a.path), task, cwd, mode, level, strategy });
     if (atts !== origin) {
-      if (drafts.get(draftId)?.sendKey === key) drafts.delete(draftId);
+      if (drafts.get(draftKey)?.sendKey === key) drafts.delete(draftKey);
     } else if (key === sendKey) {
-      $("msg").value = ""; growMsg(); setFollow(null); atts = []; renderAtts();
+      $("msg").value = ""; growMsg(); setFollow(null); draftId = crypto.randomUUID(); atts = []; renderAtts();
       if (runs.has(run_id)) select(rootOf(runs.get(run_id)).id);
       else pendingSelect = run_id;
       formMsg(t("queued"), true);

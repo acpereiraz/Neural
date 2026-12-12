@@ -210,6 +210,15 @@ class Http(Base):
         r = c.getresponse()
         return r.status, json.loads(r.read() or b"{}")
 
+    def test_attachment_cannot_move_between_drafts_or_projects(self):
+        draft = "a" * 36
+        folder = neural.attachment_dir(self.proj, draft)
+        file = neural.save_attachment("file.txt", b"example", folder)
+        for cwd, token in [(self.proj, "b" * 36), (self.tmp, draft), (self.proj, None)]:
+            with self.assertRaises(ValueError):
+                neural.with_attachments("x", [file], neural.attachment_dir(cwd, token))
+        self.assertIn(str(file), neural.with_attachments("x", [file], folder))
+
     def test_attach_saves_outside_project_dedupes_and_limits(self):
         st, a = self.upload(b"\x89PNG fake")
         self.assertEqual(st, 200)
