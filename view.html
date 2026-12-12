@@ -1147,8 +1147,8 @@ renderer.domElement.addEventListener("pointerup", e => {
 
 // ================= estado das conversas =================
 const runs = new Map();
-let connected = false, evCount = 0, selected = null, screenName = "chat", revTab = "diff", actFilter = false, pendingSelect = false;
-const reviewed = new Set(JSON.parse(localStorage.getItem("neural.reviewed") || "[]"));
+let connected = false, evCount = 0, selected = null, screenName = "chat", revTab = "diff", actFilter = false, pendingSelect = null;
+const isReviewed = root => convOf(root).flatMap(changesOf).every(x => x.after && x.reviewed === x.after);
 const drafts = new Map(), diffs = new Map();
 const shownTask = s => (s || "").split("\n\nARQUIVOS ANEXADOS")[0].split("\n\nPRONTO QUANDO:")[0];  // o que vai só para a IA não aparece
 const firstLine = s => (s || "").trim().split("\n")[0].slice(0, 120) || "—";
@@ -1166,6 +1166,7 @@ function newRun(id, d) {
 const rootOf = r => { while (r.parent && runs.has(r.parent)) r = runs.get(r.parent); return r.thread && runs.has(r.thread) ? runs.get(r.thread) : r; };
 const convOf = root => [root, ...[...runs.values()].filter(x => x.thread === root.id && !x.parent)];
 const familyOf = r => [r, ...r.kids.flatMap(id => runs.has(id) ? familyOf(runs.get(id)) : [])];
+const checksOf = family => family.flatMap(x => x.verify).sort((a, b) => a.ts - b.ts);
 const changesOf = r => familyOf(r).filter(x => x.changes?.length && !x.undone);
 const hasChanges = r => changesOf(r).length > 0;
 function projectRuns() {
@@ -1175,13 +1176,13 @@ function projectRuns() {
 function needsYou(root) {
   const conv = convOf(root), last = conv.at(-1);
   return conv.some(r => familyOf(r).some(x => x.status === "blocked") && r === last)
-    || (last.status !== "run" && conv.some(hasChanges) && !reviewed.has(root.id));
+    || (last.status !== "run" && conv.some(hasChanges) && !isReviewed(root));
 }
 function convState(r) {
   const root = rootOf(r), last = convOf(root).at(-1);
   if (last.status === "run") return { color: "var(--primary)", text: last.steps.at(-1) ? t("cs_working", { a: last.steps.at(-1).agent }) : t("cs_thinking") };
   if (last.status === "blocked") return { color: "var(--warn)", text: t("cs_blocked") };
-  if (convOf(root).some(hasChanges)) return reviewed.has(root.id) ? { color: "var(--ok)", text: t("cs_kept") } : { color: "var(--warn)", text: t("cs_review") };
+  if (convOf(root).some(hasChanges)) return isReviewed(root) ? { color: "var(--ok)", text: t("cs_kept") } : { color: "var(--warn)", text: t("cs_review") };
   if (last.status === "ok") return { color: "var(--ok)", text: t("cs_done") };
   if (NEUTRAL.has(last.status)) return { color: "var(--faint)", text: stName(last.status) };
   return { color: "var(--bad)", text: t("cs_fail") };
@@ -1232,11 +1233,21 @@ function show(name) {
   if (name === "brain") { resize(); routeKey = ""; }
   renderLive();
 }
+let draftProject = null;
 function select(id) {
-  drafts.set(selected || "", $("msg").value);
+  pendingSelect = null;
+  if (draftProject !== null) drafts.set(draftProject + "|" + (selected || ""), { text: $("msg").value, atts, follow, sendKey, route: $("route").value });
+  draftProject = normDir($("cwd").value);
   selected = id; revTab = "diff";
-  $("msg").value = drafts.get(id || "") || ""; growMsg();
-  setFollow(null);
+  const draft = drafts.get(draftProject + "|" + (id || ""));
+  $("msg").value = draft?.text || ""; growMsg();
+  $("route").value = draft?.route || "auto";
+  if (!$("route").value) $("route").value = "auto";
+  $("route").nselRender?.();
+  atts = draft?.atts || []; renderAtts();
+  setFollow(runs.get(draft?.follow));
+  sendKey = draft?.sendKey || null;
+  formMsg("", true);
   show("chat");
   $("chat").scrollTop = $("chat").scrollHeight;
 }
@@ -1360,7 +1371,7 @@ function renderCenter() {
   if (!root) c.innerHTML = `<p class="empty">${esc(t("chat_empty"))}</p>`;
   else {
     const ch = conv.flatMap(changesOf), files = new Set(ch.flatMap(x => x.changes.map(f => f.path)));
-    const ver = conv.flatMap(x => familyOf(x)).flatMap(x => x.verify).at(-1);
+    const ver = checksOf(conv.flatMap(familyOf)).at(-1);
     c.innerHTML = conv.map(turnHtml).join("") + (ch.length ? `<button type="button" class="rcard" id="rcard" aria-expanded="${document.body.classList.contains("review-open")}">`
       + `<span class="rbox"><svg class="ic"><use href="#i-file"/></svg></span><span><b>${esc(t("rc_title"))}</b>`
       + `<span class="sub">${esc(t(files.size === 1 ? "files_1" : "files_n", { n: files.size }))}${ver ? " · " + esc(testsLine(ver)) : ""}</span></span>`
@@ -1421,12 +1432,10 @@ function hl(code, ext) {
 }
 function diffHtml(text, rev) {
   if (!text.trim()) return `<p class="empty">${esc(t("diff_none"))}</p>`;
-  let rows = 0;
   return text.split(/^diff --git /m).filter(Boolean).map(part => {
     const lines = part.split("\n"), path = (lines[0].match(/ b\/(.+)$/) || [, lines[0]])[1], ext = (path.split(".").pop() || "").toLowerCase();
     let o = 0, n = 0, body = "", started = false;
     for (const l of lines.slice(1)) {
-      if (++rows > 5000) break;
       const h = l.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
       if (h) { o = +h[1]; n = +h[2]; if (started) body += `<div class="dl hunk"><span class="ln">⋯</span><span class="sg"></span><span class="cd"></span></div>`; started = true; continue; }
       if (!started) { if (/^Binary files/.test(l)) body += `<div class="dl hunk"><span class="ln"></span><span class="sg"></span><span class="cd">${esc(t("diff_binary"))}</span></div>`; continue; }
@@ -1445,7 +1454,7 @@ async function loadDiff(list) {
   diffs.set(key, null);
   try {
     const parts = await Promise.all(list.map(x => x.demoDiff != null ? x.demoDiff : post("/diff", { run: x.id }).then(j => j.diff)));
-    diffs.set(key, parts.join("\n"));
+    diffs.set(key, parts);
   } catch (err) { diffs.set(key, ""); formMsg(err.message, false); }
   if (screenName === "chat") renderReview();
   return diffs.get(key);
@@ -1479,13 +1488,13 @@ function renderReview() {
     if (!ch.length) h = `<p class="empty">${esc(t(conv.some(x => familyOf(x).some(y => y.undone)) ? "rev_undone" : conv.at(-1).status === "run" ? "rev_waiting" : "rev_nochange"))}</p>`;
     else {
       const key = ch.map(x => x.id + x.after).join(","), text = diffs.get(key);
-      const ver = fam.flatMap(x => x.verify).at(-1);
-      h = (text == null ? `<p class="empty">${esc(t("loading"))}</p>` : diffHtml(text, (ch.at(-1).after || "").slice(0, 7)))
+      const ver = checksOf(fam).at(-1);
+      h = (text == null ? `<p class="empty">${esc(t("loading"))}</p>` : text ? text.map((part, i) => diffHtml(part, (ch[i].after || "").slice(0, 7))).join("") : esc(t("offline")))
         + (ver ? `<ul class="checks">${testRows(ver)}</ul>` : "");
       if (!diffs.has(key)) loadDiff(ch);
     }
   } else if (revTab === "tests") {
-    const vs = fam.flatMap(x => x.verify), base = fam.find(x => x.baseline)?.baseline;
+    const vs = checksOf(fam), base = fam.find(x => x.baseline)?.baseline;
     if (!vs.length && !base) h = `<p class="empty">${esc(t("tests_none"))}</p>`;
     else h = `<p class="cmd">${esc((vs[0] || base).cmd)}</p><ul class="checks">`
       + (base ? check(base.ok ? "ok" : "fail", esc(t("tests_base")), `<small>${esc(t(base.ok ? "tests_pass" : "tests_failing"))}</small>`) : "")
@@ -1502,14 +1511,25 @@ function renderReview() {
   }
   $("p-rev").innerHTML = h;
   const ch = root ? conv.flatMap(changesOf) : [], busy = conv.at(-1)?.status === "run";
+  const revisions = ch.map(x => ({ run: x.id, after: x.after }));
+  const ready = diffs.get(ch.map(x => x.id + x.after).join(","))?.length;
   const stopId = busy && root && !conv.at(-1).demo ? conv.at(-1).id : null;
   $("ractions").innerHTML = (stopId ? `<button type="button" class="btn" id="stopBtn" title="${esc(t("stop_title"))}">${esc(t("stop"))}</button>` : "")
-    + (ch.length && !busy ? `<button type="button" class="btn primary" id="keepBtn" ${reviewed.has(root.id) ? "disabled" : ""}>${esc(t(reviewed.has(root.id) ? "cs_kept" : "keep"))}</button>`
+    + (ch.length && !busy ? `<button type="button" class="btn primary" id="keepBtn" data-revisions="${esc(JSON.stringify(revisions))}" ${!ready || isReviewed(root) ? "disabled" : ""}>${esc(t(isReviewed(root) ? "cs_kept" : "keep"))}</button>`
       + `<button type="button" class="btn" id="adjustBtn">${esc(t("adjust"))}</button>` : "");
 }
 $("ractions").addEventListener("click", async e => {
   const root = runs.get(selected); if (!root) return;
-  if (e.target.closest("#keepBtn")) { reviewed.add(root.id); localStorage.setItem("neural.reviewed", JSON.stringify([...reviewed].slice(-500))); renderLive(); }
+  const keep = e.target.closest("#keepBtn");
+  if (keep) {
+    keep.disabled = true;
+    const revisions = JSON.parse(keep.dataset.revisions);
+    try {
+      if (!root.demo) await post("/review", { revisions });
+      for (const { run, after } of revisions) if (runs.has(run)) runs.get(run).reviewed = after;
+      renderLive();
+    } catch (err) { keep.disabled = false; formMsg(err.message, false); }
+  }
   if (e.target.closest("#adjustBtn")) {
     const last = convOf(root).at(-1), cont = familyOf(last).findLast(x => x.session);
     if (cont) setFollow(cont);
@@ -1695,7 +1715,7 @@ function refreshStats(now) {
 
 // ================= eventos do Neural =================
 function claim(r, e) {  // a conversa recém-enviada abre sozinha
-  if (pendingSelect && !e.parent && !e.demo && !r.thread && Date.now() / 1000 - e.ts < 30) { pendingSelect = false; select(r.id); }
+  if (pendingSelect === r.id) select(rootOf(r).id);
 }
 function onEvent(e) {
   if (!e.demo) evCount++;
@@ -1711,16 +1731,22 @@ function onEvent(e) {
     case "classify_start": nodes.orch.work.set(e.run, 1); break;
     case "classified": nodes.orch.work.delete(e.run); if (r) { r.level = e.level; r.cached = e.cached; } break;
     case "action": if (r) r.doing = `${e.tool} ${e.target || ""}`.trim(); break;  // S-01: o que a IA está fazendo agora
+    case "reviewed": if (r) r.reviewed = e.after; break;
     case "changes": if (r) { r.changes = e.files; r.after = e.after; if (e.diff != null) r.demoDiff = e.diff; } break;
     case "undone": if (r) r.undone = true; break;
     case "merge": if (r) (r.merges ||= {})[e.part] = { files: e.files || [], conflicts: e.conflicts || [], ts: e.ts }; break;  // G-03
     case "merged": if (r?.merges?.[e.part]) Object.assign(r.merges[e.part], { fixed: e.ok, left: e.left || [] }); break;
     case "verify_baseline": if (r) r.baseline = { ok: e.ok, cmd: e.cmd }; break;
-    case "verify": if (r) r.verify.push({ ok: e.ok, cmd: e.cmd, log: e.log, agent: r.steps.at(-1)?.agent }); break;
+    case "verify": if (r) {
+      const step = e.integrated ? null : r.steps.findLast(s => s.status !== "skip" && (e.attempt == null || s.attempt === e.attempt));
+      const check = { ...e, agent: step?.agent || (e.integrated ? baseName(r.cwd) : "") };
+      r.verify.push(check);
+      if (step) step.verify = check;
+    } break;
     case "skip": if (r) r.steps.push({ agent: e.agent, level: e.level, warrior: e.warrior, status: "skip", ts: e.ts }); break;
     case "dispatch":
       nodes[e.level].work.set(e.run, 1);
-      if (r) { r.doing = ""; r.steps.push({ agent: e.agent, level: e.level, warrior: e.warrior, status: "run", ts: e.ts, role: e.role }); }
+      if (r) { r.doing = ""; r.steps.push({ attempt: e.attempt, agent: e.agent, level: e.level, warrior: e.warrior, status: "run", ts: e.ts, role: e.role }); }
       break;
     case "result": {
       const n = nodes[e.level];
@@ -1767,6 +1793,9 @@ function fillProjects(pick) {
   $("cwd").innerHTML = list.map(p => `<option value="${esc(p.path)}" title="${esc(p.path)}" ${p.path === cur ? "selected" : ""}>${esc(baseName(p.path))}</option>`).join("");
   if (list.length && !list.some(p => p.path === cur)) $("cwd").value = list[0].path;
   $("projDel").disabled = !list.length; $("cwd").nselRender?.(); if (view === "projects" && $("settings").open) setView("projects");
+  const dir = normDir($("cwd").value);
+  if (draftProject === null) draftProject = dir;
+  else if (dir !== draftProject) select(null);
   updateWelcomeFolder(); renderLive();
 }
 function updateWelcomeFolder() {
@@ -1899,16 +1928,22 @@ function renderAtts() {
   $("atts").innerHTML = atts.map((a, i) => `<span class="att" title="${esc(a.name)}"><span>${esc(a.name)}</span><small>${compact(a.size)}B</small><button type="button" data-att="${i}" aria-label="${esc(t("att_remove"))}">×</button></span>`).join("");
   sendKey = null; showEstimate();
 }
+const uploading = new Set();
 async function addFiles(files) {
+  pendingSelect = null;
+  const target = atts, upload = { target };
+  uploading.add(upload);
   for (const f of files) {
     try {
       const r = await fetch("/attach", { method: "POST", headers: { "X-Neural-Token": TOKEN, "X-File-Name": encodeURIComponent(f.name || "print.png") }, body: f });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
-      if (!atts.some(a => a.path === j.path)) atts.push(j);
-    } catch (err) { formMsg(`${f.name}: ${err.message}`, false); }
+      if (!target.some(a => a.path === j.path)) target.push(j);
+    } catch (err) { if (target === atts) formMsg(`${f.name}: ${err.message}`, false); }
   }
-  renderAtts();
+  uploading.delete(upload);
+  if (target === atts) renderAtts();
+  else for (const draft of drafts.values()) if (draft.atts === target) draft.sendKey = null;
 }
 $("attBtn").onclick = () => $("attFile").click();
 $("attFile").onchange = e => { addFiles([...e.target.files]); e.target.value = ""; };
@@ -1924,7 +1959,7 @@ function setFollow(r) {
 $("followX").onclick = () => setFollow(null);
 function growMsg() { const m = $("msg"); m.style.height = "auto"; const h = Math.min(m.scrollHeight, 220); m.style.height = h + "px"; m.style.overflowY = h >= 220 ? "auto" : "hidden"; if (h < 220) m.scrollTop = 0; }
 $("msg").addEventListener("input", growMsg);
-["input", "change"].forEach(k => $("composer").addEventListener(k, () => { sendKey = null; }));
+["input", "change"].forEach(k => $("composer").addEventListener(k, () => { sendKey = pendingSelect = null; }));
 // ================= seletor custom (sem menu flutuante do sistema) =================
 const EFFORTS = ["low", "medium", "high", "extra"];
 const closeMenus = () => document.querySelectorAll(".nsel[data-open]").forEach(w => w._close());
@@ -1991,16 +2026,24 @@ function fillRoute() {
 $("composer").addEventListener("submit", async ev => {
   ev.preventDefault();
   const task = $("msg").value.trim(), cwd = $("cwd").value, { mode, strategy, level } = choice();
-  if (!task) return;
+  if (!task || $("send").disabled) return;
+  if ([...uploading].some(u => u.target === atts)) { formMsg(t("loading"), false); return; }
   if (!cwd) { formMsg(t("p_none"), false); return; }
   localStorage.setItem("neural.cwd", cwd);
   $("send").disabled = true;
   sendKey ||= crypto.randomUUID();  // M-07: mesmo envio (duplo clique, retry) = mesma chave; editar o texto gera outra
+  const key = sendKey, origin = atts, draftId = draftProject + "|" + (selected || "");
   try {
-    await post("/task", { key: sendKey, follows: follow, attachments: atts.map(a => a.path), task, cwd, mode, level, strategy });
-    if (!follow) pendingSelect = true;
-    $("msg").value = ""; growMsg(); drafts.delete(selected || ""); sendKey = null; setFollow(null); atts = []; renderAtts(); formMsg(t("queued"), true);
-  } catch (err) { formMsg(err instanceof TypeError ? t("offline") : err.message, false); }
+    const { run_id } = await post("/task", { key, follows: follow, attachments: atts.map(a => a.path), task, cwd, mode, level, strategy });
+    if (atts !== origin) {
+      if (drafts.get(draftId)?.sendKey === key) drafts.delete(draftId);
+    } else if (key === sendKey) {
+      $("msg").value = ""; growMsg(); setFollow(null); atts = []; renderAtts();
+      if (runs.has(run_id)) select(rootOf(runs.get(run_id)).id);
+      else pendingSelect = run_id;
+      formMsg(t("queued"), true);
+    }
+  } catch (err) { if (atts === origin) formMsg(err instanceof TypeError ? t("offline") : err.message, false); }
   $("send").disabled = false;
 });
 let estTimer = null;
@@ -2277,7 +2320,7 @@ $("demo").onclick = () => {
     [13800, () => ev("result", { attempt: 3, ...w(8), status: "ok", ms: 5000, tokens: 12600 })],
     [14000, () => ev("run_end", { status: "ok", attempts: 3, final_level: 8, tokens: 44700, ms: 14000, answer: t("demo_answer") })],
   ].forEach(([ms, f]) => setTimeout(f, ms));
-  pendingSelect = false; setTimeout(() => select(A), 50);
+  pendingSelect = null; setTimeout(() => select(A), 50);
 };
 
 fetch("/config").then(r => r.json()).then(applyConfig).catch(() => {});
