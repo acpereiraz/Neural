@@ -141,6 +141,35 @@ class Http(Base):
             prefs.write_text(json.dumps({"roots": [[p, p]]}))
             self.assertEqual(self.post({"task": "x", "cwd": p}), 202)
 
+    def test_project_rotation_and_queue_cancel_survive_restart(self):
+        scheduler = neural.SubmissionQueue(1)
+        started, release, finished = threading.Event(), threading.Event(), threading.Event()
+        seen = []
+        def dispatch(run, payload):
+            seen.append(run)
+            started.set()
+            release.wait(10)
+            if run == "second":
+                finished.set()
+        with mock.patch.object(neural, "dispatch_submission", dispatch):
+            scheduler.submit("first", {"cwd": str(self.proj)})
+            try:
+                self.assertTrue(started.wait(5))
+                scheduler.submit("second", {"cwd": str(self.proj)})
+                scheduler.submit("other", {"cwd": str(self.tmp)})
+                with mock.patch.object(neural, "SUBMISSIONS", scheduler):
+                    _, raw = self.req("POST", "/task", {"task": "x", "cwd": str(self.proj)})
+                    queued = json.loads(raw)["run_id"]
+                    self.addCleanup(neural.CANCELLED.discard, queued)
+                    self.req("POST", "/cancel", {"run": queued})
+                    self.assertEqual(neural.run_snapshot(queued)["state"], "cancelled")
+                    with neural.db() as conn:
+                        self.assertEqual(conn.execute("SELECT count(*) FROM queued").fetchone()[0], 0)
+            finally:
+                release.set()
+            self.assertTrue(finished.wait(5))
+            self.assertEqual(seen, ["first", "other", "second"])
+
     def test_receipt_identifies_the_queued_run_across_retries(self):
         request = {"task": "x", "cwd": str(self.proj), "key": "unique"}
         first, retry = [json.loads(self.req("POST", "/task", request)[1]) for _ in range(2)]

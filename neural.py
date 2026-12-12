@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -374,14 +374,28 @@ def kill_tree(p):
 
 def cancel(run):
     """Para a execução e as filhas dela agora; as que ainda estão na fila nem começam."""
-    CANCELLED.add(run)  # shortcut: o conjunto só cresce (um id por clique em Parar); limpar se virar serviço de longa duração
+    CANCELLED.add(run)
+    with LOCK, db() as c:
+        if c.execute("DELETE FROM queued WHERE run=?", (run,)).rowcount:
+            end = dict(v=1, run=run, type="run_end", status="cancelled", ts=time.time(),
+                       attempts=0, final_level=None, tokens=0, answer="", ms=0)
+            c.execute("INSERT INTO events(run,type,body) VALUES (?,?,?)", (run, "run_end", json.dumps(end)))
     victims = [p for r, p in list(PROCS.items()) if cancelled(r)]
     for p in victims:
         kill_tree(p)
     return len(victims)
 
 
+CLI_SLOTS = {name: threading.BoundedSemaphore(spec.get("max_parallel", CONFIG.get("max_parallel", 3)))
+             for name, spec in CONFIG["warriors"].items()}
+
+
 def run_cli(warrior, args, prompt, cwd, timeout, mode=None):
+    with waiting(CLI_SLOTS[warrior], "provider") if warrior in CLI_SLOTS else contextlib.nullcontext():
+        return invoke_cli(warrior, args, prompt, cwd, timeout, mode)
+
+
+def invoke_cli(warrior, args, prompt, cwd, timeout, mode=None):
     spec = CONFIG["warriors"][warrior]
     cmd = spec["cmd"]
     _ctx.cached = 0
@@ -394,7 +408,7 @@ def run_cli(warrior, args, prompt, cwd, timeout, mode=None):
     as_arg = "{prompt}" in cmd
     resume = getattr(_ctx, "resume", None)  # C-01: continuar a sessão anterior, só no mesmo CLI
     extra = [a.replace("{session}", resume[1]) for a in spec.get("resume", [])] if resume and resume[0] == warrior else []
-    mode = mode or CONFIG.get("permission", "edits")
+    mode = mode or getattr(_ctx, "permission", None) or CONFIG.get("permission", "edits")
     perm = spec.get("permissions", {}).get(mode)
     if not perm and (mode == "plan" or "permissions" in spec):
         raise ValueError(f"{warrior} não declara suporte ao modo {mode}")
@@ -837,7 +851,8 @@ def _solve(task, cwd, level, parent, verify=None):
     first = need = level  # need: nível que a tarefa exigiu; pulos por cota/crash não contam
     handoff, attempt, spent, t0 = "", 0, 0, time.time()
     work = getattr(_ctx, "workdir", None) or cwd
-    mode, budget = CONFIG.get("permission", "edits"), CONFIG.get("prompt_max_chars", 0)
+    mode = getattr(_ctx, "permission", None) or CONFIG.get("permission", "edits")
+    budget = CONFIG.get("prompt_max_chars", 0)
     context, rules = project_map(task, work), skills_block()
     # Linha de base: testes que já falhavam antes não podem mandar a tarefa até o Opus. 0 tokens.
     if verify:
@@ -1201,6 +1216,7 @@ def verify_integrated(cwd):
 
 def run_plan(cwd, parent, parts, ready, batch=False):
     """Roda as partes respeitando as dependências; as de `ready` já estão prontas e não gastam nada."""
+    permission = getattr(_ctx, "permission", None)
     folder = getattr(_ctx, "attachments", None)
     if parent and not batch:
         with db() as c:
@@ -1214,7 +1230,7 @@ def run_plan(cwd, parent, parts, ready, batch=False):
     isolated = len(parts) > 1 and shutil.which("git") is not None and Path(cwd).is_dir()
 
     def part(i):
-        _ctx.part, _ctx.attachments = i, folder
+        _ctx.part, _ctx.attachments, _ctx.permission = i, folder, permission
         result = execute_part(i)
         if not batch and i not in ready and result[0] == 0 and not cancelled(parent):
             _ctx.run = parent
@@ -1494,6 +1510,8 @@ def check_structure(cfg):
     good = good and isinstance(O, dict) and O.get("warrior") in W and isinstance(O.get("args", []), list)
     if not good:
         raise ValueError("estrutura inválida em warriors, tiers ou orchestrator (3 tiers de 3 agentes)")
+    if any(type(w.get("max_parallel", 1)) is not int or w.get("max_parallel", 1) < 1 for w in W.values()):
+        raise ValueError("max_parallel por IA precisa ser um inteiro positivo")
     if cfg.get("prompt_max_chars", 0) < 0:
         raise ValueError("prompt_max_chars precisa ser positivo ou zero")
     if cfg.get("permission", "edits") not in PERMISSIONS:
@@ -1531,9 +1549,53 @@ def install_skill(name, url):
     return {"ok": True, "installed": name, "tokens": len(skill_text(name)) // 4}
 
 
+class SubmissionQueue:
+    """Um pedido ativo por projeto, com rodízio entre projetos e paralelismo dentro de cada plano."""
+    def __init__(self, limit):
+        self.limit = limit
+        self.lock = threading.Lock()
+        self.pending, self.active = {}, set()
+
+    def submit(self, run, payload):
+        key = os.path.normcase(str(Path(payload["cwd"]).resolve()))
+        with self.lock:
+            self.pending.setdefault(key, deque()).append((run, payload))
+            self.start_next()
+
+    def start_next(self):
+        while len(self.active) < self.limit:
+            key = next((k for k in self.pending if k not in self.active), None)
+            if key is None:
+                return
+            requests = self.pending.pop(key)
+            run, payload = requests.popleft()
+            if requests:
+                self.pending[key] = requests
+            if cancelled(run):
+                continue
+            self.active.add(key)
+            threading.Thread(target=self.execute, args=(key, run, payload), daemon=True).start()
+
+    def execute(self, key, run, payload):
+        try:
+            dispatch_submission(run, payload)
+        finally:
+            with self.lock:
+                self.active.remove(key)
+                if key in self.pending:
+                    self.pending[key] = self.pending.pop(key)
+                self.start_next()
+
+
+SUBMISSIONS = SubmissionQueue(CONFIG.get("max_parallel", 3))
+
+
 def dispatch_submission(run, payload):
     """O primeiro evento da execução confirma a retirada do pedido da fila."""
+    if cancelled(run):
+        return
     _ctx.reserved = _ctx.run = run
+    _ctx.permission = payload.get("permission")
     task, cwd = payload["task"], payload["cwd"]
     try:
         require_project(cwd)
@@ -1552,13 +1614,16 @@ def dispatch_submission(run, payload):
             ok = all(code == 0 for code, _ in results) and not cancelled(run)
             if ok and len(tasks) > 1:
                 ok = verify_integrated(cwd)
-            emit("plan_end", status="ok" if ok else "partial",
+            emit("plan_end", status="cancelled" if cancelled(run) else "ok" if ok else "partial",
                  subtasks=len(tasks), answer="")
         else:
             solve_strategy(task, cwd, payload["level"], payload["strategy"])
     except Exception as exc:
         _ctx.run = run
-        emit("run_end", status="error", answer=str(exc), tokens=0, attempts=0, ms=0)
+        if any(e["type"] == "plan_start" for e in read_events(run)):
+            emit("plan_end", status="error", answer=str(exc), subtasks=0)
+        else:
+            emit("run_end", status="error", answer=str(exc), tokens=0, attempts=0, ms=0)
 
 
 class View(BaseHTTPRequestHandler):
@@ -1764,7 +1829,7 @@ class View(BaseHTTPRequestHandler):
         key = str(data.get("key") or "")[:64]
         run = uuid.uuid4().hex
         payload = dict(task=task, cwd=cwd, mode=mode, follows=follows, level=level, strategy=strategy,
-                       draft=draft, has_files=bool(files))
+                       draft=draft, has_files=bool(files), permission=CONFIG.get("permission", "edits"))
         if mode == "multi" and files:
             payload["tasks"] = [with_attachments(line.strip(), files, folder) for line in original.splitlines() if line.strip()]
         digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
@@ -1785,7 +1850,7 @@ class View(BaseHTTPRequestHandler):
                 return self.reply(409, {"error": "envio anterior sem execução identificável"})
             return self.reply(200, {"ok": True, "mode": mode, "duplicate": True, "run_id": row[1],
                                     "state": state["state"], "revision": state["revision"]})
-        threading.Thread(target=dispatch_submission, args=(run, payload), daemon=True).start()
+        SUBMISSIONS.submit(run, payload)
         return self.reply(202, {"ok": True, "mode": mode, "run_id": run, "state": "queued", "revision": None, "duplicate": False})
 
 
@@ -1813,9 +1878,9 @@ def serve(port):
     close_orphans()
     httpd = Server(("127.0.0.1", port), View)
     with db() as c:
-        queued = c.execute("SELECT run, payload FROM queued").fetchall()
+        queued = c.execute("SELECT run, payload FROM queued ORDER BY rowid").fetchall()
     for run, payload in queued:
-        threading.Thread(target=dispatch_submission, args=(run, json.loads(payload)), daemon=True).start()
+        SUBMISSIONS.submit(run, json.loads(payload))
     port = httpd.server_port  # --port 0: o sistema escolhe uma porta livre (o app usa assim)
     print(f"Live view em http://127.0.0.1:{port}  (Ctrl+C para sair)")
     print(f"NEURAL_PORT={port}", flush=True)  # o app lê esta linha para saber onde abrir
