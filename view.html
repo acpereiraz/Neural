@@ -267,6 +267,9 @@
   #brainScreen { grid-template-columns:minmax(0,1fr) var(--agentw-u, var(--agentw)); position:relative; }
   #brainMain { position:relative; min-width:0; min-height:0; overflow:hidden; background:#0d0e12; color-scheme:dark; color:#f1f1f4; }
   #scene { position:absolute; inset:0; }
+  #scene.agent-list { display:flex; flex-direction:column; gap:8px; overflow:auto; padding:64px 12%; }
+  #scene.agent-list button { flex:none; justify-content:flex-start; gap:10px; }
+  #scene.agent-list button[aria-pressed=true] { outline:1px solid var(--primary); }
   #scene canvas { display:block; cursor:grab; }
   /* vinheta: escurece as bordas para o olho pousar na malha e nos agentes (acima da cena, abaixo do cabeçalho) */
   .vignette { position:absolute; inset:0; z-index:1; pointer-events:none;
@@ -921,28 +924,45 @@ const stName = s => t("st_" + s) === "st_" + s ? s : t("st_" + s);
 // ================= cena: malha neural com o percurso da execução (TDD-V2 §8, Figura 2) =================
 const $ = id => document.getElementById(id);
 const host = $("scene");
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-host.appendChild(renderer.domElement);
-const labels = new CSS2DRenderer();
-Object.assign(labels.domElement.style, { position: "absolute", top: 0, left: 0, pointerEvents: "none" });
-host.appendChild(labels.domElement);
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x000000, 0.013);
 const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
 camera.position.set(0, 18, 26);
-const controls = new OrbitControls(camera, renderer.domElement);
-Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, enablePan: false, minDistance: 18, maxDistance: 40,
-  minPolarAngle: 0.65, maxPolarAngle: 1.15, minAzimuthAngle: -0.6, maxAzimuthAngle: 0.6 });
-controls.target.set(0, 0, -0.5);
-const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.45, 0.32);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
+let renderer, labels, controls, composer, bloom;
+function useList() {
+  renderer = null;
+  host.replaceChildren();
+  host.classList.add("agent-list");
+  updateBrain();
+}
+function initRenderer() {
+  if (renderer !== undefined) return;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    host.appendChild(renderer.domElement);
+    labels = new CSS2DRenderer();
+    Object.assign(labels.domElement.style, { position: "absolute", top: 0, left: 0, pointerEvents: "none" });
+    host.appendChild(labels.domElement);
+    controls = new OrbitControls(camera, renderer.domElement);
+    Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, enablePan: false, minDistance: 18, maxDistance: 40,
+      minPolarAngle: 0.65, maxPolarAngle: 1.15, minAzimuthAngle: -0.6, maxAzimuthAngle: 0.6 });
+    controls.target.set(0, 0, -0.5);
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.45, 0.32);
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+    bindPointer();
+    renderer.domElement.addEventListener("webglcontextlost", useList, { once: true });
+  } catch (error) {
+    console.warn(error);
+    useList();
+  }
+}
 function resize() {
   const w = host.clientWidth, h = host.clientHeight;
-  if (!w || !h) return;  // vista escondida: redimensiona quando voltar
+  if (!renderer || !w || !h) return;  // vista escondida: redimensiona quando voltar
   renderer.setSize(w, h); labels.setSize(w, h); composer.setSize(w, h); bloom.setSize(w, h);
   camera.aspect = w / h; camera.zoom = Math.min(1, camera.aspect / 1.6);  // área estreita: afasta, a malha cabe inteira
   camera.updateProjectionMatrix();
@@ -1044,9 +1064,8 @@ makeNode("orch");
 for (let L = 1; L <= 9; L++) makeNode(L);
 
 // percurso: tubo iluminado com setas na ordem das passagens de trabalho
-let routeKey = "", routeObjs = [], routeCurve = null, runner = null, arrows = [];
+let routeKey = "", routeObjs = [], trails = [];
 function buildRoute(ids, colors) {
-  routeObjs.forEach(o => { scene.remove(o); o.geometry?.dispose(); }); routeObjs = []; routeCurve = null;
   if (ids.length < 2) return;
   const pts = [];
   ids.forEach((id, k) => {
@@ -1055,7 +1074,7 @@ function buildRoute(ids, colors) {
       for (const u of [0.3, 0.55, 0.8]) { const m = a.clone().lerp(p, u); m.y = ground(m.x, m.z) + 0.32 + 0.25 * Math.sin(Math.PI * u); pts.push(m); } }
     pts.push(p);
   });
-  routeCurve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
+  const routeCurve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
   const segs = 260, radial = 8;
   for (const [rad, opacity] of [[0.045, 0.95], [0.15, 0.16]]) {
     const geo = new THREE.TubeGeometry(routeCurve, segs, rad, radial), n = geo.attributes.position.count, cols = new Float32Array(n * 3);
@@ -1068,14 +1087,15 @@ function buildRoute(ids, colors) {
     const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial(additive({ vertexColors: true, opacity })));
     scene.add(m); routeObjs.push(m);
   }
-  arrows = [];
+  const arrows = [];
   for (let k = 1; k < ids.length; k++) {  // ponta de seta plana; o giro na tela é refeito a cada quadro (setas seguem a câmera)
     const u = (k - 1 + 0.62) / (ids.length - 1);
     const a = new THREE.Sprite(new THREE.SpriteMaterial({ map: ARROW, transparent: true, depthWrite: false, depthTest: false }));
     a.position.copy(routeCurve.getPointAt(u)); a.scale.setScalar(0.85); a.userData.u = u;
     scene.add(a); routeObjs.push(a); arrows.push(a);
   }
-  runner = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color: 0xffffff })));
+  const runner = new THREE.Sprite(new THREE.SpriteMaterial(additive({ map: GLOW, color: 0xffffff })));
+  trails.push({ routeCurve, runner, arrows });
   runner.scale.setScalar(0.9); scene.add(runner); routeObjs.push(runner);
 }
 
@@ -1091,21 +1111,42 @@ function brainRun() {
 }
 function routeOf(r) {
   if (!r) return [];
-  const steps = r.plan ? r.kids.map(id => runs.get(id)).filter(Boolean).flatMap(k => k.steps) : r.steps;
+  const owners = r.plan ? r.kids.map(id => runs.get(id)).filter(Boolean) : [r];
   const out = [{ id: "orch", status: r.level || r.plan ? "ok" : r.status === "run" ? "run" : "ok" }];
-  for (const s of steps) {
-    if (s.status === "skip") continue;
-    if (out.at(-1).id === s.level) out.at(-1).status = s.status; else out.push({ id: s.level, status: s.status, step: s });
+  for (const owner of owners) for (const step of owner.steps) {
+    if (step.status === "skip") continue;
+    const node = { id: step.level, status: step.status, owner, step };
+    if (out.at(-1).id === node.id && out.at(-1).owner === owner) out.pop();
+    out.push(node);
   }
   return out;
 }
 function updateBrain() {
   const r = brainRun(), route = routeOf(r), on = new Map(route.map((x, i) => [x.id, { ...x, i }]));
   const colorOf = x => new THREE.Color(x.id === "orch" ? ORCH : ST_COLOR[x.status] ?? 0xd070ff);
-  const key = route.map(x => x.id + ":" + x.status).join(">") + (brainAll ? "|all" : "");
-  if (key !== routeKey) {
+  const key = route.map(x => (x.owner?.id || "") + ":" + x.id + ":" + x.status).join(">") + (brainAll ? "|all" : "");
+  if (renderer && key !== routeKey) {
     routeKey = key;
-    buildRoute(route.map(x => x.id), route.map(colorOf));
+    for (const o of routeObjs) {
+      scene.remove(o);
+      if (o.isMesh) o.geometry.dispose();
+      o.material.dispose();
+    }
+    routeObjs = []; trails = [];
+    // Cada parte tem seu próprio percurso. Partes paralelas não passam o trabalho entre si.
+    const paths = new Map();
+    for (const x of route.slice(1)) {
+      if (!paths.has(x.owner)) paths.set(x.owner, [route[0]]);
+      paths.get(x.owner).push(x);
+    }
+    for (const [owner, path] of paths) {
+      const deps = r.deps?.[owner.part] || [];
+      const parents = deps.length ? deps.map(i => route.findLast(x => x.owner?.part === i)).filter(Boolean) : [path[0]];
+      for (const source of parents) {
+        const branch = source.id === path[1].id ? path.slice(1) : [source, ...path.slice(1)];
+        buildRoute(branch.map(x => x.id), branch.map(colorOf));
+      }
+    }
     paintGround([...route.map(x => [...SPOT[x.id], colorOf(x), 3.4, 1.1]),
                  ...(brainAll ? Object.keys(SPOT).filter(id => !on.has(id === "orch" ? id : +id)).map(id => [...SPOT[id], C(id === "orch" ? ORCH : TIER_COLOR[warriorOf(+id)]), 3.2, 0.45]) : [])]);
   }
@@ -1121,6 +1162,7 @@ function updateBrain() {
     const meta = n.id === "orch" ? `Gemini · ${t("level")} 1–9` : `${AI[warrior]} · ${t("level")} ${L}`;
     const st = x ? t("bs_" + (x.status === "run" && n.id !== "orch" && r?.strategy && x.step?.role === "review" ? "review" : x.status)) : brainAll ? t("bs_idle") : "";
     const icon = x?.status === "escalate" ? ` <span class="up-i">↑</span>` : x?.status === "ok" && n.id !== "orch" ? ` <svg class="ok-i"><use href="#i-checkc"/></svg>` : "";
+    n.el.hidden = !lit;
     n.el.className = "nlabel" + (x || brainAll ? "" : " dim");
     n.el.innerHTML = x || brainAll ? nodeLabelHtml(agentName(L), meta, st, hexCss(c), icon)
       : nodeLabelHtml(agentName(L), `${AI[warrior]} · ${t("bs_free")}`, "", "", "");
@@ -1128,6 +1170,20 @@ function updateBrain() {
   const st = r ? convState(r) : null;
   $("brainCrumb").textContent = r ? `${projLabel() || "—"} / ${firstLine(r.task)}` : t("brain_none");
   $("brainDot").style.setProperty("--c", st ? st.color : "var(--faint)");
+  if (renderer === null) {
+    const focus = host.contains(document.activeElement) ? document.activeElement.dataset.node : null;
+    const ids = brainAll ? ["orch", ...Object.keys(nodes).filter(id => id !== "orch").map(Number)] : [...on.keys()];
+    host.replaceChildren(...ids.map(id => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn"; b.dataset.node = id;
+      b.setAttribute("aria-pressed", String(selAgent === id));
+      b.textContent = agentName(id) + " · " + t("bs_" + nodes[id].show);
+      b.onclick = () => { selAgent = id; updateBrain(); };
+      return b;
+    }));
+    if (focus) [...host.children].find(b => b.dataset.node === focus)?.focus();
+    if (!ids.length) host.textContent = t("brain_none");
+  }
   renderAgent(r, route);
 }
 // clique num nó (sem arrastar) seleciona o agente no inspetor
@@ -1136,14 +1192,16 @@ let down = null;
 const nodeUnder = e => { const b = renderer.domElement.getBoundingClientRect();
   ptr.set((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1);
   ray.setFromCamera(ptr, camera); return ray.intersectObjects(pickables)[0]; };
-renderer.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; renderer.domElement.style.cursor = "grabbing"; });
-renderer.domElement.addEventListener("pointermove", e => { if (!e.buttons) renderer.domElement.style.cursor = nodeUnder(e) ? "pointer" : "grab"; });
-renderer.domElement.addEventListener("pointerup", e => {
-  const d = down; down = null; renderer.domElement.style.cursor = nodeUnder(e) ? "pointer" : "grab";
-  if (!d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 5) return;
-  const hit = nodeUnder(e);
-  if (hit) { selAgent = hit.object.userData.id; updateBrain(); }
-});
+function bindPointer() {
+  renderer.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; renderer.domElement.style.cursor = "grabbing"; });
+  renderer.domElement.addEventListener("pointermove", e => { if (!e.buttons) renderer.domElement.style.cursor = nodeUnder(e) ? "pointer" : "grab"; });
+  renderer.domElement.addEventListener("pointerup", e => {
+    const d = down; down = null; renderer.domElement.style.cursor = nodeUnder(e) ? "pointer" : "grab";
+    if (!d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 5) return;
+    const hit = nodeUnder(e);
+    if (hit) { selAgent = hit.object.userData.id; updateBrain(); }
+  });
+}
 
 // ================= estado das conversas =================
 const runs = new Map();
@@ -1155,7 +1213,7 @@ const firstLine = s => (s || "").trim().split("\n")[0].slice(0, 120) || "—";
 const NEUTRAL = new Set(["cancelled", "interrupted"]);  // parou por pedido ou reinício: não é erro
 const normDir = p => (p || "").replace(/[\\/]+$/, "").replace(/\//g, "\\").toLowerCase();
 function newRun(id, d) {
-  const r = { id, task: shownTask(d.task), parent: d.parent || null, status: "run", steps: [], level: null, tokens: 0, kids: [],
+  const r = { id, part: d.part, task: shownTask(d.task), parent: d.parent || null, status: "run", steps: [], level: null, tokens: 0, kids: [],
               strategy: d.strategy || null, ts: d.ts, cwd: d.cwd || "", demo: !!d.demo, verify: [] };
   if (d.follows && runs.has(d.follows)) r.thread = rootOf(runs.get(d.follows)).id;  // "Pedir ajuste" continua a mesma conversa
   runs.set(id, r);
@@ -1227,16 +1285,24 @@ function renderNav() {
   loadBranch();
 }
 function show(name) {
+  if (name === "brain" && screenName === "chat") {
+    const c = $("chat"), key = draftProject + "|" + (selected || "");
+    drafts.set(key, { ...drafts.get(key), top: c.scrollTop });
+  }
   screenName = name;
   $("chatScreen").hidden = name !== "chat"; $("brainScreen").hidden = name !== "brain";
   document.body.classList.remove("nav-open");
-  if (name === "brain") { resize(); routeKey = ""; }
+  if (name === "brain") { initRenderer(); resize(); routeKey = ""; }
   renderLive();
 }
-let draftProject = null;
+let draftProject = null, restoreTop = null;
 function select(id) {
   pendingSelect = null;
-  if (draftProject !== null) drafts.set(draftProject + "|" + (selected || ""), { text: $("msg").value, atts, follow, sendKey, route: $("route").value });
+  if (draftProject !== null) {
+    const c = $("chat"), key = draftProject + "|" + (selected || "");
+    const top = screenName !== "chat" ? drafts.get(key)?.top : c.scrollHeight - c.scrollTop - c.clientHeight < 80 ? Infinity : c.scrollTop;
+    drafts.set(key, { text: $("msg").value, atts, follow, sendKey, route: $("route").value, top });
+  }
   draftProject = normDir($("cwd").value);
   selected = id; revTab = "diff";
   const draft = drafts.get(draftProject + "|" + (id || ""));
@@ -1249,7 +1315,7 @@ function select(id) {
   sendKey = draft?.sendKey || null;
   formMsg("", true);
   show("chat");
-  $("chat").scrollTop = $("chat").scrollHeight;
+  restoreTop = draft?.top ?? Infinity;
 }
 $("runs").addEventListener("click", e => { const b = e.target.closest("[data-sel]"); if (b) select(b.dataset.sel); });
 $("newTask").onclick = () => { select(null); $("msg").focus(); };
@@ -1381,7 +1447,8 @@ function renderCenter() {
       a.insertAdjacentHTML("beforeend", `<button type="button" class="more" data-more="${esc(a.dataset.run)}">${esc(t("md_more"))}</button>`);
     }
   }
-  c.scrollTop = atEnd ? c.scrollHeight : top;  // quem rolou para ler não é puxado pelo streaming
+  c.scrollTop = restoreTop === Infinity ? c.scrollHeight : restoreTop ?? (atEnd ? c.scrollHeight : top);
+  restoreTop = null;  // quem rolou para ler não é puxado pelo streaming
 }
 $("chat").addEventListener("click", e => {
   const m = e.target.closest("[data-more]"); if (m) { runs.get(m.dataset.more).expanded = true; renderCenter(); return; }
@@ -1430,22 +1497,38 @@ function hl(code, ext) {
   }
   return out + esc(code.slice(at));
 }
-function diffHtml(text, rev) {
+const diffPages = new Map();
+$("p-rev").addEventListener("click", e => {
+  const b = e.target.closest("[data-page]");
+  if (!b) return;
+  diffPages.set(b.dataset.file, Number(b.dataset.page));
+  renderReview();
+  const current = [...$("p-rev").querySelectorAll(".dfile")].find(el => el.dataset.file === b.dataset.file);
+  current?.scrollIntoView({ block: "start" });
+  current?.querySelector("button:enabled")?.focus({ preventScroll: true });
+});
+function diffHtml(text, rev, run) {
   if (!text.trim()) return `<p class="empty">${esc(t("diff_none"))}</p>`;
-  return text.split(/^diff --git /m).filter(Boolean).map(part => {
+  return text.split(/^diff --git /m).filter(Boolean).map((part, index) => {
     const lines = part.split("\n"), path = (lines[0].match(/ b\/(.+)$/) || [, lines[0]])[1], ext = (path.split(".").pop() || "").toLowerCase();
     let o = 0, n = 0, body = "", started = false;
-    for (const l of lines.slice(1)) {
+    const file = run + ":" + rev + ":" + index, page = diffPages.get(file) || 0, size = 500;
+    const pages = Math.ceil((lines.length - 1) / size);
+    const pager = pages > 1 ? `<button class="btn" data-file="${esc(file)}" data-page="${page - 1}" ${page ? "" : "disabled"}>←</button>
+      ${page + 1}/${pages}<button class="btn" data-file="${esc(file)}" data-page="${page + 1}" ${page + 1 < pages ? "" : "disabled"}>→</button>` : "";
+    for (let i = 1; i < lines.length && i <= (page + 1) * size; i++) {
+      const l = lines[i];
       const h = l.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
-      if (h) { o = +h[1]; n = +h[2]; if (started) body += `<div class="dl hunk"><span class="ln">⋯</span><span class="sg"></span><span class="cd"></span></div>`; started = true; continue; }
+      if (h) { o = +h[1]; n = +h[2]; if (started && i > page * size) body += `<div class="dl hunk"><span class="ln">⋯</span><span class="sg"></span><span class="cd"></span></div>`; started = true; continue; }
       if (!started) { if (/^Binary files/.test(l)) body += `<div class="dl hunk"><span class="ln"></span><span class="sg"></span><span class="cd">${esc(t("diff_binary"))}</span></div>`; continue; }
       if (l.startsWith("\\")) continue;
+      if (i <= page * size) { if (l.startsWith("+") || l.startsWith(" ")) n++; continue; }
       const sign = l[0], code = l.slice(1);
       if (sign === "+") body += `<div class="dl add"><span class="ln">${n++}</span><span class="sg">+</span><span class="cd">${hl(code, ext)}</span></div>`;
       else if (sign === "-") body += `<div class="dl del"><span class="ln">${o++}</span><span class="sg">−</span><span class="cd">${hl(code, ext)}</span></div>`;
       else if (sign === " ") { body += `<div class="dl"><span class="ln">${n++}</span><span class="sg"></span><span class="cd">${hl(code, ext)}</span></div>`; o++; }
     }
-    return `<div class="dfile"><svg class="ic"><use href="#i-file"/></svg><b title="${esc(path)}">${esc(path)}</b>${rev ? `<span class="rev">rev-${esc(rev)}</span>` : ""}</div><div class="code">${body}</div>`;
+    return `<div class="dfile" data-file="${esc(file)}"><svg class="ic"><use href="#i-file"/></svg><b title="${esc(path)}">${esc(path)}</b>${pager}${rev ? `<span class="rev">rev-${esc(rev)}</span>` : ""}</div><div class="code">${body}</div>`;
   }).join("");
 }
 async function loadDiff(list) {
@@ -1489,7 +1572,7 @@ function renderReview() {
     else {
       const key = ch.map(x => x.id + x.after).join(","), text = diffs.get(key);
       const ver = checksOf(fam).at(-1);
-      h = (text == null ? `<p class="empty">${esc(t("loading"))}</p>` : text ? text.map((part, i) => diffHtml(part, (ch[i].after || "").slice(0, 7))).join("") : esc(t("offline")))
+      h = (text == null ? `<p class="empty">${esc(t("loading"))}</p>` : text ? text.map((part, i) => diffHtml(part, (ch[i].after || "").slice(0, 7), ch[i].id)).join("") : esc(t("offline")))
         + (ver ? `<ul class="checks">${testRows(ver)}</ul>` : "");
       if (!diffs.has(key)) loadDiff(ch);
     }
@@ -1545,11 +1628,15 @@ $("ractions").addEventListener("click", async e => {
 function renderAgent(r, route) {
   const id = selAgent, n = id != null ? nodes[id] : null;
   if (!n) { $("agent").innerHTML = `<p class="empty">${esc(t("brain_none"))}</p>`; return; }
-  const i = route.findIndex(x => x.id === id), x = route[i], w = warriorOf(id), c = hexCss(n.color);
-  const stTxt = x ? t("bs_" + x.status) : t("bs_idle"), prev = i > 0 ? route[i - 1].id : null;
-  const ch = r ? changesOf(r) : [], file = ch[0]?.changes[0]?.path, ver = r ? familyOf(r).flatMap(y => y.verify).at(-1) : null;
-  const s = x?.step;
+  const i = route.findLastIndex(x => x.id === id), x = route[i], w = warriorOf(id), c = hexCss(n.color);
+  const stTxt = x ? t("bs_" + x.status) : t("bs_idle");
+  const deps = r?.deps?.[x?.owner?.part] || [];
+  const prev = i <= 0 ? null : route[i - 1].owner === x.owner ? route[i - 1].id : deps.length ? null : "orch";
+  const s = x?.step, owner = x?.owner;
+  const ch = owner ? changesOf(owner) : [], ver = s?.verify;
+  const file = ch[0]?.changes.find(f => f.path === s?.file || owner.steps.length === 1)?.path;
   let h = `<div class="ah">${providerIcon(w)}<span>${esc(agentName(id))}</span></div><span class="pill" style="--c:${c}"><i></i>${esc(stTxt[0].toUpperCase() + stTxt.slice(1))}</span><hr>`;
+  if (deps.length) h += `<div class="arow"><span>${esc(t("plan_after", { n: deps.map(i => i + 1).join(", ") }))}</span></div>`;
   if (prev != null) h += `<div class="arow"><svg class="ic"><use href="#i-recv"/></svg><span>${esc(t("ag_from"))} <b>${esc(agentName(prev))}</b></span></div><hr>`;
   if (x && file) h += `<button type="button" class="chip" data-open="diff"><svg class="ic"><use href="#i-file"/></svg><span>${esc(file)}</span></button>`;
   if (x && ver) h += `<div class="arow ${ver.ok ? "ok" : "fail"}"><svg class="ic"><use href="#i-${ver.ok ? "check" : "xc"}"/></svg><span>${esc(testsLine(ver))}</span></div>`;
@@ -1730,7 +1817,11 @@ function onEvent(e) {
     case "task": r = newRun(e.run, e); claim(r, e); break;
     case "classify_start": nodes.orch.work.set(e.run, 1); break;
     case "classified": nodes.orch.work.delete(e.run); if (r) { r.level = e.level; r.cached = e.cached; } break;
-    case "action": if (r) r.doing = `${e.tool} ${e.target || ""}`.trim(); break;  // S-01: o que a IA está fazendo agora
+    case "action": if (r) {
+      const step = r.steps.at(-1);
+      if (step && e.target) step.file = e.target;
+      r.doing = `${e.tool} ${e.target || ""}`.trim();
+    } break;  // S-01: o que a IA está fazendo agora
     case "reviewed": if (r) r.reviewed = e.after; break;
     case "changes": if (r) { r.changes = e.files; r.after = e.after; if (e.diff != null) r.demoDiff = e.diff; } break;
     case "undone": if (r) r.undone = true; break;
@@ -2341,7 +2432,7 @@ else checkClis();
 const clock = new THREE.Clock();
 function frame() {
   requestAnimationFrame(frame);
-  if (screenName !== "brain" || $("welcome").open || document.hidden) return;  // fora do Cérebro a GPU descansa (vista leve)
+  if (!renderer || screenName !== "brain" || $("welcome").open || document.hidden) return;  // fora do Cérebro a GPU descansa (vista leve)
   const tt = clock.getElapsedTime();
   if (!reduce) {
     for (let k = 0; k < VN; k++) gpos[k * 3 + 1] = baseY[k] + 0.09 * Math.sin(tt * 0.55 + gpos[k * 3] * 0.33 + gpos[k * 3 + 2] * 0.21);
@@ -2356,13 +2447,13 @@ function frame() {
       n.ring.scale.setScalar(0.62 + 0.03 * Math.sin(ph)); n.ring.material.opacity = 0.85 + 0.15 * Math.sin(ph);
     }
   }
-  if (routeCurve && runner) {
+  for (const { routeCurve, runner, arrows } of trails) {
     runner.position.copy(routeCurve.getPointAt(reduce ? 1 : (tt * 0.12) % 1));
     if (!reduce) { const p = 0.85 + 0.15 * Math.sin(tt * 3.4); runner.scale.setScalar(0.9 * p + 0.1); runner.material.opacity = p; }
-  }
-  for (const a of arrows) {
-    const p = a.position.clone().project(camera), q = routeCurve.getPointAt(Math.min(1, a.userData.u + 0.01)).project(camera);
-    a.material.rotation = Math.atan2((q.y - p.y) / camera.aspect, q.x - p.x);
+    for (const a of arrows) {
+      const p = a.position.clone().project(camera), q = routeCurve.getPointAt(Math.min(1, a.userData.u + 0.01)).project(camera);
+      a.material.rotation = Math.atan2((q.y - p.y) / camera.aspect, q.x - p.x);
+    }
   }
   controls.update();
   composer.render();
