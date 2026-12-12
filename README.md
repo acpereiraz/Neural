@@ -261,7 +261,7 @@ curl -fsSL https://claude.ai/install.sh | bash
 ### 3. Clonar e conferir
 
 ```bash
-git clone https://github.com/<seu-usuario>/neural
+git clone https://github.com/acpereiraz/neural
 cd neural
 python neural.py --doctor
 ```
