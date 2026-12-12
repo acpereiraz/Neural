@@ -93,6 +93,12 @@ class Http(Base):
     def post(self, body, **kw):
         return self.req("POST", "/task", body, **kw)[0]
 
+    def test_cooldown_clear_unpauses_one_ai(self):
+        neural.update_state(lambda s: s.setdefault("cooldown", {}).update(claude=time.time() + 600, gemini=time.time() + 600))
+        self.assertEqual(self.req("POST", "/cooldown/clear", {"warrior": "claude"})[0], 200)
+        self.assertEqual(set(neural.load_state()["cooldown"]), {"gemini"})
+        self.assertEqual(self.req("POST", "/cooldown/clear", {"warrior": "nada"})[0], 400)
+
     def test_branch_reads_git_head(self):
         (self.proj / ".git").mkdir()
         (self.proj / ".git" / "HEAD").write_text("ref: refs/heads/main\n")

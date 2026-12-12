@@ -1052,7 +1052,9 @@ def check_clis():
                 text, rc = "sem resposta em 60s", -1
             # e-mail mascarado: não vaza a conta em print de tela ou issue
             row.update(found=True, ok=not (rc != 0 or re.search(spec.get("bad", r"$^"), text)),
-                       detail=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<e-mail>", text)[:160])
+                       detail=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<e-mail>", text)[:160], version=cli_version(name))
+        until = load_state().get("cooldown", {}).get(name, 0)
+        row["cooldown"] = until if until > time.time() else 0  # Conexões: "sem cota até HH:MM" e o botão Tentar agora
         out.append(row)
     return out
 
@@ -1342,6 +1344,12 @@ class View(BaseHTTPRequestHandler):
                 return self.reply(200, undo(str(data.get("run", ""))))
             if self.path == "/branch":  # cabeçalho: branch do projeto ativo
                 return self.reply(200, {"branch": branch_of(str(data.get("cwd", "")))})
+            if self.path == "/cooldown/clear":  # Conexões: tentar de novo uma IA pausada por cota
+                w = str(data.get("warrior", ""))
+                if w not in CONFIG["warriors"]:
+                    raise ValueError("IA desconhecida")
+                update_state(lambda s: s.get("cooldown", {}).pop(w, None))
+                return self.reply(200, {"ok": True})
             if self.path == "/diff":
                 return self.reply(200, {"diff": diff_of(str(data.get("run", "")))})
             if self.path == "/resume":
