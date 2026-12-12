@@ -1,5 +1,5 @@
 // Neural: janela do app. O core (neural.py) roda por baixo, só em 127.0.0.1, e a janela mostra a página dele.
-const { app, BrowserWindow, dialog, ipcMain, shell, Notification } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, shell, Notification, screen } = require("electron");
 const { spawn, execFile } = require("node:child_process");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -8,6 +8,8 @@ const SMOKE = process.argv.includes("--smoke"); // npm run smoke: abre, tira um 
 const CORE_DIR = app.isPackaged ? path.join(process.resourcesPath, "core") : path.join(__dirname, "..");
 let core = null, win = null, quitting = false, port = 0;
 
+// o teste usa dados próprios: roda com o app aberto e não mexe nos seus projetos
+if (SMOKE) app.setPath("userData", path.join(app.getPath("temp"), "neural-smoke-data"));
 if (!app.requestSingleInstanceLock()) app.quit(); // abrir de novo foca a janela que já existe
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
@@ -41,8 +43,9 @@ function startCore() {
 function openWindow() {
   const url = `http://127.0.0.1:${port}/`;
   if (win) return win.loadURL(url);
+  const { width: sw, height: sh } = screen.getPrimaryDisplay().workAreaSize;
   win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 960, minHeight: 600, show: false,
+    width: Math.min(1440, sw), height: Math.min(900, sh), minWidth: 960, minHeight: 600, show: false,
     backgroundColor: "#131418", title: "Neural",
     icon: app.isPackaged ? undefined : path.join(__dirname, "..", "build", "icon.png"),  // empacotado: o ícone vem do .exe
     titleBarStyle: "hidden", // a página desenha a barra; os botões do Windows continuam nativos (Snap funciona)

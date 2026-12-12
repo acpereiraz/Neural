@@ -349,7 +349,8 @@ def run_cli(warrior, args, prompt, cwd, timeout):
     as_arg = "{prompt}" in cmd
     resume = getattr(_ctx, "resume", None)  # C-01: continuar a sessão anterior, só no mesmo CLI
     extra = [a.replace("{session}", resume[1]) for a in spec.get("resume", [])] if resume and resume[0] == warrior else []
-    argv = [exe, *(prompt if a == "{prompt}" else str(ATTACH) if a == "{attach}" else a for a in cmd[1:]), *args, *extra]
+    perm = spec.get("permissions", {}).get(CONFIG.get("permission", "edits"), [])  # o que a IA pode fazer sem perguntar
+    argv = [exe, *(prompt if a == "{prompt}" else str(ATTACH) if a == "{attach}" else a for a in cmd[1:]), *perm, *args, *extra]
     if "{attach}" in cmd:
         ATTACH.mkdir(parents=True, exist_ok=True)  # o claude recusa --add-dir de pasta que não existe
     run = getattr(_ctx, "run", "")
@@ -699,7 +700,8 @@ def _solve(task, cwd, level, parent, verify=None):
         print(f"[{tier['name']} {level} / {agent['name']}] trabalhando...", file=sys.stderr)
         t = time.time()
         try:
-            rc, out, err, tokens = run_cli(tier["warrior"], agent["args"], rules + context + WORKER_RULE + task + handoff,
+            eff = CONFIG["warriors"][tier["warrior"]].get("effort", {}).get(agent.get("effort"), [])
+            rc, out, err, tokens = run_cli(tier["warrior"], agent["args"] + eff, rules + context + WORKER_RULE + task + handoff,
                                            cwd,
                                            CONFIG["timeout_seconds"])
             status = status_of(rc, out, err)
@@ -1082,6 +1084,9 @@ def save_config(data):
     return {"ok": True, "config": CONFIG}
 
 
+PERMISSIONS = ("plan", "edits", "auto", "bypass")  # Planejamento, Aceitar edições, Automático, Ignorar permissões
+
+
 def check_structure(cfg):
     """Um tiers/warriors quebrado gravado pela página travaria todas as execuções, até depois de reiniciar."""
     W, T, O = cfg.get("warriors"), cfg.get("tiers"), cfg.get("orchestrator")
@@ -1094,6 +1099,8 @@ def check_structure(cfg):
     good = good and isinstance(O, dict) and O.get("warrior") in W and isinstance(O.get("args", []), list)
     if not good:
         raise ValueError("estrutura inválida em warriors, tiers ou orchestrator (3 tiers de 3 agentes)")
+    if cfg.get("permission", "edits") not in PERMISSIONS:
+        raise ValueError(f"permission precisa ser um de: {', '.join(PERMISSIONS)}")
     for k in ("max_parallel", "timeout_seconds", "classify_timeout_seconds", "plan_max_subtasks"):
         if cfg.get(k, 1) < 1:
             raise ValueError(f"{k} precisa ser pelo menos 1")

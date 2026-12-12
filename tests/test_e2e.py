@@ -65,6 +65,21 @@ class E2E(unittest.TestCase):
                 self.assertEqual(self.run_solve(f"tarefa {n}"), (0, "feito"))
                 self.assertEqual(self.dispatched(), [want])
 
+    def test_effort_args_reach_cli(self):
+        self.setup_fakes()
+        self.cfg["warriors"]["chatgpt"]["effort"] = {"extra": ["-c", "model_reasoning_effort=xhigh"]}
+        self.cfg["tiers"][1]["agents"][1]["effort"] = "extra"  # Sol
+        self.assertEqual(self.run_solve("tarefa", level=5), (0, "feito"))
+        self.assertIn("model_reasoning_effort=xhigh", self.calls("worker")[0]["args"])
+
+    def test_permission_mode_args_reach_cli(self):
+        self.setup_fakes()
+        self.cfg["warriors"]["chatgpt"]["permissions"] = {"edits": ["-s", "workspace-write"], "bypass": ["--yolo"]}
+        self.cfg["permission"] = "bypass"
+        self.assertEqual(self.run_solve("tarefa", level=5), (0, "feito"))
+        self.assertIn("--yolo", self.calls("worker")[0]["args"])
+        self.assertNotIn("workspace-write", self.calls("worker")[0]["args"])
+
     def test_classification_cache_skips_second_call(self):
         self.setup_fakes(gemini=(OK, lvl(2)))
         self.run_solve("Mesma  Tarefa")

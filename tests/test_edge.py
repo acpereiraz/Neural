@@ -313,6 +313,10 @@ class Edge(Base):
             neural.save_config({"max_parallel": True})
         self.assertFalse(neural.LOCAL.exists())
 
+    def test_save_config_rejects_unknown_permission(self):
+        with self.assertRaises(ValueError):
+            neural.save_config({"permission": "tudo"})
+
     def test_save_config_valid_writes_local_and_reloads(self):
         before = neural.CONFIG["timeout_seconds"]
         neural.save_config({"timeout_seconds": before + 7})

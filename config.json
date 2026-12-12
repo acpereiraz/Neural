@@ -7,8 +7,6 @@
         "stream-json",
         "--output-format",
         "stream-json",
-        "--mode",
-        "accept-edits",
         "--disable-slash-commands",
         "--add-dir",
         "{attach}"
@@ -28,14 +26,24 @@
       "resume": [
         "--conversation",
         "{session}"
-      ]
+      ],
+      "permissions": {
+        "plan": ["--mode", "plan"],
+        "edits": ["--mode", "accept-edits"],
+        "auto": ["--mode", "accept-edits"],
+        "bypass": ["--mode", "accept-edits", "--dangerously-skip-permissions"]
+      },
+      "effort": {
+        "low": ["--effort", "low"],
+        "medium": ["--effort", "medium"],
+        "high": ["--effort", "high"],
+        "extra": ["--effort", "max"]
+      }
     },
     "chatgpt": {
       "cmd": [
         "codex",
         "exec",
-        "-s",
-        "workspace-write",
         "--skip-git-repo-check",
         "--json"
       ],
@@ -54,14 +62,24 @@
         "resume",
         "{session}",
         "-"
-      ]
+      ],
+      "permissions": {
+        "plan": ["-s", "read-only"],
+        "edits": ["-s", "workspace-write"],
+        "auto": ["--approve-for-me"],
+        "bypass": ["--dangerously-bypass-approvals-and-sandbox"]
+      },
+      "effort": {
+        "low": ["-c", "model_reasoning_effort=low"],
+        "medium": ["-c", "model_reasoning_effort=medium"],
+        "high": ["-c", "model_reasoning_effort=high"],
+        "extra": ["-c", "model_reasoning_effort=xhigh"]
+      }
     },
     "claude": {
       "cmd": [
         "claude",
         "-p",
-        "--permission-mode",
-        "acceptEdits",
         "--strict-mcp-config",
         "--output-format",
         "stream-json",
@@ -90,9 +108,22 @@
       "resume": [
         "--resume",
         "{session}"
-      ]
+      ],
+      "permissions": {
+        "plan": ["--permission-mode", "plan"],
+        "edits": ["--permission-mode", "acceptEdits"],
+        "auto": ["--permission-mode", "auto"],
+        "bypass": ["--permission-mode", "bypassPermissions"]
+      },
+      "effort": {
+        "low": ["--effort", "low"],
+        "medium": ["--effort", "medium"],
+        "high": ["--effort", "high"],
+        "extra": ["--effort", "max"]
+      }
     }
   },
+  "permission": "edits",
   "orchestrator": {
     "warrior": "gemini",
     "args": [
@@ -194,6 +225,7 @@
       "agents": [
         {
           "name": "Hydrogen",
+          "effort": "low",
           "args": [
             "--model",
             "gemini-4-hydrogen-low"
@@ -201,6 +233,7 @@
         },
         {
           "name": "Carbon",
+          "effort": "medium",
           "args": [
             "--model",
             "gemini-4-carbon-medium"
@@ -208,6 +241,7 @@
         },
         {
           "name": "Neon",
+          "effort": "high",
           "args": [
             "--model",
             "gemini-4-neon-high"
@@ -221,29 +255,26 @@
       "agents": [
         {
           "name": "Terra",
+          "effort": "low",
           "args": [
             "-m",
-            "gpt-6.1-terra",
-            "-c",
-            "model_reasoning_effort=low"
+            "gpt-6.1-terra"
           ]
         },
         {
           "name": "Sol",
+          "effort": "medium",
           "args": [
             "-m",
-            "gpt-6.2-sol",
-            "-c",
-            "model_reasoning_effort=medium"
+            "gpt-6.2-sol"
           ]
         },
         {
           "name": "Astra",
+          "effort": "high",
           "args": [
             "-m",
-            "gpt-6.2-astra",
-            "-c",
-            "model_reasoning_effort=high"
+            "gpt-6.2-astra"
           ]
         }
       ]
@@ -254,6 +285,7 @@
       "agents": [
         {
           "name": "Haiku",
+          "effort": "low",
           "args": [
             "--model",
             "haiku"
@@ -261,6 +293,7 @@
         },
         {
           "name": "Sonnet",
+          "effort": "medium",
           "args": [
             "--model",
             "sonnet"
@@ -268,6 +301,7 @@
         },
         {
           "name": "Opus",
+          "effort": "high",
           "args": [
             "--model",
             "opus"
