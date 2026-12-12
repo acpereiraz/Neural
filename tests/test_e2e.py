@@ -358,6 +358,16 @@ class E2E(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual([v["ok"] for v in self.evs("verify")], [False] * 4)  # aba Testes: um resultado por tentativa
 
+    def test_new_failure_is_detected_even_when_baseline_is_red(self):
+        self.setup_fakes(gemini=(OK, lvl(1)))
+        with mock.patch.object(neural, "verify_ok", side_effect=[
+                (False, "FAILED old.py::test_a"), (False, "FAILED old.py::test_a\nFAILED new.py::test_b"),
+                (True, "")]):
+            code, _ = self.run_verify("pytest")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.evs("verify")[0]["regressions"], ["new.py::test_b"])
+        self.assertEqual(self.evs("result")[0]["status"], "unverified")
+
     def test_verify_already_failing_before_does_not_escalate(self):
         self.setup_fakes(gemini=(OK, lvl(1)))
         code, _ = self.run_verify(f'"{sys.executable}" -c "raise SystemExit(1)"')

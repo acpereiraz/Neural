@@ -131,6 +131,23 @@ class Http(Base):
         self.assertEqual(self.post({**body, "key": "k2"}), 202)  # "rodar de novo" é outra chave
         self.assertEqual(self.mocks["solve_strategy"].call_count, 2)
 
+    def test_receipt_identifies_the_queued_run_across_retries(self):
+        request = {"task": "x", "cwd": str(self.proj), "key": "unique"}
+        first, retry = [json.loads(self.req("POST", "/task", request)[1]) for _ in range(2)]
+        self.assertEqual(first["run_id"], retry["run_id"])
+        with neural.db() as conn:
+            self.assertEqual(conn.execute("SELECT run FROM queued").fetchall(), [(first["run_id"],)])
+
+    def test_review_rejects_an_obsolete_revision(self):
+        neural._ctx.run = "patch"
+        neural.emit("changes", after="abc")
+        data = {"revisions": [{"run": "patch", "after": "abc"}]}
+        self.assertEqual(self.req("POST", "/review", data)[0], 200)
+        self.assertEqual(self.req("POST", "/review", data)[0], 200)
+        self.assertEqual(sum(e["type"] == "reviewed" for e in neural.read_events()), 1)
+        neural.emit("undone")
+        self.assertEqual(self.req("POST", "/review", data)[0], 409)
+
     def test_events_resume_after_last_event_id(self):
         neural.emit("a")
         neural.emit("b")

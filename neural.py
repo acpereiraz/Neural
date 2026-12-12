@@ -95,7 +95,10 @@ def init_db(c):
     c.executescript("""
         CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT, type TEXT, body TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS events_run ON events(run);
+        CREATE TABLE IF NOT EXISTS queued (run TEXT PRIMARY KEY, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS submits (key TEXT PRIMARY KEY, digest TEXT NOT NULL, ts REAL NOT NULL);""")
+    if "run" not in {row[1] for row in c.execute("PRAGMA table_info(submits)")}:
+        c.execute("ALTER TABLE submits ADD COLUMN run TEXT")
     if EVENTS.exists() and not c.execute("SELECT 1 FROM events LIMIT 1").fetchone():
         rows = []
         with EVENTS.open(encoding="utf-8", errors="replace") as f:
@@ -114,6 +117,8 @@ def init_db(c):
 def emit(kind, **data):
     e = {"v": 1, "ts": time.time(), "run": getattr(_ctx, "run", ""), "type": kind, **data}
     with LOCK, db() as c:
+        if kind in ("task", "plan_start", "run_end"):
+            c.execute("DELETE FROM queued WHERE run = ?", (e["run"],))
         c.execute("INSERT INTO events(run, type, body) VALUES (?, ?, ?)",
                   (e["run"], kind, json.dumps(e, ensure_ascii=False)))
 
@@ -575,7 +580,7 @@ def run_changes(run):
 
 def diff_of(run):
     cwd, ch, _ = run_changes(run)
-    return git(cwd, "diff", "--no-renames", ch["before"], ch["after"])[:300_000]
+    return git(cwd, "diff", "--no-renames", ch["before"], ch["after"])
 
 
 def undo(run):
@@ -642,9 +647,15 @@ def solve(task, cwd, level=None, parent=None, verify=None):
         return solve_locked(task, cwd, level, parent, verify)
 
 
+def next_run_id():
+    reserved = getattr(_ctx, "reserved", None)
+    _ctx.reserved = None
+    return reserved or uuid.uuid4().hex
+
+
 def solve_locked(task, cwd, level, parent, verify):
     with waiting(SLOTS, "queue"):  # no máximo max_parallel execuções ao mesmo tempo; as outras esperam na fila
-        _ctx.run = run = uuid.uuid4().hex[:8]
+        _ctx.run = run = next_run_id()
         PARENTS[run] = parent
         work = getattr(_ctx, "workdir", None) or cwd  # parte de plano: a cópia dela
         before = snapshot(work)
@@ -681,6 +692,11 @@ def branch_of(cwd):
     return head.removeprefix("ref: refs/heads/") if head.startswith("ref: ") else head[:7]
 
 
+def failed_tests(log):
+    """Identidades dos casos reportados por pytest e unittest."""
+    return set(re.findall(r"^(?:FAILED |ERROR |FAIL: |ERROR: )(.+?)(?: - .*|$)", log, re.M))
+
+
 def verify_ok(cmd, cwd):
     """Roda o comando de verificação do projeto (ex.: os testes). 0 tokens: um 'ok' falso não passa."""
     try:
@@ -688,11 +704,11 @@ def verify_ok(cmd, cwd):
                            errors="replace", timeout=CONFIG["timeout_seconds"], env=clean_env())
     except subprocess.TimeoutExpired:
         return False, f"a verificação '{cmd}' passou do tempo"
-    return p.returncode == 0, (p.stdout + "\n" + p.stderr).strip()[-500:]
+    return p.returncode == 0, (p.stdout + "\n" + p.stderr).strip()
 
 
 def _solve(task, cwd, level, parent, verify=None):
-    emit("task", task=task[:2000], cwd=str(cwd), parent=parent, follows=getattr(_ctx, "follows", None))
+    emit("task", task=task[:2000], cwd=str(cwd), parent=parent, part=getattr(_ctx, "part", None), follows=getattr(_ctx, "follows", None))
     verify = verify if verify is not None else CONFIG.get("verify_cmd", "")
     classified = level is None
     if classified:
@@ -702,9 +718,9 @@ def _solve(task, cwd, level, parent, verify=None):
     work = getattr(_ctx, "workdir", None) or cwd
     context, rules = project_map(task, work), skills_block()
     # Linha de base: testes que já falhavam antes não podem mandar a tarefa até o Opus. 0 tokens.
-    base_ok = verify_ok(verify, work)[0] if verify else True
     if verify:
-        emit("verify_baseline", ok=base_ok, cmd=verify)
+        base_ok, baseline = verify_ok(verify, work)
+        emit("verify_baseline", ok=base_ok, cmd=verify, failures=sorted(failed_tests(baseline)))
     while True:
         if cancelled(_ctx.run):
             raise Cancelled
@@ -733,9 +749,11 @@ def _solve(task, cwd, level, parent, verify=None):
             if status == "ok" and verify:
                 passed, log = verify_ok(verify, work)
                 _ctx.verified = passed
-                emit("verify", ok=passed, cmd=verify, log=log[-3000:], attempt=attempt)  # aba Testes da revisão
-                if not passed and base_ok:  # quebrou o que passava antes: culpa desta tentativa
-                    status, out = "unverified", f"A verificação '{verify}' falhou:\n{log}"
+                regressions = failed_tests(log) - failed_tests(baseline)
+                emit("verify", ok=passed, cmd=verify, log=log[-3000:], attempt=attempt,
+                     regressions=sorted(regressions), inconclusive=not passed and not base_ok and not failed_tests(log))
+                if not passed and (base_ok or regressions):  # quebrou o que passava antes: culpa desta tentativa
+                    status, out = "unverified", f"A verificação '{verify}' falhou:\n{log[-3000:]}"
         except subprocess.TimeoutExpired:
             # o str() da exceção traz o argv, que no agy é o prompt inteiro: não serve de motivo
             rc, out, err, tokens, status = -1, f"Estourou o tempo de {CONFIG['timeout_seconds']} s.", "", None, "timeout"
@@ -839,7 +857,7 @@ def solve_strategy(task, cwd, level=None, name=None):
     first = steps[0]
     if len(steps) == 1 and not first.get("role") and "levels" not in first:
         return solve(task, cwd, level or lv_of(first.get("level")))
-    _ctx.run = parent = uuid.uuid4().hex[:8]
+    _ctx.run = parent = next_run_id()
     emit("plan_start", task=task[:2000], cwd=str(cwd), strategy=name)
     emit("planned", subtasks=[s.get("name") or f"Etapa {i}" for i, s in enumerate(steps, 1)], strategy=name, tokens=0)
     prev, code, base, verified = "", 0, level, False
@@ -873,7 +891,7 @@ def solve_strategy(task, cwd, level=None, name=None):
 
 def solve_plan(task, cwd):
     """O orquestrador quebra a tarefa em subtarefas independentes e o cérebro roda todas em paralelo."""
-    _ctx.run = uuid.uuid4().hex[:8]
+    _ctx.run = next_run_id()
     parent, n, orch = _ctx.run, CONFIG.get("plan_max_subtasks", 4), CONFIG["orchestrator"]
     emit("plan_start", task=task[:2000], cwd=str(cwd))
     t = time.time()
@@ -922,7 +940,7 @@ def resume_plan(old):
     task, cwd, parts, done = resumable(old) or (None, None, None, None)
     if task is None:
         raise ValueError("este plano não pode ser retomado")
-    _ctx.run = parent = uuid.uuid4().hex[:8]
+    _ctx.run = parent = next_run_id()
     emit("plan_start", task=task, cwd=cwd, resumed=old)
     emit("planned", receipts=True, subtasks=[s for s, _, _ in parts], levels=[lv for _, lv, _ in parts],
          deps=[d for _, _, d in parts], tokens=0, ms=0, reused={str(i): a for i, a in done.items()})
@@ -997,6 +1015,16 @@ MERGE_RULE = ("CONFLITO DE MERGE: duas partes da equipe mudaram os mesmos trecho
               "todos os marcadores e não mude mais nada.\n\nPartes:\n{parts}\n\nArquivos em conflito:\n{files}")
 
 
+def verify_integrated(cwd):
+    cmd = CONFIG.get("verify_cmd")
+    if not cmd:
+        return True
+    with workspace_lock(cwd):
+        ok, log = verify_ok(cmd, cwd)
+        emit("verify", ok=ok, cmd=cmd, log=log[-3000:], integrated=True)
+        return ok
+
+
 def run_plan(cwd, parent, parts, ready, batch=False):
     """Roda as partes respeitando as dependências; as de `ready` já estão prontas e não gastam nada."""
     copy_prefix = uuid.uuid4().hex if batch else parent
@@ -1005,6 +1033,7 @@ def run_plan(cwd, parent, parts, ready, batch=False):
     isolated = len(parts) - len(ready) > 1 and shutil.which("git") is not None and Path(cwd).is_dir()
 
     def part(i):
+        _ctx.part = i
         result = execute_part(i)
         if not batch and i not in ready and result[0] == 0 and not cancelled(parent):
             _ctx.run = parent
@@ -1060,10 +1089,12 @@ def run_plan(cwd, parent, parts, ready, batch=False):
         for i in range(len(parts)):
             futs.append(ex.submit(part, i))
         results = [f.result() for f in futs]
-    if batch:
-        return results
     _ctx.run = parent
     ok = all(code == 0 for code, _ in results)
+    if batch:
+        return results
+    if ok and len(parts) > 1 and not cancelled(parent):
+        ok = verify_integrated(cwd)
     answer = "\n\n".join(f"[{i}] {sub}\n{res}" for i, (sub, (_, res)) in enumerate(zip(subs, results), 1))
     if cancelled(parent):
         ok, answer = False, ""
@@ -1278,6 +1309,33 @@ def install_skill(name, url):
     return {"ok": True, "installed": name, "tokens": len(skill_text(name)) // 4}
 
 
+def dispatch_submission(run, payload):
+    """O primeiro evento da execução confirma a retirada do pedido da fila."""
+    _ctx.reserved = _ctx.run = run
+    task, cwd = payload["task"], payload["cwd"]
+    try:
+        if payload["follows"]:
+            continue_run(payload["follows"], task)
+        elif payload["mode"] == "plan":
+            solve_plan(task, cwd)
+        elif payload["mode"] == "multi":
+            tasks = [line.strip() for line in task.splitlines() if line.strip()]
+            _ctx.reserved = None
+            emit("plan_start", task=task[:2000], cwd=cwd, strategy="multi")
+            emit("planned", subtasks=tasks, tokens=0)
+            results = solve_many(tasks, cwd, run)
+            ok = all(code == 0 for code, _ in results) and not cancelled(run)
+            if ok and len(tasks) > 1:
+                ok = verify_integrated(cwd)
+            emit("plan_end", status="ok" if ok else "partial",
+                 subtasks=len(tasks), answer="")
+        else:
+            solve_strategy(task, cwd, payload["level"], payload["strategy"])
+    except Exception as exc:
+        _ctx.run = run
+        emit("run_end", status="error", answer=str(exc), tokens=0, attempts=0, ms=0)
+
+
 class View(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1386,6 +1444,26 @@ class View(BaseHTTPRequestHandler):
                     raise ValueError("IA desconhecida")
                 update_state(lambda s: s.get("cooldown", {}).pop(w, None))
                 return self.reply(200, {"ok": True})
+            if self.path == "/review":
+                revisions = data.get("revisions")
+                if not isinstance(revisions, list) or not revisions:
+                    raise ValueError("informe as revisões")
+                pending = {}
+                with LOCK, db() as c:
+                    for item in revisions:
+                        if not isinstance(item, dict) or not isinstance(item.get("run"), str):
+                            raise ValueError("revisão inválida")
+                        row = c.execute("SELECT body FROM events WHERE run=? AND type IN ('changes','undone','reviewed') "
+                                        "ORDER BY seq DESC LIMIT 1", (item["run"],)).fetchone()
+                        if not row or not item.get("after") or json.loads(row[0]).get("after") != item["after"]:
+                            return self.reply(409, {"error": "revisão desatualizada"})
+                        if json.loads(row[0])["type"] != "reviewed":
+                            pending[item["run"]] = item
+                    for item in pending.values():
+                        event = dict(v=1, type="reviewed", run=item["run"], after=item["after"], ts=time.time())
+                        c.execute("INSERT INTO events(run,type,body) VALUES (?,?,?)",
+                                  (item["run"], "reviewed", json.dumps(event)))
+                return self.reply(200, {"ok": True})
             if self.path == "/diff":
                 return self.reply(200, {"diff": diff_of(str(data.get("run", "")))})
             if self.path == "/resume":
@@ -1418,32 +1496,27 @@ class View(BaseHTTPRequestHandler):
             return self.reply(400, {"error": str(e)})
         mode = data.get("mode", "single")
         follows = str(data.get("follows") or "")
-        if follows and not continuable(follows):
+        previous = continuable(follows) if follows else None
+        if previous and Path(previous[0]).resolve() != Path(cwd).resolve():
+            return self.reply(400, {"error": "a sessão pertence a outro projeto"})
+        if follows and not previous:
             return self.reply(400, {"error": "essa execução não tem sessão para continuar"})
         key = str(data.get("key") or "")[:64]
-        if key:  # M-07: duplo clique ou retry com a mesma chave não gasta duas vezes
-            digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
-            with LOCK, db() as c:
-                row = c.execute("SELECT digest FROM submits WHERE key = ?", (key,)).fetchone()
-                if not row:
-                    c.execute("INSERT INTO submits VALUES (?, ?, ?)", (key, digest, time.time()))
-            seen = row and row[0]
-            if seen and seen != digest:
+        run = uuid.uuid4().hex
+        payload = dict(task=task, cwd=cwd, mode=mode, follows=follows, level=level, strategy=strategy)
+        digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+        with LOCK, db() as c:
+            row = c.execute("SELECT digest, run FROM submits WHERE key = ?", (key,)).fetchone() if key else None
+            if not row:
+                if key:
+                    c.execute("INSERT INTO submits VALUES (?, ?, ?, ?)", (key, digest, time.time(), run))
+                c.execute("INSERT INTO queued VALUES (?, ?)", (run, json.dumps(payload)))
+        if row:
+            if row[0] != digest:
                 return self.reply(409, {"error": "chave de envio já usada com outro pedido"})
-            if seen:
-                return self.reply(200, {"ok": True, "mode": mode, "duplicate": True})
-        if follows:
-            work = lambda: continue_run(follows, task)  # noqa: E731
-        elif mode == "plan":
-            work = lambda: solve_plan(task, cwd)  # noqa: E731
-        elif mode == "multi":
-            tasks = [t.strip() for t in task.splitlines() if t.strip()]
-            work = lambda: solve_many(tasks, cwd)  # noqa: E731
-        else:
-            work = lambda: solve_strategy(task, cwd, level, strategy)  # noqa: E731
-        # Várias tarefas podem chegar ao mesmo tempo: o SLOTS limita quantas rodam juntas, o resto espera na fila.
-        threading.Thread(target=work, daemon=True).start()
-        return self.reply(202, {"ok": True, "mode": mode})
+            return self.reply(200, {"ok": True, "mode": mode, "duplicate": True, "run_id": row[1]})
+        threading.Thread(target=dispatch_submission, args=(run, payload), daemon=True).start()
+        return self.reply(202, {"ok": True, "mode": mode, "run_id": run})
 
 
 class Server(ThreadingHTTPServer):
@@ -1467,6 +1540,10 @@ def serve(port):
     # Só localhost: o neural.db tem o texto das suas tarefas.
     close_orphans()
     httpd = Server(("127.0.0.1", port), View)
+    with db() as c:
+        queued = c.execute("SELECT run, payload FROM queued").fetchall()
+    for run, payload in queued:
+        threading.Thread(target=dispatch_submission, args=(run, json.loads(payload)), daemon=True).start()
     port = httpd.server_port  # --port 0: o sistema escolhe uma porta livre (o app usa assim)
     print(f"Live view em http://127.0.0.1:{port}  (Ctrl+C para sair)")
     print(f"NEURAL_PORT={port}", flush=True)  # o app lê esta linha para saber onde abrir
