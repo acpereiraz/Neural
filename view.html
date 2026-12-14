@@ -129,8 +129,11 @@
   #plans::backdrop { background:rgba(8,9,12,.6); }
   #plans .set-head { position:sticky; top:0; background:var(--surface); }
   #planDetail, .plan-help { padding:0 24px; }
-  #planMini .route-line { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:2px 6px; margin-top:2px; }
-  #planMini .route-line small { color:var(--dim); font-size:var(--t-xs); }
+  #planMini .plan-row { flex-wrap:nowrap; gap:6px; }
+  #planMini .plan-row small { margin-left:auto; white-space:nowrap; }
+  #planMini .plan-row strong { margin-left:0; }
+  .route-icon { display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px; flex:none; }
+  .route-icon svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
   .route-summary { font-size:var(--t-sm); color:var(--ink-2); margin:10px 0 4px; }
   .route-summary div { display:flex; flex-wrap:wrap; gap:6px 16px; margin-top:6px; color:var(--ink); }
   .route-tag { color:var(--ink-2); font-size:var(--t-xs); font-weight:600; }
@@ -2107,6 +2110,19 @@ function queueRouting() {
   routingTimer = setTimeout(() => { routingTimer = null; readRouting(); }, 150);
 }
 const providerLabel = name => welcomeProviders[name]?.[0] || t("rp_none");
+function routingIcon(p, note) {
+  if (!p) return "";
+  const shapes = {
+    priority: '<path d="M8 2v10M4 6l4-4 4 4"/>',
+    available: '<circle cx="8" cy="8" r="5"/><path d="M5.5 8l1.7 1.7 3.3-3.5"/>',
+    preserve: '<path d="M8 2.2l4.5 1.7v3.5c0 3-1.8 4.9-4.5 6.4-2.7-1.5-4.5-3.4-4.5-6.4V3.9z"/>',
+    paused: '<circle cx="8" cy="8" r="5.5"/><path d="M6.3 6v4M9.7 6v4"/>',
+    empty: '<circle cx="8" cy="8" r="5.5"/><path d="M5.5 10.5l5-5"/>',
+    unknown: '<circle cx="8" cy="8" r="5.5"/><path d="M6.6 6.4a1.5 1.5 0 1 1 2.1 1.4c-.6.3-.7.7-.7 1.2M8 11h.01"/>'
+  };
+  const label = t("rp_" + p.status) + (note ? " · " + note : "");
+  return '<span class="route-tag route-icon ' + esc(p.status) + '" title="' + esc(label) + '" aria-label="' + esc(label) + '" role="img"><svg viewBox="0 0 16 16" aria-hidden="true">' + (shapes[p.status] || shapes.unknown) + '</svg></span>';
+}
 function routingSummary() {
   if (!routing) return '<p class="route-summary">' + esc(t(routing === null ? "rp_offline" : "w_checking")) + '</p>';
   const bands = routing.routes.map(r => '<span>' + r.level + '–' + (r.level + 2) + ' → <b>' + esc(providerLabel(r.provider)) + '</b></span>');
@@ -2211,7 +2227,7 @@ function renderPlans() {
     const note = p ? routeNote(p, now) : "";
     const badge = p ? '<span class="route-tag ' + esc(p.status) + '">' + esc(t("rp_" + p.status)) + '</span>' : "";
     const title = providerIcon(name) + esc(label);
-    mini += `<span class="plan-row">${title}<strong>${balancePercent(left)}</strong></span><span class="route-line" title="${esc(note)}">${badge}<small>${esc(hint)}</small></span>${planBar(left)}`;
+    mini += `<span class="plan-row">${title}${routingIcon(p, note)}<small>${esc(hint)}</small><strong>${balancePercent(left)}</strong></span>${planBar(left)}`;
     if (!details) continue;
     const events = usageDay.filter(e => e.warrior === name), calls = events.filter(e => e.type === "result");
     const known = events.filter(e => Number.isFinite(e.tokens));

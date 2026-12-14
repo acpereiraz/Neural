@@ -54,6 +54,7 @@ async function checkDesktop() {
   check(q("#planDetail").querySelectorAll(".route-summary b").length === 3, "Missing tier choices");
   check(q("#planDetail").querySelectorAll(".route-note").length === 3, "Missing routing reasons");
   check(q("#planMini").querySelectorAll(".route-tag").length === 3, "Missing compact badges");
+  check([...q("#planMini").querySelectorAll(".route-icon")].every(x => x.querySelector("svg") && x.getAttribute("aria-label")), "Routing icons need accessible labels");
   q("#plansClose").click();
   q("#cfgNav").click();
   q('[data-view="stats"]').click();
