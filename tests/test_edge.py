@@ -325,6 +325,10 @@ class Http(Base):
         for bad in ("/vendor/fonts/LICENSE-source-sans-3", "/vendor/../neural.py", "/vendor/%2e%2e/neural.py", "/vendor/three/LICENSE", "/vendor/nada.js"):
             self.assertEqual(self.req("GET", bad)[0], 404, bad)
 
+    def test_plan_usage_rejects_requests_without_local_token(self):
+        for provider in ("gemini", "claude", "chatgpt"):
+            self.assertEqual(self.req("GET", "/usage/" + provider, token=False)[0], 403)
+
     def test_get_doctor_lists_each_ai(self):
         rows = [{"name": "gemini", "cli": "agy", "found": False, "ok": False, "detail": "", "install": "x", "login": "y"}]
         with mock.patch.object(neural, "check_clis", return_value=rows):

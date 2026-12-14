@@ -13,7 +13,7 @@ Gemini, ChatGPT and Claude working as a team, paid for by the subscriptions you 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
 [![Zero dependencies](https://img.shields.io/badge/dependencies-zero%20(stdlib)-success)](neural.py)
 [![Gemini × ChatGPT × Claude](https://img.shields.io/badge/Gemini%20%C3%97%20ChatGPT%20%C3%97%20Claude-one%20brain-8A2BE2)](#how-it-works)
-[![Tests](https://img.shields.io/badge/tests-130%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-140%20passing-brightgreen)](tests/)
 
 **English** · [Português](README.pt-BR.md)
 
@@ -301,7 +301,7 @@ The installer is unsigned, so Windows may warn on first run.
 | `python neural.py --backup-to DEST` | Export the idle local profile into a new directory |
 | `python neural.py --restore BACKUP DEST` | Verify the exported files and restore into a new directory |
 | `python neural.py --stats` | Tokens per AI, success rate, levels, savings, spend per day |
-| `python -m unittest discover -s tests` | 130 tests with a fake CLI, no quota spent |
+| `python -m unittest discover -s tests` | 140 tests with a fake CLI, no quota spent |
 
 The exit code is `0` when it solves the task and `1` when all attempts fail.
 
@@ -314,6 +314,25 @@ Close Neural and set `NEURAL_HOME` to the profile directory containing `neural.d
 For structured test results, set `verify_cmd` to a command such as `pytest --junitxml="{junit}"`. Neural substitutes a temporary report path and compares test identities before and after each attempt. A previously active test that disappears or becomes skipped blocks verification. Marking a revision as reviewed records a decision. The edits are already on disk.
 
 `prompt_max_chars` limits the worker prompt. Zero disables the limit. When space runs out, Neural omits the optional project map first and asks to split the task if required instructions still do not fit. The CLI permission check verifies advertised options. The provider remains responsible for enforcing its execution mode.
+
+## Plan balances
+
+Click **Plan balances** above **Local core**. Each bar shows the lowest remaining percentage reported for that provider. Open the panel to compare model groups, windows and local reset times. Neural uses yellow at 30% remaining and red at 10%. The local retry cooldown is independent of the provider reset.
+
+While visible, Neural checks [Agy](https://antigravity.google/docs/cli/commands/usage/) and [Codex](https://developers.openai.com/codex/app-server/) every minute. Claude may report only the reset time. A dash means unavailable. Known tokens cover the last 24 hours across local projects. Verified attempts passed checks and belong to successful runs. Account balances include usage outside Neural.
+
+**Optional Claude Code integration.** To share 5-hour and 7-day windows from an interactive session, adapt this [Claude Code statusLine](https://code.claude.com/docs/en/statusline) example using an absolute script path. If a status line already exists, keep its command and pass a copy of the same JSON input to this script.
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "python \"D:/Projects/Neural/plan_usage.py\""
+  }
+}
+```
+
+The script saves only normalized limits and the timestamp to `~/.neural/claude-limits.json`. Percentages expire after 15 minutes. Use the same account in the terminal and Neural. The example assumes `python` is on PATH.
 
 ## Configuration
 
@@ -392,7 +411,7 @@ Neural answers "all remaining AIs are out of quota right now" and exits with cod
 miracles aren't on the roadmap yet.
 
 **Do the tests spend my quota?**
-No. The 130 tests use `tests/fake_cli.py`, a fake CLI that pretends to be each AI, including when it hangs,
+No. The 140 tests use `tests/fake_cli.py`, a fake CLI that pretends to be each AI, including when it hangs,
 runs out of quota or leaves a grandchild process holding the pipe.
 
 **Can I swap the models?**
@@ -412,7 +431,7 @@ view.html          the live dashboard, the 3D brain and the chat (three.js via C
 rubrica.md         the orchestrator's 1-9 scoring criterion
 config.json        CLIs, 9 agents, orchestration models, timeouts and defaults
 skills/            neural-core + hub.json with the curated list
-tests/             130 tests and the fake CLI
+tests/             140 tests and the fake CLI
 ```
 
 Each step becomes a row in the `events` table of `neural.db` (`task` → `classified` → `dispatch` → `result` … → `run_end`),

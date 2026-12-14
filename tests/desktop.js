@@ -15,6 +15,9 @@ const rows = Array.from({ length: 10000 }, (_, i) => JSON.stringify({
 function event(run, type, fields) {
   rows.push(JSON.stringify({ run, type, ts: 1, cwd: dir, ...fields }));
 }
+const now = Date.now() / 1000;
+event("quota", "plan_usage", { ts: now, warrior: "claude", window: { group: "", minutes: 300, reset: now + 3600, left: 23 } });
+event("quota", "plan_usage", { ts: now, warrior: "claude", window: { group: "", minutes: 10080, reset: now - 5, left: 0 } });
 event("p", "plan_start", { task: "Parallel" });
 event("p", "planned", { subtasks: ["API", "API web"], deps: [[], [0]], receipts: true, reused: { 0: "ok" } });
 event("child", "task", { parent: "p", part: 1, task: "API web" });
@@ -44,6 +47,10 @@ async function checkDesktop() {
   check(!window.neural.saveProjects({ "neural.projects": JSON.stringify([{ path: ".." }]) }), "Unbound folder accepted");
   check(!q("#scene canvas"), "WebGL started on welcome");
   q("#welcome").close();
+  q("#plansBtn").click();
+  check(q("#planMini").textContent.includes("23%"), "Active limit missing or expired limit shown");
+  check(q("#planDetail").querySelectorAll("section").length === 3, "Missing plan details");
+  q("#plansClose").click();
   q("#cfgNav").click();
   q('[data-view="stats"]').click();
   await until(() => q("#page .figs"), "Metrics unavailable");

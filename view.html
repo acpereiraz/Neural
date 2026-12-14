@@ -115,6 +115,28 @@
   @keyframes beat { 50% { opacity:.3; } }
   .nav-empty { padding:6px 14px; }
   .nav-foot { margin-top:auto; display:flex; flex-direction:column; gap:4px; }
+  #plansBtn { background:none; border:0; border-radius:var(--r-sm); padding:9px 14px; color:var(--ink); text-align:left; cursor:pointer; }
+  #plansBtn:hover { background:var(--surface-2); }
+  .plan-head, .plan-row, .plan-meta { display:flex; align-items:center; gap:7px; font-size:var(--t-sm); }
+  .plan-head { color:var(--ink-2); font-weight:600; justify-content:space-between; }
+  .plan-row { margin-top:9px; font-variant-numeric:tabular-nums; flex-wrap:wrap; }
+  .plan-row .pv { width:17px; height:17px; }
+  .plan-row small, .plan-meta { color:var(--dim); font-size:var(--t-xs); }
+  .plan-row strong { margin-left:auto; font-weight:600; }
+  .plan-bar { display:block; height:4px; margin-top:5px; background:var(--line-2); border-radius:4px; overflow:hidden; }
+  .plan-bar i { display:block; height:100%; background:var(--level); border-radius:4px; }
+  #plans { padding:0; color:var(--ink); background:var(--surface); border:1px solid var(--line-2); border-radius:var(--r-lg); width:min(580px,94vw); max-height:88vh; }
+  #plans::backdrop { background:rgba(8,9,12,.6); }
+  #plans .set-head { position:sticky; top:0; background:var(--surface); }
+  #planDetail, .plan-help { padding:0 24px; }
+  #planDetail section { padding:12px 0; border-bottom:1px solid var(--line); }
+  #planDetail .plan-row { margin:0; font-size:var(--t-md); }
+  #planDetail .plan-meta { font-size:var(--t-sm); margin-top:3px; flex-wrap:wrap; }
+  #planDetail .plan-meta b { margin-left:auto; color:var(--ink); }
+  #planDetail .plan-bar { height:5px; margin-top:3px; }
+  #planDetail h4 { font-size:var(--t-sm); font-weight:500; margin:8px 0 0; }
+  .plan-help { color:var(--dim); font-size:var(--t-sm); }
+  @media (max-height:700px) { #planMini { display:none; } #nav { overflow-y:auto; } }
   .core { cursor:default; color:var(--ink); }
   .core:hover { background:none; }
   .core i { width:12px; height:12px; border-radius:50%; background:var(--warn); margin:0 5px; flex:none; }
@@ -589,6 +611,10 @@
   <div class="nav-foot">
     <hr>
     <button type="button" class="nav-item" id="cfgNav"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg><span class="tt" data-i18n="v_config"></span></button>
+    <button type="button" id="plansBtn" aria-haspopup="dialog" aria-controls="plans">
+      <span class="plan-head"><span data-i18n="plan_balance"></span><svg class="ic sm" aria-hidden="true"><use href="#i-right"/></svg></span>
+      <span id="planMini"></span>
+    </button>
     <div class="nav-item core" id="conn" role="status"><i></i><span class="tt" data-i18n="core_local"></span></div>
   </div>
 </nav>
@@ -652,6 +678,11 @@
 </main>
 </div>
 
+<dialog id="plans" aria-labelledby="plansTitle">
+  <div class="set-head"><h2 id="plansTitle" data-i18n="plan_balance"></h2><button type="button" class="icon-btn" id="plansClose" data-i18n-title="close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div id="planDetail"></div>
+  <p class="plan-help" data-i18n="plan_note"></p>
+</dialog>
 <dialog id="settings" aria-labelledby="setTitle">
   <div class="set-head"><h2 id="setTitle" data-i18n="v_config"></h2><button type="button" class="icon-btn" id="setClose" data-i18n-title="close"><svg class="ic"><use href="#i-x"/></svg></button></div>
   <div class="set-body">
@@ -734,6 +765,7 @@ const I18N = {
     w_step1: "Conexões", w_step2: "Pasta do projeto",
     w_checking: "Verificando…", w_ready: "Conectado",
     timeout_l: "Sem resposta",
+    plan_balance: "Saldo dos planos", no_pct: "Sem percentual", no_plan: "Sem dados", no_reset: "Sem previsão", resets_l: "Renova em", weekly_l: "Semanal", day_l: "Últimas 24 h", verified_day: "Verificadas", updated_l: "Atualizado", pending_balance: "Aguardando novo saldo", plan_note: "O rodapé mostra o menor saldo informado. Amarelo indica até 30% e vermelho até 10%. Os tokens são os registrados pelo Neural em todos os projetos. A cota da conta inclui uso externo. Agy e Codex atualizam a cada minuto. Claude depende dos eventos da CLI e pode informar só o reset.",
     attempt_l: "Tentativa", part_l: "Parte", reused_l: "Reutilizada", wait_merge: "Aguardando integração", pending_l: "Somente pendentes", all_revs: "Todas as revisões", blocked_l: "Bloqueada",
     verified_l: "Execuções verificadas", tokens_verified: "Tokens conhecidos por execução verificada", known_calls: "Chamadas com tokens registrados", regressions_l: "Regressões detectadas", f_prompt_max_chars: "Limite de caracteres por tentativa (0 desativa)", missing_tests: "Testes ausentes ou ignorados", junit_hint: "Relatório opcional", new_msgs: "Novas mensagens", on_disk: "Já alterado na pasta", needs_user: "Precisa de você", in_progress: "Em andamento", recent_l: "Recentes", inconclusive: "Comparação inconclusiva", new_fail: "Novas falhas", w_nologin: "Desconectado", w_missing: "Não instalado",
     w_install: "Instalar (PowerShell)", w_login: "Depois, entrar", w_login_only: "Entrar na conta",
@@ -801,6 +833,7 @@ const I18N = {
     w_step1: "Connections", w_step2: "Project folder",
     w_checking: "Checking…", w_ready: "Connected",
     timeout_l: "No response",
+    plan_balance: "Plan balances", no_pct: "No percentage", no_plan: "No data", no_reset: "Reset unknown", resets_l: "Resets in", weekly_l: "Weekly", day_l: "Last 24 h", verified_day: "Verified", updated_l: "Updated", pending_balance: "Awaiting new balance", plan_note: "The sidebar shows the lowest reported balance. Yellow indicates 30% or less and red 10% or less. Tokens are recorded by Neural across projects. Account limits include outside usage. Agy and Codex refresh every minute. Claude depends on CLI events and may report only the reset.",
     attempt_l: "Attempt", part_l: "Part", reused_l: "Reused", wait_merge: "Waiting for integration", pending_l: "Pending only", all_revs: "All revisions", blocked_l: "Blocked",
     verified_l: "Verified runs", tokens_verified: "Known tokens per verified run", known_calls: "Calls with recorded tokens", regressions_l: "Regressions detected", f_prompt_max_chars: "Character limit per attempt (0 disables)", missing_tests: "Missing or skipped tests", junit_hint: "Optional report", new_msgs: "New messages", on_disk: "Already changed on disk", needs_user: "Needs you", in_progress: "In progress", recent_l: "Recent", inconclusive: "Inconclusive comparison", new_fail: "New failures", w_nologin: "Not signed in", w_missing: "Not installed",
     w_install: "Install (PowerShell)", w_login: "Then sign in", w_login_only: "Sign in",
@@ -868,6 +901,7 @@ const I18N = {
     w_step1: "Conexiones", w_step2: "Carpeta del proyecto",
     w_checking: "Verificando…", w_ready: "Conectada",
     timeout_l: "Sin respuesta",
+    plan_balance: "Saldo de los planes", no_pct: "Sin porcentaje", no_plan: "Sin datos", no_reset: "Sin previsión", resets_l: "Se renueva en", weekly_l: "Semanal", day_l: "Últimas 24 h", verified_day: "Verificadas", updated_l: "Actualizado", pending_balance: "Esperando nuevo saldo", plan_note: "La barra muestra el menor saldo disponible. Amarillo indica hasta un 30% y rojo hasta un 10%. Los tokens son los registrados por Neural en todos los proyectos. La cuota incluye uso externo. Agy y Codex se actualizan cada minuto. Claude depende de eventos del CLI y puede informar solo del reinicio.",
     attempt_l: "Intento", part_l: "Parte", reused_l: "Reutilizada", wait_merge: "Esperando integración", pending_l: "Solo pendientes", all_revs: "Todas las revisiones", blocked_l: "Bloqueada",
     verified_l: "Ejecuciones verificadas", tokens_verified: "Tokens conocidos por ejecución verificada", known_calls: "Llamadas con tokens registrados", regressions_l: "Regresiones detectadas", f_prompt_max_chars: "Límite de caracteres por intento (0 desactiva)", missing_tests: "Pruebas ausentes u omitidas", junit_hint: "Informe opcional", new_msgs: "Mensajes nuevos", on_disk: "Ya modificado en la carpeta", needs_user: "Requiere atención", in_progress: "En curso", recent_l: "Recientes", inconclusive: "Comparación no concluyente", new_fail: "Fallos nuevos", w_nologin: "Sin sesión", w_missing: "No instalada",
     w_install: "Instalar (PowerShell)", w_login: "Después, iniciar sesión", w_login_only: "Iniciar sesión",
@@ -1773,7 +1807,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme
 const typing = el => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 addEventListener("keydown", e => {
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
-  if ($("welcome").open) return;
+  if ($("welcome").open || $("plans").open) return;
   if (mod && k === "k") { e.preventDefault(); $("palette").open ? $("palette").close() : openPalette(); return; }
   if (mod && k === "n" && !e.shiftKey) { e.preventDefault(); closeOverlays(); select(null); $("msg").focus(); return; }
   if (mod && k === "j") { e.preventDefault(); closeOverlays(); show(screenName === "brain" ? "chat" : "brain"); return; }
@@ -1822,7 +1856,7 @@ $("palQ").addEventListener("keydown", e => {
 $("palList").addEventListener("click", e => { const it = e.target.closest("[data-i]"); if (it) runPalette(+it.dataset.i); });
 $("palette").addEventListener("click", e => { if (e.target === $("palette")) $("palette").close(); });
 addEventListener("keydown", e => {
-  if (e.key !== "Escape") return;
+  if (e.key !== "Escape" || $("plans").open) return;
   if (document.body.classList.contains("review-open")) closeReview();
   else if (document.body.classList.contains("nav-open")) { document.body.classList.remove("nav-open"); $("navBtn").focus(); }
 });
@@ -1908,6 +1942,7 @@ function claim(r, e) {  // a conversa recém-enviada abre sozinha
   if (pendingSelect === r.id) select(rootOf(r).id);
 }
 function onEvent(e) {
+  if (!e.demo) trackUsage(e);
   if (!e.demo) evCount++;
   let r = runs.get(e.run);
   switch (e.type) {
@@ -2030,6 +2065,111 @@ document.addEventListener("click", async e => {
 // ================= boas-vindas e conexão das IAs =================
 let clis = null, welcomeProvider = "";
 const welcomeProviders = { gemini: ["Agy", "✦", "#98aaff"], claude: ["Claude", "✳", "#e38f65"], chatgpt: ["Codex", "‹/›", "#e5e7ed"] };
+// Saldo da conta e telemetria local são medidas independentes.
+const balances = {}, reading = new Set(), usageDay = [];
+let claudeEvents = [];
+let usageFrame = 0;
+const epoch = () => Date.now() / 1000;
+function trackUsage(e) {
+  if (e.type === "plan_usage" && e.window && e.warrior === "claude") {
+    const rows = claudeEvents;
+    const i = rows.findIndex(x => x.minutes === e.window.minutes && x.group === e.window.group);
+    if (i < 0 || rows[i].checked < e.ts) rows[i < 0 ? rows.length : i] = { ...e.window, checked: e.ts };
+  } else if (["result", "classified", "planned", "verify", "run_end"].includes(e.type) && e.ts > epoch() - 86400) {
+    const { type, warrior, run, attempt, ts, tokens, ok, status } = e;
+    usageDay.push({ type, warrior, run, attempt, ts, tokens, ok, status });
+  } else return;
+  if (!usageFrame) usageFrame = requestAnimationFrame(() => { usageFrame = 0; renderPlans(); });
+}
+async function readBalance(name) {
+  if (reading.has(name)) return;
+  reading.add(name);
+  try {
+    const r = await fetch("/usage/" + name, { headers: { "X-Neural-Token": TOKEN }, signal: AbortSignal.timeout(16000) });
+    if (!r.ok) throw Error(r.status);
+    const result = await r.json();
+    balances[name] = result.windows.map(w => ({ ...w, checked: result.checked }));
+  } catch { balances[name] = []; }
+  finally { reading.delete(name); renderPlans(); }
+}
+function refreshPlans() {
+  if (document.hidden) return;
+  for (const name of Object.keys(welcomeProviders)) readBalance(name);
+  renderPlans();
+}
+function planTime(seconds) {
+  const m = Math.max(1, Math.ceil(seconds / 60));
+  if (m >= 1440) return Math.floor(m / 1440) + "d " + Math.floor(m % 1440 / 60) + "h";
+  return m >= 60 ? Math.floor(m / 60) + "h " + m % 60 + "m" : m + "m";
+}
+function planWindow(m) {
+  return m === 10080 ? t("weekly_l") : m && !(m % 60) ? m / 60 + "h" : m ? m + "m" : "";
+}
+function balancePercent(n) {
+  if (n == null) return "—";
+  if (n > 0 && n < 1) return "&lt;1%";
+  if (n > 99 && n < 100) return "&gt;99%";
+  return Math.round(n) + "%";
+}
+function planBar(left) {
+  const color = left == null ? "transparent" : left <= 10 ? "var(--bad)" : left <= 30 ? "var(--warn)" : "var(--primary)";
+  return `<span class="plan-bar" aria-hidden="true"><i style="--level:${color};width:${left ?? 0}%"></i></span>`;
+}
+function renderPlans() {
+  const now = epoch(), details = $("plans").open;
+  let mini = "", body = "";
+  while (usageDay.length && usageDay[0].ts < now - 86400) usageDay.shift();
+  const checks = new Map(), completed = new Map();
+  if (details) for (const e of usageDay) {
+    if (e.type === "verify") checks.set(e.run, e);
+    if (e.type === "run_end") completed.set(e.run, e.status);
+  }
+  for (const [name, [label]] of Object.entries(welcomeProviders)) {
+    const source = [...(balances[name] || [])];
+    if (name === "claude") for (const w of claudeEvents) {
+      if (now - w.checked > 86400) continue;
+      const i = source.findIndex(x => x.minutes === w.minutes && x.group === w.group);
+      if (i < 0) source.push(w);
+      else if (w.checked > source[i].checked && (w.left != null || w.reset !== source[i].reset)) source[i] = w;
+    }
+    const rows = source.map(w => {
+      const expired = w.reset && w.reset <= now;
+      const stale = now - w.checked > (name === "claude" ? 900 : 150);
+      return { ...w, expired, left: expired || stale ? null : w.left };
+    }).sort((a, b) => (a.left ?? 101) - (b.left ?? 101) || (a.reset ?? Infinity) - (b.reset ?? Infinity));
+    const low = rows[0], left = low?.left;
+    const hint = !low ? t(reading.has(name) ? "w_checking" : "no_plan") : low.expired ? t("pending_balance")
+      : [planWindow(low.minutes), low.reset ? planTime(low.reset - now) : ""].filter(Boolean).join(" · ");
+    const title = providerIcon(name) + esc(label);
+    mini += `<span class="plan-row">${title}<small>${esc(hint)}</small><strong>${balancePercent(left)}</strong></span>${planBar(left)}`;
+    if (!details) continue;
+    const events = usageDay.filter(e => e.warrior === name), calls = events.filter(e => e.type === "result");
+    const known = events.filter(e => Number.isFinite(e.tokens));
+    const verified = calls.filter(e => completed.get(e.run) === "ok" && checks.get(e.run)?.ok && checks.get(e.run).attempt === e.attempt);
+    const tokens = known.length ? fmt(known.reduce((sum, e) => sum + e.tokens, 0)) : "—";
+    const stamp = rows.length && rows.every(w => w.checked === rows[0].checked) ? dayHm(rows[0].checked) : "";
+    body += `<section><div class="plan-row">${title}<strong>${tokens} tokens</strong></div>
+      <div class="plan-meta">Neural · ${t("day_l")}${calls.length ? " · " + t("verified_day") + " " + verified.length + "/" + calls.length : ""}${stamp ? " · " + t("updated_l") + " " + esc(stamp) : ""}</div>`;
+    if (!rows.length) body += `<p class="plan-meta">${esc(hint)}</p>`;
+    for (const w of rows.sort((a, b) => a.group.localeCompare(b.group) || a.minutes - b.minutes)) {
+      const reset = w.expired ? t("pending_balance") : !w.reset ? t("no_reset") :
+        t("resets_l") + " " + planTime(w.reset - now) + " · " + new Date(w.reset * 1000).toLocaleString(LOCALE[lang], { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" });
+      body += `<h4>${esc([w.group, planWindow(w.minutes)].filter(Boolean).join(" · ") || label)}</h4>${planBar(w.left)}
+        <div class="plan-meta">${esc(reset)}<b>${w.left == null ? t("no_pct") : balancePercent(w.left)}</b></div>
+        ${stamp ? "" : '<div class="plan-meta">' + t("updated_l") + " " + esc(dayHm(w.checked)) + "</div>"}`;
+    }
+    body += "</section>";
+  }
+  $("planMini").innerHTML = mini;
+  if (details) $("planDetail").innerHTML = body;
+}
+$("plansBtn").onclick = () => { $("plans").showModal(); renderPlans(); };
+$("plansClose").onclick = () => $("plans").close();
+document.addEventListener("visibilitychange", refreshPlans);
+setInterval(refreshPlans, 60000);
+setInterval(() => { if (!document.hidden) renderPlans(); }, 15000);
+refreshPlans();
+
 function renderWelcome() {
   $("wClis").innerHTML = Object.entries(welcomeProviders).map(([name, [label, icon, color]]) => {
     const r = clis?.find(row => row.name === name);
@@ -2518,7 +2658,7 @@ function applyLang() {
   document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); el.setAttribute("aria-label", el.title); });
   applyTheme();
   $("lang").value = lang; $("lang").nselRender?.();
-  fillRoute(); fillPerm(); fillProjects(); renderWelcome(); routeKey = ""; renderLive();
+  fillRoute(); fillPerm(); fillProjects(); renderWelcome(); renderPlans(); routeKey = ""; renderLive();
   if ($("settings").open) setView(view);
 }
 $("lang").onchange = () => { lang = $("lang").value; localStorage.setItem("neural.lang", lang); applyLang(); };

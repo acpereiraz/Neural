@@ -13,7 +13,7 @@ Gemini, ChatGPT e Claude trabalhando como uma equipe, pagos pelas assinaturas qu
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
 [![Zero dependências](https://img.shields.io/badge/depend%C3%AAncias-zero%20(stdlib)-success)](neural.py)
 [![Gemini × ChatGPT × Claude](https://img.shields.io/badge/Gemini%20%C3%97%20ChatGPT%20%C3%97%20Claude-um%20c%C3%A9rebro-8A2BE2)](#como-funciona)
-[![Testes](https://img.shields.io/badge/testes-130%20passando-brightgreen)](tests/)
+[![Testes](https://img.shields.io/badge/testes-140%20passando-brightgreen)](tests/)
 
 [English](README.md) · **Português**
 
@@ -298,7 +298,7 @@ O instalador não é assinado, então o Windows pode avisar na primeira execuç�
 | `python neural.py --backup-to DEST` | Exporta o perfil local sem execuções pendentes para uma pasta nova |
 | `python neural.py --restore BACKUP DEST` | Confere os arquivos exportados e restaura em uma pasta nova |
 | `python neural.py --stats` | Tokens por IA, taxa de sucesso, níveis, economia, gasto por dia |
-| `python -m unittest discover -s tests` | 130 testes com um CLI falso, sem gastar cota |
+| `python -m unittest discover -s tests` | 140 testes com um CLI falso, sem gastar cota |
 
 O código de saída é `0` quando resolve e `1` quando todas as tentativas falham.
 
@@ -311,6 +311,25 @@ Feche o Neural e defina `NEURAL_HOME` como a pasta do perfil que contém `neural
 Para resultados estruturados, configure `verify_cmd` com um comando como `pytest --junitxml="{junit}"`. O Neural substitui o marcador pelo caminho de um relatório temporário e compara os testes antes e depois de cada tentativa. Se um teste ativo desaparecer ou for ignorado, a verificação falha. Marcar uma revisão como revisada registra a decisão. As mudanças já estão na pasta.
 
 `prompt_max_chars` limita o tamanho do pedido enviado ao agente executor. Zero desativa o limite. Quando falta espaço, o Neural omite primeiro o mapa opcional do projeto. Se as instruções obrigatórias ainda excederem o limite, pede a divisão da tarefa. A checagem do CLI verifica os argumentos anunciados. O provedor continua responsável por aplicar as permissões.
+
+## Saldo dos planos
+
+Clique em **Saldo dos planos**, acima de **Core local**. Cada barra mostra quanto resta na janela com menor saldo informado. Abra o painel para comparar grupos de modelos, janelas e horários locais de renovação. Amarelo indica até 30% disponíveis e vermelho até 10%. São alertas visuais do Neural. A pausa local após uma falha de cota tem duração independente.
+
+Com a janela visível, o Neural consulta [Agy](https://antigravity.google/docs/cli/commands/usage/) e [Codex](https://developers.openai.com/codex/app-server/) a cada minuto. O Claude pode enviar apenas a hora de renovação. O traço indica dado indisponível. Os tokens conhecidos das últimas 24 horas incluem todos os projetos locais. A fração de verificadas conta tentativas com teste aprovado e execução concluída com sucesso. O saldo vem da conta e inclui uso externo.
+
+**Claude Code opcional.** Para compartilhar as janelas de 5 horas e 7 dias de uma sessão interativa, adapte o trecho abaixo no [statusLine do Claude Code](https://code.claude.com/docs/en/statusline), usando o caminho absoluto do script. Se já usa outra barra, preserve o comando existente e encaminhe uma cópia do JSON de entrada ao script.
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "python \"D:/Projects/Neural/plan_usage.py\""
+  }
+}
+```
+
+O script grava apenas limites normalizados e horário em `~/.neural/claude-limits.json`. Os percentuais expiram após 15 minutos. Use a mesma conta no terminal e no Neural. O exemplo pressupõe que `python` esteja no PATH.
 
 ## Configuração
 
@@ -389,7 +408,7 @@ O Neural responde "todas as IAs restantes estão sem cota no momento" e sai com 
 trabalho; milagre ainda não está no roadmap.
 
 **Os testes gastam minha cota?**
-Não. Os 130 testes usam `tests/fake_cli.py`, um CLI falso que finge ser cada IA, inclusive quando ela
+Não. Os 140 testes usam `tests/fake_cli.py`, um CLI falso que finge ser cada IA, inclusive quando ela
 trava, estoura a cota ou deixa um processo neto segurando o pipe.
 
 **Posso trocar os modelos?**
@@ -409,7 +428,7 @@ view.html          o painel ao vivo, o cérebro 3D e o chat (three.js via CDN)
 rubrica.md         critério de nota 1-9 do orquestrador
 config.json        CLIs, 9 agentes, modelos de orquestração, timeouts e padrões
 skills/            neural-core + hub.json com a curadoria
-tests/             130 testes e o CLI falso
+tests/             140 testes e o CLI falso
 ```
 
 Cada passo vira uma linha na tabela `events` do `neural.db` (`task` → `classified` → `dispatch` → `result` … → `run_end`), que

@@ -24,6 +24,7 @@
         "to": "core",
         "filter": [
           "neural.py",
+          "plan_usage.py",
           "config.json",
           "rubrica.md",
           "view.html",

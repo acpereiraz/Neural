@@ -1,5 +1,6 @@
 """Neural: Gemini (Anjo) -> ChatGPT (Arcanjo) -> Claude (Serafim), via os CLIs logados nas assinaturas. Sem API."""
 import argparse
+import plan_usage
 import contextlib
 import functools
 import hashlib
@@ -542,6 +543,10 @@ def invoke_cli(warrior, args, prompt, cwd, timeout, mode=None):
             _ctx.run = run
             for line in stream:
                 into.append(line)
+                if live and warrior == "claude" and "rate_limit_event" in line:
+                    limit = plan_usage.claude(line)
+                    if limit:
+                        emit("plan_usage", warrior=warrior, window=limit)
                 for tool, target in (actions_of(line) if live else []):
                     emit("action", warrior=warrior, tool=tool, target=target)  # S-01: o que a IA faz agora
         readers = [threading.Thread(target=pump, args=(p.stdout, outs, True), daemon=True),
@@ -651,7 +656,7 @@ def classify(task):
             if len(cache) > 500:
                 cache.pop(next(iter(cache)))
         update_state(remember)
-    emit("classified", level=level, raw=out[-500:], ms=int((time.time() - t) * 1000), tokens=tokens,
+    emit("classified", warrior=orch["warrior"], level=level, raw=out[-500:], ms=int((time.time() - t) * 1000), tokens=tokens,
          cache_tokens=getattr(_ctx, "cached", 0))
     return level
 
@@ -1175,7 +1180,7 @@ def solve_plan(task, cwd):
         out, tokens = "", None
     parts = parse_subtasks(out, n) or [(task, None, [])]
     subs = [s for s, _, _ in parts]
-    emit("planned", receipts=True, subtasks=subs, levels=[lv for _, lv, _ in parts], deps=[d for _, _, d in parts], tokens=tokens,
+    emit("planned", warrior=orch["warrior"], receipts=True, subtasks=subs, levels=[lv for _, lv, _ in parts], deps=[d for _, _, d in parts], tokens=tokens,
          ms=int((time.time() - t) * 1000))
     return run_plan(cwd, parent, parts, {})
 
@@ -1801,6 +1806,15 @@ class View(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.reply(403, {"error": "proibido"})
+        if self.path in ("/usage/gemini", "/usage/chatgpt", "/usage/claude"):
+            if self.headers.get("X-Neural-Token") != TOKEN:
+                return self.reply(403, {"error": "proibido"})
+            name = self.path.split("/")[-1]
+            cmd = CONFIG["warriors"].get(name, {}).get("cmd") or [None]
+            if name == "claude":
+                data = plan_usage.read_statusline(Path.home() / ".neural") if cmd[0] == "claude" else {"windows": []}
+                return self.reply(200, data)
+            return self.reply(200, plan_usage.read(name, cmd[0], clean_env(), kill_tree))
         if self.path.startswith("/runs/"):
             if self.headers.get("X-Neural-Token") != TOKEN:
                 return self.reply(403, {"error": "proibido"})
