@@ -1014,7 +1014,9 @@ function initRenderer() {
     Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, enablePan: false, minDistance: 18, maxDistance: 40,
       minPolarAngle: 0.65, maxPolarAngle: 1.15, minAzimuthAngle: -0.6, maxAzimuthAngle: 0.6 });
     controls.target.set(0, 0, -0.5);
-    composer = new EffectComposer(renderer);
+    // The composer renders to its own target, so canvas antialiasing alone does not smooth the brain.
+    const target = new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType });
+    composer = new EffectComposer(renderer, target);
     composer.addPass(new RenderPass(scene, camera));
     bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.45, 0.32);
     composer.addPass(bloom);
