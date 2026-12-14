@@ -86,3 +86,17 @@ class PlanUsage(unittest.TestCase):
             with mock.patch("subprocess.run") as run:
                 plan_usage.read("gemini", "test-fake", {}, None)
                 run.assert_not_called()
+
+
+class Capacity(unittest.TestCase):
+    def test_tightest_window_and_reset(self):
+        rows = [plan_usage.window("Claude and GPT models", 300, 0, 2000),
+                plan_usage.window("Gemini Models", 300, 15, 1100),
+                plan_usage.window("Gemini Models", 10080, 21, 600000)]
+        with mock.patch.dict(plan_usage._cache, gemini=dict(checked=1000, windows=rows)):
+            self.assertLess(plan_usage.capacity("gemini", "agy", 1000)["margin"], 0)
+            rows.pop()
+            self.assertGreater(plan_usage.capacity("gemini", "agy", 1000)["margin"], 0)
+            self.assertIsNone(plan_usage.capacity("gemini", "agy", 1101))
+            self.assertIsNone(plan_usage.capacity("gemini", "agy", 1200))
+            self.assertIsNone(plan_usage.capacity("gemini", "custom", 1000))

@@ -67,6 +67,24 @@ class E2E(unittest.TestCase):
                 self.assertEqual(self.run_solve(f"tarefa {n}"), (0, "feito"))
                 self.assertEqual(self.dispatched(), [want])
 
+    def test_plan_pressure_moves_classifier_and_worker_but_not_manual_choice(self):
+        self.setup_fakes(chatgpt=(OK, lvl(2)))
+        def balance(name, *_):
+            return dict(left=6, margin=-25, minutes=10080, reset=None) if name == "gemini" else dict(left=80, margin=40)
+        with mock.patch.object(neural.plan_usage, "capacity", side_effect=balance):
+            self.assertEqual(self.run_solve(), (0, "feito"))
+            self.assertEqual(self.calls("classifier")[0]["tag"], "chatgpt")
+            self.assertEqual(self.evs("dispatch")[0]["routing"]["origin"], 2)
+            self.assertEqual(self.run_solve(level=2), (0, "feito"))
+            self.assertEqual([x[0] for x in self.dispatched()], [5, 2])
+
+    def test_all_plans_empty_make_no_calls(self):
+        self.setup_fakes()
+        with mock.patch.object(neural.plan_usage, "capacity", return_value=dict(left=0)):
+            self.assertEqual(self.run_solve()[0], 1)
+            self.assertEqual(self.evs("run_end")[-1]["status"], "quota")
+            self.assertFalse(self.calls())
+
     def test_effort_args_reach_cli(self):
         self.setup_fakes()
         self.cfg["warriors"]["chatgpt"]["effort"] = {"extra": ["-c", "model_reasoning_effort=xhigh"]}

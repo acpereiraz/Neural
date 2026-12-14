@@ -290,3 +290,35 @@ if __name__ == "__main__":
     folder = Path.home() / ".neural"
     rows = save_statusline(json.load(sys.stdin), folder)
     print(format_statusline(rows, time.time()))
+
+
+def capacity(name, command, now):
+    """Use only recent, applicable plan windows. Never launch a CLI on the dispatch path."""
+    if command != {"gemini": "agy", "chatgpt": "codex", "claude": "claude"}.get(name):
+        return None
+    if name == "claude":
+        data = read_statusline(Path.home() / ".neural")
+    else:
+        data = _cache.get(name, {})
+        if not 0 <= now - data.get("checked", 0) < 150:
+            return None
+    best = None
+    for row in data.get("windows", []):
+        group = row["group"].lower()
+        if name == "gemini" and "gemini" not in group:
+            continue
+        if name == "chatgpt" and group not in ("", "codex"):
+            continue
+        if name == "claude" and group:
+            continue
+        left, reset, minutes = row["left"], row["reset"], row["minutes"]
+        if left is None or (reset is not None and reset <= now):
+            continue
+        # Preserve 5–40 percentage points depending on the fraction of the window still ahead.
+        remaining = min(1, (reset - now) / (60 * minutes)) if reset and minutes else 0.5
+        margin = left - (5 + 35 * remaining)
+        if left == 0:
+            margin = -100
+        if best is None or margin < best["margin"]:
+            best = dict(row, margin=margin)
+    return best

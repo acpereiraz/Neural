@@ -1,5 +1,6 @@
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -8,6 +9,16 @@ from neural import agent_for, asked_level, next_level, parse_level, parse_subtas
 
 
 class Units(unittest.TestCase):
+    def test_parallel_reservations_and_cleanup(self):
+        with mock.patch.object(neural.plan_usage, "capacity", return_value=dict(left=90, margin=50, minutes=300, reset=None)):
+            with self.assertRaises(RuntimeError):
+                with neural.reserve_level(3, True, {}) as a, neural.reserve_level(3, True, {}) as b:
+                    with neural.reserve_level(3, True, {}) as c:
+                        self.assertEqual([a[0], b[0], c[0]], [3, 6, 9])
+                        raise RuntimeError
+            self.assertEqual(neural.route_level(3, {}, 100)[0], 3)
+            self.assertIsNone(neural.route_level(8, {"claude": 500}, 100)[0])
+
     def test_next_level(self):
         # mesma força na próxima IA; no Claude a última chance é o Opus
         self.assertEqual([next_level(n) for n in (1, 3, 4, 6, 7, 8, 9)], [4, 6, 7, 9, 9, 9, 10])

@@ -321,6 +321,10 @@ Click **Plan balances** above **Local core**. Each bar shows the lowest remainin
 
 While visible, Neural checks [Agy](https://antigravity.google/docs/cli/commands/usage/) and [Codex](https://developers.openai.com/codex/app-server/) every minute. On Windows, Neural starts a private hidden Claude Code console when the app first becomes visible and every five minutes while visible. It runs the [local /usage command](https://code.claude.com/docs/en/commands), closes the panel and reads the status line. It only confirms the command when it recognizes the English menu entry. Login and workspace trust prompts are left unanswered. If the check fails, Neural can still show the last valid reading. A dash means unavailable. Known tokens cover the last 24 hours across local projects. Verified attempts passed checks and belong to successful runs. Account balances include usage outside Neural.
 
+**Automatic routing.** Neural checks each provider’s applicable windows before assigning work. Its target reserve falls from 40% at the start of a window to 5% near reset, with 22.5% used when timing is unknown. The lowest balance minus reserve wins within each plan. For example, 15% with ten minutes left in a five-hour window is comfortable, but 15% with six days left in the week may redirect work. A long task can still exhaust the plan.
+
+Routing keeps the complexity level or moves up the ladder, accounts for concurrent workers and explains changes in the conversation. A confirmed zero excludes that provider from automatic selection. If no eligible provider remains, the run ends with a quota notice. Missing or expired balances keep the normal order. Explicit levels and resumed sessions bypass balance routing. Standalone CLI runs use Claude’s latest local status line reading.
+
 **Optional interactive status line.** To share 5-hour and 7-day windows from an interactive session, adapt this [Claude Code statusLine](https://code.claude.com/docs/en/statusline) example using an absolute script path. If a status line already exists, keep its command and pass a copy of the same JSON input to this script.
 
 ```json

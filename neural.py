@@ -619,8 +619,68 @@ def cli_version(warrior):
     return m and m.group(0)
 
 
-def classify(task):
+_route_lock = threading.Lock()
+_inflight = defaultdict(int)
+
+
+def route_level(level, cooldown, now):
+    """Keep the normal ladder unless a healthier eligible provider can relieve pressure."""
+    candidates = []
+    for lv in range(level, 10, 3):
+        name = agent_for(lv)[0]["warrior"]
+        cmd = CONFIG["warriors"][name]["cmd"][0]
+        cap = plan_usage.capacity(name, cmd, now)
+        if cooldown.get(name, 0) > now or (cap and cap["left"] == 0):
+            continue
+        # Unknown balances are fallback options only. Don't treat them as full.
+        score = min(25, cap["margin"]) - 15 * _inflight[name] if cap else None
+        candidates.append((lv, score, cap))
+    if not candidates:
+        return None, None
+    first, score, cap = candidates[0]
+    known = [c for c in candidates if c[1] is not None]
+    if first != level:
+        return (max(known, key=lambda c: c[1])[0] if known else first), {"reason": "quota", "origin": level}
+    if score is None or (score >= 0 and not _inflight[agent_for(level)[0]["warrior"]]):
+        return level, None
+    selected, gain, _ = max(known, key=lambda c: c[1])
+    if gain <= score + 5 or (cap["margin"] >= 0 and gain < 0):
+        return level, None
+    return selected, dict(origin=level, reason="balance" if cap["margin"] < 0 else "load",
+                          left=cap["left"], minutes=cap["minutes"], reset=cap["reset"])
+
+
+@contextlib.contextmanager
+def reserve_level(level, auto, cooldown):
+    with _route_lock:
+        target, detail = route_level(level, cooldown, time.time()) if auto else (level, None)
+        name = agent_for(target)[0]["warrior"] if target else None
+        if name:
+            _inflight[name] += 1
+    try:
+        yield target, detail
+    finally:
+        if name:
+            with _route_lock:
+                _inflight[name] -= 1
+
+
+def available_orchestrator(cooldown):
     orch = CONFIG["orchestrator"]
+    start = next((i for i in (1, 4, 7) if agent_for(i)[0]["warrior"] == orch["warrior"]), None)
+    if not start:
+        return orch
+    with _route_lock:
+        target, _ = route_level(start, cooldown, time.time())
+    if not target:
+        return None
+    if target == start:
+        return orch
+    tier, agent = agent_for(target)
+    return dict(warrior=tier["warrior"], args=agent["args"])
+
+
+def classify(task):
     rubric = (ROOT / "rubrica.md").read_text(encoding="utf-8")
     emit("classify_start")
     t = time.time()
@@ -633,7 +693,10 @@ def classify(task):
     if quick:
         emit("classified", level=quick, raw="(triagem local)", ms=0, tokens=0, triaged=True)
         return quick
-    if st.get("cooldown", {}).get(orch["warrior"], 0) > time.time():  # orquestrador sem cota: nem tenta
+    cooldown = st.get("cooldown", {})
+    # Preserve the zero-token fallback after a real 429.
+    orch = None if cooldown.get(CONFIG["orchestrator"]["warrior"], 0) > time.time() else available_orchestrator(cooldown)
+    if not orch:
         emit("classify_failed", rc=-1, output="", error="orquestrador sem cota")
         emit("classified", level=5, raw="(orquestrador sem cota)", ms=0, tokens=0)
         return 5
@@ -960,6 +1023,7 @@ def _solve(task, cwd, level, parent, verify=None):
     classified = level is None
     if classified:
         level = classify(task)
+    auto = (classified or getattr(_ctx, "planned_part", False)) and not getattr(_ctx, "resume", None)
     first = need = level  # need: nível que a tarefa exigiu; pulos por cota/crash não contam
     handoff, attempt, spent, t0 = "", 0, 0, time.time()
     work = getattr(_ctx, "workdir", None) or cwd
@@ -974,35 +1038,43 @@ def _solve(task, cwd, level, parent, verify=None):
         if cancelled(_ctx.run):
             raise Cancelled
         attempt += 1
-        tier, agent = agent_for(level)
-        who = dict(attempt=attempt, level=level, tier=tier["name"], warrior=tier["warrior"], agent=agent["name"])
-        until = load_state().get("cooldown", {}).get(tier["warrior"], 0)
-        if until > time.time():  # IA sem cota: pula sem gastar uma chamada que vai falhar
-            emit("skip", until=until, **who)
-            print(f"  {agent['name']}: cota em pausa até {time.strftime('%H:%M', time.localtime(until))}", file=sys.stderr)
-            if next_level(level, True) > 9:
-                emit("run_end", status="quota", attempts=attempt, final_level=level, tokens=spent,
-                     answer="Todas as IAs restantes estão sem cota no momento.", ms=int((time.time() - t0) * 1000))
-                return 1, "Todas as IAs restantes estão sem cota no momento."
-            level = next_level(level, True)
-            continue
-        required = rules + WORKER_RULE + task + handoff
-        if budget and len(required) > budget:
-            msg = "O pedido e as instruções excedem o limite de contexto. Divida a tarefa ou aumente o limite."
-            emit("run_end", status="blocked", attempts=attempt - 1, final_level=level, tokens=spent,
-                 answer=msg, ms=int((time.time() - t0) * 1000))
-            return 1, msg
-        extra = context if not budget or len(required) + len(context) <= budget else ""
-        prompt = rules + extra + WORKER_RULE + task + handoff
-        manifest = dict(permission=mode, prompt_chars=len(prompt), limit=budget, map_chars=len(extra),
-                        handoff_chars=len(handoff), verify=verify, task_sha256=hashlib.sha256(task.encode()).hexdigest())
-        emit("dispatch", manifest=manifest, **who)
-        print(f"[{tier['name']} {level} / {agent['name']}] trabalhando...", file=sys.stderr)
-        t = time.time()
+        cooldown = load_state().get("cooldown", {})
         try:
-            eff = CONFIG["warriors"][tier["warrior"]].get("effort", {}).get(agent.get("effort"), [])
-            rc, out, err, tokens = run_cli(tier["warrior"], agent["args"] + eff, prompt, work,
-                                           CONFIG["timeout_seconds"], mode)
+            with reserve_level(level, auto, cooldown) as (target, routing):
+                if target is None:
+                    msg = "Todas as IAs restantes estão sem cota no momento."
+                    emit("run_end", status="quota", attempts=attempt - 1, final_level=level, tokens=spent,
+                         answer=msg, ms=int((time.time() - t0) * 1000))
+                    return 1, msg
+                level = target
+                tier, agent = agent_for(level)
+                who = dict(attempt=attempt, level=level, tier=tier["name"], warrior=tier["warrior"], agent=agent["name"])
+                until = cooldown.get(tier["warrior"], 0)
+                if until > time.time():  # IA sem cota: pula sem gastar uma chamada que vai falhar
+                    emit("skip", until=until, **who)
+                    print(f"  {agent['name']}: cota em pausa até {time.strftime('%H:%M', time.localtime(until))}", file=sys.stderr)
+                    if next_level(level, True) > 9:
+                        emit("run_end", status="quota", attempts=attempt, final_level=level, tokens=spent,
+                             answer="Todas as IAs restantes estão sem cota no momento.", ms=int((time.time() - t0) * 1000))
+                        return 1, "Todas as IAs restantes estão sem cota no momento."
+                    level = next_level(level, True)
+                    continue
+                required = rules + WORKER_RULE + task + handoff
+                if budget and len(required) > budget:
+                    msg = "O pedido e as instruções excedem o limite de contexto. Divida a tarefa ou aumente o limite."
+                    emit("run_end", status="blocked", attempts=attempt - 1, final_level=level, tokens=spent,
+                         answer=msg, ms=int((time.time() - t0) * 1000))
+                    return 1, msg
+                extra = context if not budget or len(required) + len(context) <= budget else ""
+                prompt = rules + extra + WORKER_RULE + task + handoff
+                manifest = dict(permission=mode, prompt_chars=len(prompt), limit=budget, map_chars=len(extra),
+                                handoff_chars=len(handoff), verify=verify, task_sha256=hashlib.sha256(task.encode()).hexdigest())
+                emit("dispatch", manifest=manifest, routing=routing, **who)
+                print(f"[{tier['name']} {level} / {agent['name']}] trabalhando...", file=sys.stderr)
+                t = time.time()
+                eff = CONFIG["warriors"][tier["warrior"]].get("effort", {}).get(agent.get("effort"), [])
+                rc, out, err, tokens = run_cli(tier["warrior"], agent["args"] + eff, prompt, work,
+                                               CONFIG["timeout_seconds"], mode)
             status = status_of(rc, out, err)
             if status == "ok" and verify:
                 report = verify_report(verify, work, baseline)
@@ -1167,8 +1239,13 @@ def run_strategy(task, cwd, parent, steps, level, done):
 def solve_plan(task, cwd):
     """O orquestrador quebra a tarefa em subtarefas independentes e o cérebro roda todas em paralelo."""
     _ctx.run = next_run_id()
-    parent, n, orch = _ctx.run, CONFIG.get("plan_max_subtasks", 4), CONFIG["orchestrator"]
+    parent, n = _ctx.run, CONFIG.get("plan_max_subtasks", 4)
+    orch = available_orchestrator(load_state().get("cooldown", {}))
     emit("plan_start", task=task[:2000], cwd=str(cwd), draft=getattr(_ctx, "draft", None))
+    if not orch:
+        msg = "Todas as IAs restantes estão sem cota no momento."
+        emit("plan_end", status="quota", subtasks=0, answer=msg)
+        return 1, msg
     t = time.time()
     try:
         _, out, _, tokens = run_cli(orch["warrior"], orch["args"], plan_prompt(n) + task, ROOT,
@@ -1399,6 +1476,7 @@ def run_plan(cwd, parent, parts, ready, batch=False):
     isolated = len(parts) > 1 and shutil.which("git") is not None and Path(cwd).is_dir()
 
     def part(i):
+        _ctx.planned_part = not batch
         _ctx.part, _ctx.attachments, _ctx.permission = i, folder, permission
         result = execute_part(i)
         if not batch and i not in ready and result[0] == 0 and not cancelled(parent):
@@ -1618,7 +1696,8 @@ def estimate(task, strategy=None, level=None):
 
     name = strategy or CONFIG.get("strategy") or "hierarquia"
     steps = CONFIG.get("strategies", {}).get(name, {}).get("steps") or [{}]
-    hit = load_state().get("classify_cache", {}).get(task_key(task)) if CONFIG.get("cache_classification", True) else None
+    state = load_state()
+    hit = state.get("classify_cache", {}).get(task_key(task)) if CONFIG.get("cache_classification", True) else None
     start = level or hit or triage(task)  # a mesma ordem do classify(): cache antes da triagem
     lv0 = steps[0].get("level", "auto")
     parts, how = [], "" if level else "cache" if hit else "triagem local" if start else ""
@@ -1629,6 +1708,9 @@ def estimate(task, strategy=None, level=None):
             continue  # se der certo de primeira, a verificação passa e a etapa é pulada
         for v in st.get("levels") or [st.get("level", "auto")]:
             lv = level if i == 0 and level and "levels" not in st else v if type(v) is int else start
+            if lv and v == "auto" and not level:
+                with _route_lock:
+                    lv, _ = route_level(lv, state.get("cooldown", {}), time.time())
             parts.append({"what": (st.get("name") or "Executor") + (" · " + agent_for(lv)[1]["name"] if lv else ""),
                           "level": lv, "tokens": cost(lv) if lv else avg([t for xs in per_level.values() for t in xs])})
     known = [x["tokens"] for x in parts if x["tokens"]]
@@ -2108,6 +2190,11 @@ def main():
         ap.error("informe a tarefa, ou use --doctor / --stats / --serve")
     if a.verify:
         CONFIG["verify_cmd"] = a.verify
+    # The desktop fills the cache through /usage. Standalone runs have no renderer.
+    if not a.level and not a.estimate:
+        with ThreadPoolExecutor(2) as pool:
+            for name in ("gemini", "chatgpt"):
+                pool.submit(plan_usage.read, name, CONFIG["warriors"][name]["cmd"][0], clean_env(), kill_tree)
     if a.estimate:
         return print(json.dumps(estimate(" ".join(a.tasks), a.strategy, a.level), ensure_ascii=False, indent=2))
     if a.plan:
