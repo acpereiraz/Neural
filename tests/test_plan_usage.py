@@ -33,6 +33,14 @@ class PlanUsage(unittest.TestCase):
         self.assertIsNone(plan_usage.claude("invalid"))
         self.assertIsNone(plan_usage.claude('{"type":"assistant"}'))
 
+    def test_statusline_shows_remaining_time_and_drops_expired_windows(self):
+        rows = [plan_usage.window("", 300, 75, 10000 + 3660),
+                plan_usage.window("", 10080, 28, 10000 + 2 * 86400 + 30)]
+        text = plan_usage.format_statusline(rows, 10000)
+        self.assertIn("5h: 75.0% livre · renova em 1h 01m", text)
+        self.assertIn("Semanal: 28.0% livre · renova em 2d 0h 01m", text)
+        self.assertNotIn("5h:", plan_usage.format_statusline(rows, 13660))
+
     def test_statusline_records_only_quota_fields_and_expires(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -40,6 +48,7 @@ class PlanUsage(unittest.TestCase):
                 "five_hour": {"used_percentage": 9, "resets_at": 1800000000},
                 "seven_day": {"used_percentage": 100, "resets_at": 1800000001}}}
             plan_usage.save_statusline(data, folder)
+            plan_usage.save_statusline({}, folder)
             self.assertNotIn("private", (folder / "claude-limits.json").read_text())
             self.assertEqual([w["left"] for w in plan_usage.read_statusline(folder)["windows"]], [91, 0])
             with mock.patch("time.time", return_value=9999999999):

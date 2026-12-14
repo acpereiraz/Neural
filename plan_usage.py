@@ -1,6 +1,7 @@
 """Cotas das assinaturas. Não inferir percentual a partir dos tokens do Neural."""
 import datetime
 import json
+import math
 from pathlib import Path
 import sys
 import tempfile
@@ -71,6 +72,9 @@ def save_statusline(data, folder):
         used = info.get("used_percentage")
         if number(used) and used <= 100:
             rows.append(window("", minutes, 100 - used, info.get("resets_at")))
+    if not rows:
+        # Uma sessão nova ainda não recebeu as cotas. Não apagar a última leitura válida.
+        return []
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w", dir=folder, delete=False, encoding="utf8") as tmp:
         json.dump(dict(checked=time.time(), windows=rows), tmp)
@@ -147,6 +151,25 @@ def read(name, command, env, kill):
         _cache[name] = dict(checked=now, windows=rows)
         return _cache[name]
 
+
+def format_statusline(rows, now):
+    parts = []
+    for row in rows:
+        label = "5h" if row["minutes"] == 300 else "Semanal"
+        reset = row["reset"]
+        if reset and reset <= now:
+            continue
+        text = f"{label}: {row['left']:.1f}% livre"
+        if reset:
+            minutes = math.ceil((reset - now) / 60)
+            days, hours = divmod(minutes // 60, 24)
+            duration = (f"{days}d " if days else "") + f"{hours}h {minutes % 60:02d}m"
+            text += f" · renova em {duration}"
+        parts.append(text)
+    return " | ".join(parts) or "Claude · aguardando dados do plano"
+
+
 if __name__ == "__main__":
-    rows = save_statusline(json.load(sys.stdin), Path.home() / ".neural")
-    print(" | ".join(f"{w['minutes'] // 60}h: {w['left']:.1f}% left" for w in rows))
+    folder = Path.home() / ".neural"
+    rows = save_statusline(json.load(sys.stdin), folder)
+    print(format_statusline(rows, time.time()))

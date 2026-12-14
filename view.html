@@ -2167,6 +2167,8 @@ $("plansBtn").onclick = () => { $("plans").showModal(); renderPlans(); };
 $("plansClose").onclick = () => $("plans").close();
 document.addEventListener("visibilitychange", refreshPlans);
 setInterval(refreshPlans, 60000);
+// O arquivo da StatusLine é local. Atualizar sem chamar as CLIs dos outros provedores.
+setInterval(() => { if (!document.hidden) readBalance("claude"); }, 5000);
 setInterval(() => { if (!document.hidden) renderPlans(); }, 15000);
 refreshPlans();
 
