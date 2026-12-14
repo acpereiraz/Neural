@@ -58,6 +58,13 @@ async function checkDesktop() {
   q("#plansClose").click();
   q(".top-menu summary").click();
   check(q(".top-menu details").open, "File menu did not open");
+  const popup = q(".top-popup"), rect = popup.getBoundingClientRect();
+  const handle = q('.rsz[data-var="navw"]');
+  const previousLeft = handle.style.left;
+  handle.style.left = (rect.left + 35) + "px";
+  const atMenu = document.elementFromPoint(rect.left + 35, rect.top + 12);
+  check(popup.contains(atMenu), "Resize handle overlays the file menu");
+  handle.style.left = previousLeft;
   check(q('[data-action="folder"]') && q('[data-edit="paste"]'), "Menu actions missing");
   q(".top-menu summary").click();
   q("#cfgNav").click();
