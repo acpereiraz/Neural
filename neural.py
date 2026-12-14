@@ -623,13 +623,16 @@ _route_lock = threading.Lock()
 _inflight = defaultdict(int)
 
 
-def route_level(level, cooldown, now):
+def provider_capacity(name, now):
+    return plan_usage.capacity(name, CONFIG["warriors"][name]["cmd"][0], now)
+
+
+def route_level(level, cooldown, now, capacities=None):
     """Keep the normal ladder unless a healthier eligible provider can relieve pressure."""
     candidates = []
     for lv in range(level, 10, 3):
         name = agent_for(lv)[0]["warrior"]
-        cmd = CONFIG["warriors"][name]["cmd"][0]
-        cap = plan_usage.capacity(name, cmd, now)
+        cap = capacities[name] if capacities is not None else provider_capacity(name, now)
         if cooldown.get(name, 0) > now or (cap and cap["left"] == 0):
             continue
         # Unknown balances are fallback options only. Don't treat them as full.
@@ -648,6 +651,39 @@ def route_level(level, cooldown, now):
         return level, None
     return selected, dict(origin=level, reason="balance" if cap["margin"] < 0 else "load",
                           left=cap["left"], minutes=cap["minutes"], reset=cap["reset"])
+
+
+def routing_preview():
+    """Simulate each starting tier on one snapshot without reserving a worker."""
+    now = time.time()
+    cooldown = load_state().get("cooldown", {})
+    names = [tier["warrior"] for tier in CONFIG["tiers"]]
+    caps = {name: provider_capacity(name, now) for name in names}
+    with _route_lock:
+        routes = []
+        for level in (1, 4, 7):
+            target, detail = route_level(level, cooldown, now, caps)
+            routes.append(dict(level=level, provider=agent_for(target)[0]["warrior"] if target else None,
+                               reason=detail["reason"] if detail else None))
+        active = dict(_inflight)
+    providers = {}
+    for name, own in zip(names, routes):
+        cap, until = caps[name], cooldown.get(name, 0)
+        if until > now:
+            status = "paused"
+        elif cap and cap["left"] == 0:
+            status = "empty"
+        elif not cap:
+            status = "unknown"
+        elif name == routes[0]["provider"]:
+            status = "priority"
+        elif own["provider"] != name or cap["margin"] < 0:
+            status = "preserve"
+        else:
+            status = "available"
+        providers[name] = dict(status=status, active=active.get(name, 0), until=until,
+                               capacity=cap, reason=own["reason"], alternative=own["provider"])
+    return dict(routes=routes, providers=providers)
 
 
 @contextlib.contextmanager
@@ -1888,9 +1924,11 @@ class View(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.reply(403, {"error": "proibido"})
-        if self.path in ("/usage/gemini", "/usage/chatgpt", "/usage/claude"):
+        if self.path in ("/usage/gemini", "/usage/chatgpt", "/usage/claude", "/usage/routing"):
             if self.headers.get("X-Neural-Token") != TOKEN:
                 return self.reply(403, {"error": "proibido"})
+            if self.path == "/usage/routing":
+                return self.reply(200, routing_preview())
             name = self.path.split("/")[-1]
             cmd = CONFIG["warriors"].get(name, {}).get("cmd") or [None]
             if name == "claude":

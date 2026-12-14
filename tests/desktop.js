@@ -50,6 +50,10 @@ async function checkDesktop() {
   q("#plansBtn").click();
   check(q("#planMini").textContent.includes("23%"), "Active limit missing or expired limit shown");
   check(q("#planDetail").querySelectorAll("section").length === 3, "Missing plan details");
+  await until(() => q("#planDetail").querySelectorAll(".route-tag").length === 3, "Missing routing badges");
+  check(q("#planDetail").querySelectorAll(".route-summary b").length === 3, "Missing tier choices");
+  check(q("#planDetail").querySelectorAll(".route-note").length === 3, "Missing routing reasons");
+  check(q("#planMini").querySelectorAll(".route-tag").length === 3, "Missing compact badges");
   q("#plansClose").click();
   q("#cfgNav").click();
   q('[data-view="stats"]').click();

@@ -326,8 +326,29 @@ class Http(Base):
             self.assertEqual(self.req("GET", bad)[0], 404, bad)
 
     def test_plan_usage_rejects_requests_without_local_token(self):
-        for provider in ("gemini", "claude", "chatgpt"):
+        for provider in ("gemini", "claude", "chatgpt", "routing"):
             self.assertEqual(self.req("GET", "/usage/" + provider, token=False)[0], 403)
+
+    def test_live_routing_preview(self):
+        caps = dict(gemini=dict(left=8, margin=-12, minutes=300, reset=None),
+                    chatgpt=dict(left=80, margin=60), claude=dict(left=0))
+        with mock.patch.object(neural, "provider_capacity", side_effect=lambda name, now: caps[name]):
+            status, body = self.req("GET", "/usage/routing")
+            self.assertEqual(status, 200)
+            preview = json.loads(body)
+            self.assertEqual([r["provider"] for r in preview["routes"]], ["chatgpt", "chatgpt", None])
+            p = preview["providers"]
+            self.assertEqual(p["gemini"]["status"], "preserve")
+            self.assertEqual(p["gemini"]["reason"], "balance")
+            self.assertEqual(p["chatgpt"]["status"], "priority")
+            self.assertEqual(p["claude"]["status"], "empty")
+            caps.update(gemini=dict(left=90, margin=55, minutes=300, reset=None), claude=None)
+            with neural.reserve_level(1, True, {}):
+                p = neural.routing_preview()["providers"]
+                self.assertEqual(p["gemini"]["reason"], "load")
+                self.assertEqual(p["gemini"]["active"], 1)
+                self.assertEqual(p["claude"]["status"], "unknown")
+            self.assertEqual(neural.routing_preview()["providers"]["gemini"]["status"], "priority")
 
     def test_get_doctor_lists_each_ai(self):
         rows = [{"name": "gemini", "cli": "agy", "found": False, "ok": False, "detail": "", "install": "x", "login": "y"}]

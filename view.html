@@ -129,6 +129,15 @@
   #plans::backdrop { background:rgba(8,9,12,.6); }
   #plans .set-head { position:sticky; top:0; background:var(--surface); }
   #planDetail, .plan-help { padding:0 24px; }
+  #planMini .route-line { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:2px 6px; margin-top:2px; }
+  #planMini .route-line small { color:var(--dim); font-size:var(--t-xs); }
+  .route-summary { font-size:var(--t-sm); color:var(--ink-2); margin:10px 0 4px; }
+  .route-summary div { display:flex; flex-wrap:wrap; gap:6px 16px; margin-top:6px; color:var(--ink); }
+  .route-tag { color:var(--ink-2); font-size:var(--t-xs); font-weight:600; }
+  .route-tag.priority { color:var(--primary); }
+  .route-tag.preserve { color:var(--warn); }
+  .route-tag.empty, .route-tag.paused { color:var(--bad); }
+  .route-note { font-size:var(--t-sm); margin:5px 0; color:var(--ink-2); line-height:1.45; }
   #planDetail section { padding:12px 0; border-bottom:1px solid var(--line); }
   #planDetail .plan-row { margin:0; font-size:var(--t-md); }
   #planDetail .plan-meta { font-size:var(--t-sm); margin-top:3px; flex-wrap:wrap; }
@@ -765,6 +774,7 @@ const I18N = {
     w_step1: "Conexões", w_step2: "Pasta do projeto",
     w_checking: "Verificando…", w_ready: "Conectado",
     timeout_l: "Sem resposta",
+    rp_heading: "Próxima IA por nível inicial · modo automático", rp_priority: "Prioridade", rp_preserve: "Preservando", rp_available: "Disponível", rp_paused: "Em pausa", rp_empty: "Esgotado", rp_unknown: "Sem leitura", rp_default: "Ordem padrão da hierarquia", rp_better: "Mais margem que {name}", rp_busy: "Menos carga que {name}", rp_low: "Abaixo da reserva de {pct}%", rp_load: "Carga distribuída para {name}", rp_running: "Em execução", rp_pause: "Pausa local por mais", rp_zero: "Sem saldo disponível", rp_stale: "Sem saldo recente para roteamento", rp_healthy: "Saldo acima da reserva ou no limite", rp_offline: "Prévia indisponível", rp_none: "Sem IA",
     plan_balance: "Saldo dos planos", no_pct: "Sem percentual", no_plan: "Sem dados", no_reset: "Sem previsão", resets_l: "Renova em", weekly_l: "Semanal", day_l: "Últimas 24 h", verified_day: "Verificadas", updated_l: "Atualizado", pending_balance: "Aguardando novo saldo", plan_note: "O rodapé mostra o menor saldo informado. Amarelo indica até 30% e vermelho até 10%. Os tokens são os registrados pelo Neural em todos os projetos. A cota da conta inclui uso externo. Agy e Codex atualizam a cada minuto. No Windows, o Neural consulta /usage do Claude em segundo plano a cada 5 minutos. A StatusLine pode atualizar antes.",
     attempt_l: "Tentativa", part_l: "Parte", reused_l: "Reutilizada", wait_merge: "Aguardando integração", pending_l: "Somente pendentes", all_revs: "Todas as revisões", blocked_l: "Bloqueada",
     verified_l: "Execuções verificadas", tokens_verified: "Tokens conhecidos por execução verificada", known_calls: "Chamadas com tokens registrados", regressions_l: "Regressões detectadas", f_prompt_max_chars: "Limite de caracteres por tentativa (0 desativa)", missing_tests: "Testes ausentes ou ignorados", junit_hint: "Relatório opcional", new_msgs: "Novas mensagens", on_disk: "Já alterado na pasta", needs_user: "Precisa de você", in_progress: "Em andamento", recent_l: "Recentes", inconclusive: "Comparação inconclusiva", new_fail: "Novas falhas", w_nologin: "Desconectado", w_missing: "Não instalado",
@@ -833,6 +843,7 @@ const I18N = {
     w_step1: "Connections", w_step2: "Project folder",
     w_checking: "Checking…", w_ready: "Connected",
     timeout_l: "No response",
+    rp_heading: "Next provider by starting level · automatic mode", rp_priority: "Priority", rp_preserve: "Conserving", rp_available: "Available", rp_paused: "Paused", rp_empty: "Exhausted", rp_unknown: "No reading", rp_default: "Default provider order", rp_better: "More headroom than {name}", rp_busy: "Lower load than {name}", rp_low: "Below the {pct}% reserve", rp_load: "Sharing work with {name}", rp_running: "Running", rp_pause: "Local pause remaining", rp_zero: "No remaining balance", rp_stale: "No recent routing balance", rp_healthy: "At or above reserve", rp_offline: "Preview unavailable", rp_none: "None",
     plan_balance: "Plan balances", no_pct: "No percentage", no_plan: "No data", no_reset: "Reset unknown", resets_l: "Resets in", weekly_l: "Weekly", day_l: "Last 24 h", verified_day: "Verified", updated_l: "Updated", pending_balance: "Awaiting new balance", plan_note: "The sidebar shows the lowest reported balance. Yellow indicates 30% or less and red 10% or less. Tokens are recorded by Neural across projects. Account limits include outside usage. Agy and Codex refresh every minute. On Windows, Neural checks Claude /usage in the background every 5 minutes. The status line can update sooner.",
     attempt_l: "Attempt", part_l: "Part", reused_l: "Reused", wait_merge: "Waiting for integration", pending_l: "Pending only", all_revs: "All revisions", blocked_l: "Blocked",
     verified_l: "Verified runs", tokens_verified: "Known tokens per verified run", known_calls: "Calls with recorded tokens", regressions_l: "Regressions detected", f_prompt_max_chars: "Character limit per attempt (0 disables)", missing_tests: "Missing or skipped tests", junit_hint: "Optional report", new_msgs: "New messages", on_disk: "Already changed on disk", needs_user: "Needs you", in_progress: "In progress", recent_l: "Recent", inconclusive: "Inconclusive comparison", new_fail: "New failures", w_nologin: "Not signed in", w_missing: "Not installed",
@@ -901,6 +912,7 @@ const I18N = {
     w_step1: "Conexiones", w_step2: "Carpeta del proyecto",
     w_checking: "Verificando…", w_ready: "Conectada",
     timeout_l: "Sin respuesta",
+    rp_heading: "Siguiente IA por nivel inicial · modo automático", rp_priority: "Prioridad", rp_preserve: "Preservando", rp_available: "Disponible", rp_paused: "En pausa", rp_empty: "Agotado", rp_unknown: "Sin lectura", rp_default: "Orden predeterminado", rp_better: "Más margen que {name}", rp_busy: "Menos carga que {name}", rp_low: "Por debajo de la reserva del {pct}%", rp_load: "Carga distribuida a {name}", rp_running: "En ejecución", rp_pause: "Pausa local restante", rp_zero: "Sin saldo disponible", rp_stale: "Sin saldo reciente para el enrutamiento", rp_healthy: "Saldo igual o superior a la reserva", rp_offline: "Vista previa no disponible", rp_none: "Sin IA",
     plan_balance: "Saldo de los planes", no_pct: "Sin porcentaje", no_plan: "Sin datos", no_reset: "Sin previsión", resets_l: "Se renueva en", weekly_l: "Semanal", day_l: "Últimas 24 h", verified_day: "Verificadas", updated_l: "Actualizado", pending_balance: "Esperando nuevo saldo", plan_note: "La barra muestra el menor saldo disponible. Amarillo indica hasta un 30% y rojo hasta un 10%. Los tokens son los registrados por Neural en todos los proyectos. La cuota incluye uso externo. Agy y Codex se actualizan cada minuto. En Windows, Neural consulta /usage de Claude en segundo plano cada 5 minutos. La barra de estado puede actualizarse antes.",
     attempt_l: "Intento", part_l: "Parte", reused_l: "Reutilizada", wait_merge: "Esperando integración", pending_l: "Solo pendientes", all_revs: "Todas las revisiones", blocked_l: "Bloqueada",
     verified_l: "Ejecuciones verificadas", tokens_verified: "Tokens conocidos por ejecución verificada", known_calls: "Llamadas con tokens registrados", regressions_l: "Regresiones detectadas", f_prompt_max_chars: "Límite de caracteres por intento (0 desactiva)", missing_tests: "Pruebas ausentes u omitidas", junit_hint: "Informe opcional", new_msgs: "Mensajes nuevos", on_disk: "Ya modificado en la carpeta", needs_user: "Requiere atención", in_progress: "En curso", recent_l: "Recientes", inconclusive: "Comparación no concluyente", new_fail: "Fallos nuevos", w_nologin: "Sin sesión", w_missing: "No instalada",
@@ -2077,8 +2089,52 @@ const welcomeProviders = { gemini: ["Agy", "✦", "#98aaff"], claude: ["Claude",
 const balances = {}, reading = new Set(), usageDay = [];
 let claudeEvents = [];
 let usageFrame = 0;
+let routing, routingBusy = false, routingTimer;
+async function readRouting() {
+  if (routingBusy || document.hidden) return;
+  routingBusy = true;
+  try {
+    const r = await fetch("/usage/routing", { headers: { "X-Neural-Token": TOKEN }, signal: AbortSignal.timeout(4000) });
+    if (!r.ok) throw Error(r.status);
+    routing = await r.json();
+  } catch { routing = null; }
+  finally { routingBusy = false; renderPlans(); }
+}
+function queueRouting() {
+  if (routingTimer) return;
+  routingTimer = setTimeout(() => { routingTimer = null; readRouting(); }, 150);
+}
+const providerLabel = name => welcomeProviders[name]?.[0] || t("rp_none");
+function routingSummary() {
+  if (!routing) return '<p class="route-summary">' + esc(t(routing === null ? "rp_offline" : "w_checking")) + '</p>';
+  const bands = routing.routes.map(r => '<span>' + r.level + '–' + (r.level + 2) + ' → <b>' + esc(providerLabel(r.provider)) + '</b></span>');
+  return '<div class="route-summary">' + esc(t("rp_heading")) + '<div>' + bands.join("") + '</div></div>';
+}
+function routeNote(p, now) {
+  const c = p.capacity, first = routing.routes[0], notes = [];
+  if (p.status === "paused") notes.push(t("rp_pause") + " " + planTime(p.until - now));
+  else if (p.status === "empty") notes.push(t("rp_zero"));
+  else if (!c) notes.push(t("rp_stale"));
+  else {
+    if (p.status === "priority") {
+      const origin = providerLabel(warriorOf(1));
+      notes.push(first.reason === "quota" ? origin + " · " + t("route_quota")
+        : first.reason ? t(first.reason === "load" ? "rp_busy" : "rp_better", {name:origin}) : t("rp_default"));
+    }
+    if (p.reason === "load") notes.push(t("rp_load", {name:providerLabel(p.alternative)}));
+    if (c.margin < 0) notes.push(t("rp_low", {pct: +(c.left - c.margin).toFixed(1)}));
+    else if (p.status === "available") notes.push(t("rp_healthy"));
+  }
+  if (c && p.status !== "paused") {
+    notes.push([planWindow(c.minutes), (Math.round(c.left * 10) / 10) + "%",
+      c.reset > now ? t("resets_l") + " " + planTime(c.reset - now) : ""].filter(Boolean).join(" "));
+  }
+  if (p.active) notes.push(t("rp_running") + " " + p.active);
+  return notes.join(" · ");
+}
 const epoch = () => Date.now() / 1000;
 function trackUsage(e) {
+  if (["dispatch", "result", "run_end"].includes(e.type) && e.ts >= epoch() - 5) queueRouting();
   if (e.type === "plan_usage" && e.window && e.warrior === "claude") {
     const rows = claudeEvents;
     const i = rows.findIndex(x => x.minutes === e.window.minutes && x.group === e.window.group);
@@ -2098,10 +2154,11 @@ async function readBalance(name) {
     const result = await r.json();
     balances[name] = result.windows.map(w => ({ ...w, checked: result.checked }));
   } catch { balances[name] = []; }
-  finally { reading.delete(name); renderPlans(); }
+  finally { reading.delete(name); renderPlans(); queueRouting(); }
 }
 function refreshPlans() {
   if (document.hidden) return;
+  readRouting();
   for (const name of Object.keys(welcomeProviders)) readBalance(name);
   renderPlans();
 }
@@ -2125,7 +2182,7 @@ function planBar(left) {
 }
 function renderPlans() {
   const now = epoch(), details = $("plans").open;
-  let mini = "", body = "";
+  let mini = "", body = details ? routingSummary() : "";
   while (usageDay.length && usageDay[0].ts < now - 86400) usageDay.shift();
   const checks = new Map(), completed = new Map();
   if (details) for (const e of usageDay) {
@@ -2148,15 +2205,19 @@ function renderPlans() {
     const low = rows[0], left = low?.left;
     const hint = !low ? t(reading.has(name) ? "w_checking" : "no_plan") : low.expired ? t("pending_balance")
       : [planWindow(low.minutes), low.reset ? planTime(low.reset - now) : ""].filter(Boolean).join(" · ");
+    const p = routing?.providers[name];
+    const note = p ? routeNote(p, now) : "";
+    const badge = p ? '<span class="route-tag ' + esc(p.status) + '">' + esc(t("rp_" + p.status)) + '</span>' : "";
     const title = providerIcon(name) + esc(label);
-    mini += `<span class="plan-row">${title}<small>${esc(hint)}</small><strong>${balancePercent(left)}</strong></span>${planBar(left)}`;
+    mini += `<span class="plan-row">${title}<strong>${balancePercent(left)}</strong></span><span class="route-line" title="${esc(note)}">${badge}<small>${esc(hint)}</small></span>${planBar(left)}`;
     if (!details) continue;
     const events = usageDay.filter(e => e.warrior === name), calls = events.filter(e => e.type === "result");
     const known = events.filter(e => Number.isFinite(e.tokens));
     const verified = calls.filter(e => completed.get(e.run) === "ok" && checks.get(e.run)?.ok && checks.get(e.run).attempt === e.attempt);
     const tokens = known.length ? fmt(known.reduce((sum, e) => sum + e.tokens, 0)) : "—";
     const stamp = rows.length && rows.every(w => w.checked === rows[0].checked) ? dayHm(rows[0].checked) : "";
-    body += `<section><div class="plan-row">${title}<strong>${tokens} tokens</strong></div>
+    body += `<section><div class="plan-row">${title}${badge}<strong>${tokens} tokens</strong></div>
+      ${note ? '<div class="route-note">' + esc(note) + '</div>' : ""}
       <div class="plan-meta">Neural · ${t("day_l")}${calls.length ? " · " + t("verified_day") + " " + verified.length + "/" + calls.length : ""}${stamp ? " · " + t("updated_l") + " " + esc(stamp) : ""}</div>`;
     if (!rows.length) body += `<p class="plan-meta">${esc(hint)}</p>`;
     for (const w of rows.sort((a, b) => a.group.localeCompare(b.group) || a.minutes - b.minutes)) {
@@ -2171,10 +2232,11 @@ function renderPlans() {
   $("planMini").innerHTML = mini;
   if (details) $("planDetail").innerHTML = body;
 }
-$("plansBtn").onclick = () => { $("plans").showModal(); renderPlans(); };
+$("plansBtn").onclick = () => { $("plans").showModal(); renderPlans(); readRouting(); };
 $("plansClose").onclick = () => $("plans").close();
 document.addEventListener("visibilitychange", refreshPlans);
 setInterval(refreshPlans, 60000);
+setInterval(() => { if ($("plans").open) readRouting(); }, 3000);
 // O core limita as consultas ao Claude. Entre elas, lê apenas a StatusLine local.
 setInterval(() => { if (!document.hidden) readBalance("claude"); }, 5000);
 setInterval(() => { if (!document.hidden) renderPlans(); }, 15000);
