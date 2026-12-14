@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 - 2026-12-14
+
+### Fixed
+- Title bar menus stay above the window resize handles, so they can be clicked near the edges.
+
 ## 0.3.0 - 2026-12-14
 
 ### Added

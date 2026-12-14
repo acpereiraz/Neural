@@ -278,7 +278,7 @@ The interface with the 3D Brain, change review and Settings runs as an Electron 
 ```powershell
 npm install
 npm start          # opens the app from source
-npm run dist       # builds dist/Neural Setup 0.3.0.exe
+npm run dist       # builds dist/Neural Setup 0.3.1.exe
 ```
 
 The installer is unsigned, so Windows may warn on first run.
