@@ -8,6 +8,29 @@ import plan_usage
 
 
 class PlanUsage(unittest.TestCase):
+    def test_claude_menu_requires_builtin_usage_command(self):
+        self.assertTrue(plan_usage.usage_menu("/usage   Show session cost, plan usage, and activity stats"))
+        for text in ("Trust this folder?", "/usage", "/usage-credits Configure usage credits"):
+            self.assertFalse(plan_usage.usage_menu(text))
+
+    def test_claude_background_refresh_is_throttled_and_uses_cache_on_failure(self):
+        data = dict(checked=999, windows=[dict(minutes=300, reset=1100, left=80)])
+        with mock.patch.object(plan_usage, "_claude_next", 0), mock.patch("sys.platform", "win32"), \
+                mock.patch("shutil.which", return_value="claude.exe"), mock.patch("time.time", return_value=1000) as clock, \
+                mock.patch.object(plan_usage, "read_statusline", return_value=data), \
+                mock.patch.object(plan_usage, "refresh_claude", side_effect=OSError) as refresh:
+            self.assertFalse(plan_usage.claude_balance("test-fake", {}, None)["windows"])
+            refresh.assert_not_called()
+            for _ in range(3):
+                self.assertEqual(plan_usage.claude_balance("claude", {}, None), data)
+            refresh.assert_called_once()
+            clock.return_value = 1104
+            plan_usage.claude_balance("claude", {}, None)
+            self.assertEqual(refresh.call_count, 2)
+            clock.return_value = 1403
+            plan_usage.claude_balance("claude", {}, None)
+            self.assertEqual(refresh.call_count, 2)
+
     def test_agy_groups_and_real_reset(self):
         data = {"command": {"data": {"groups": [{"name": "Gemini", "buckets": [
             {"window": "5h", "remaining_fraction": .25, "reset_time": "2026-01-01T00:00:00Z"},

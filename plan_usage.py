@@ -2,6 +2,9 @@
 import datetime
 import json
 import math
+import os
+import re
+import shlex
 from pathlib import Path
 import sys
 import tempfile
@@ -95,6 +98,118 @@ def read_statusline(folder):
     return dict(checked=None, windows=[])
 
 
+def usage_menu(text):
+    # Só confirmar o comando local reconhecido pelo próprio Claude Code.
+    return bool(re.search(r"/usage\s+Show session cost, plan usage", text, re.I))
+
+
+def probe_claude(exe):
+    """Executado apenas no console privado do processo auxiliar do Windows."""
+    import ctypes as ct
+    import struct
+
+    kernel = ct.WinDLL("kernel32", use_last_error=True)
+    kernel.GetStdHandle.restype = ct.c_void_p
+    processes = (ct.c_ulong * 2)()
+    if not sys.stdin.isatty() or not sys.stdout.isatty() or kernel.GetConsoleProcessList(processes, 2) != 1:
+        return False
+    source = ct.c_void_p(kernel.GetStdHandle(-10))
+    screen = ct.c_void_p(kernel.GetStdHandle(-11))
+    count = ct.c_ulong()
+    buf = ct.create_unicode_buffer(16001)
+
+    def visible():
+        if not kernel.ReadConsoleOutputCharacterW(screen, buf, 16000, 0, ct.byref(count)):
+            raise ct.WinError(ct.get_last_error())
+        return " ".join(buf.value.split())
+
+    def keys(chars):
+        # Um par KEY_EVENT_RECORD (pressionar/soltar) por tecla no nosso CONIN$.
+        events = b"".join(struct.pack("<HHIHHHHI", 1, 0, down, 1, ord(c) if ord(c) < 32 else 0,
+                                      0, ord(c), 0) for c in chars for down in (1, 0))
+        if not kernel.WriteConsoleInputW(source, events, len(events) // 20, ct.byref(count)):
+            raise ct.WinError(ct.get_last_error())
+
+    command = shlex.join([Path(sys.executable).as_posix(), "-I", "-X", "utf8", Path(__file__).resolve().as_posix()])
+    settings = json.dumps({"statusLine": {"type": "command", "command": command}})
+    folder = Path.home() / ".neural"
+    start = time.time()
+    cli = subprocess.Popen([exe, "--strict-mcp-config", "--setting-sources", "", "--settings", settings, "--tools", ""])
+    try:
+        def wait_for(condition):
+            while cli.poll() is None and time.time() - start < 11:
+                if condition():
+                    return True
+                time.sleep(.15)
+            return False
+
+        if not wait_for(lambda: "aguardando dados do plano" in visible()):
+            return False
+        keys("/usage")
+        if not wait_for(lambda: usage_menu(visible())):
+            return False
+        keys("\r")
+        if not wait_for(lambda: "Current week (all models)" in visible() and "% used" in visible()):
+            return False
+        keys("\x1b")
+        return wait_for(lambda: (read_statusline(folder)["checked"] or 0) >= start)
+    finally:
+        if cli.poll() is None:
+            keys("\x03\x03")
+            try:
+                cli.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                cli.kill()
+                cli.wait()
+
+
+def refresh_claude(exe, env, kill):
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = subprocess.SW_HIDE
+    with subprocess.Popen([sys.executable, "-I", Path(__file__).resolve(), "--claude-usage", exe],
+                          creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup,
+                          cwd=Path(__file__).resolve().parent, env={**env, "DISABLE_AUTOUPDATER": "1"}) as p:
+        try:
+            return p.wait(timeout=14) == 0
+        except subprocess.TimeoutExpired:
+            kill(p)
+            return False
+
+
+_claude_lock = threading.Lock()
+_claude_next = 0
+
+
+def claude_balance(command, env, kill):
+    global _claude_next
+    if command != "claude":
+        return {"windows": []}
+    folder = Path.home() / ".neural"
+    data = read_statusline(folder)
+    now = time.time()
+    if sys.platform != "win32" or now < _claude_next or not _claude_lock.acquire(blocking=False):
+        return data
+    try:
+        if now < _claude_next:
+            return data
+        # O renderer lê o arquivo a cada 5s. Não abrir o CLI a cada leitura.
+        exe = shutil.which("claude.exe")
+        _claude_next = now + 300
+        if exe:
+            try:
+                refresh_claude(exe, env, kill)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        data = read_statusline(folder)
+        for row in data["windows"]:
+            if row["reset"] and row["reset"] > now:
+                _claude_next = min(_claude_next, row["reset"] + 3)
+        return data
+    finally:
+        _claude_lock.release()
+
+
 def codex_read(exe, env, kill):
     # JSON-RPC via stdio. Aguardar initialize antes da consulta, sem abrir conversa.
     with subprocess.Popen([exe, "app-server"], text=True, encoding="utf-8", env=env, start_new_session=True,
@@ -170,6 +285,8 @@ def format_statusline(rows, now):
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32" and sys.argv[1:] == ["--claude-usage", shutil.which("claude.exe")]:
+        sys.exit(0 if probe_claude(sys.argv[2]) else 1)
     folder = Path.home() / ".neural"
     rows = save_statusline(json.load(sys.stdin), folder)
     print(format_statusline(rows, time.time()))

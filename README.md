@@ -319,9 +319,9 @@ For structured test results, set `verify_cmd` to a command such as `pytest --jun
 
 Click **Plan balances** above **Local core**. Each bar shows the lowest remaining percentage reported for that provider. Open the panel to compare model groups, windows and local reset times. Neural uses yellow at 30% remaining and red at 10%. The local retry cooldown is independent of the provider reset.
 
-While visible, Neural checks [Agy](https://antigravity.google/docs/cli/commands/usage/) and [Codex](https://developers.openai.com/codex/app-server/) every minute. Claude may report only the reset time. A dash means unavailable. Known tokens cover the last 24 hours across local projects. Verified attempts passed checks and belong to successful runs. Account balances include usage outside Neural.
+While visible, Neural checks [Agy](https://antigravity.google/docs/cli/commands/usage/) and [Codex](https://developers.openai.com/codex/app-server/) every minute. On Windows, Neural starts a private hidden Claude Code console when the app first becomes visible and every five minutes while visible. It runs the [local /usage command](https://code.claude.com/docs/en/commands), closes the panel and reads the status line. It only confirms the command when it recognizes the English menu entry. Login and workspace trust prompts are left unanswered. If the check fails, Neural can still show the last valid reading. A dash means unavailable. Known tokens cover the last 24 hours across local projects. Verified attempts passed checks and belong to successful runs. Account balances include usage outside Neural.
 
-**Optional Claude Code integration.** To share 5-hour and 7-day windows from an interactive session, adapt this [Claude Code statusLine](https://code.claude.com/docs/en/statusline) example using an absolute script path. If a status line already exists, keep its command and pass a copy of the same JSON input to this script.
+**Optional interactive status line.** To share 5-hour and 7-day windows from an interactive session, adapt this [Claude Code statusLine](https://code.claude.com/docs/en/statusline) example using an absolute script path. If a status line already exists, keep its command and pass a copy of the same JSON input to this script.
 
 ```json
 {

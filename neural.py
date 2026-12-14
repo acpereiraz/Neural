@@ -1812,7 +1812,7 @@ class View(BaseHTTPRequestHandler):
             name = self.path.split("/")[-1]
             cmd = CONFIG["warriors"].get(name, {}).get("cmd") or [None]
             if name == "claude":
-                data = plan_usage.read_statusline(Path.home() / ".neural") if cmd[0] == "claude" else {"windows": []}
+                data = plan_usage.claude_balance(cmd[0], clean_env(), kill_tree)
                 return self.reply(200, data)
             return self.reply(200, plan_usage.read(name, cmd[0], clean_env(), kill_tree))
         if self.path.startswith("/runs/"):
