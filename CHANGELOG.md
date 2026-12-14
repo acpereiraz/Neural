@@ -1,0 +1,21 @@
+# Changelog
+
+## 0.3.0 - 2026-12-14
+
+### Added
+- Plan balances: remaining usage, reset times and local token usage per provider in the desktop app.
+- Claude status line shows the five-hour and weekly reset countdowns; limits refresh automatically on Windows through the local usage panel.
+- Automatic routing balances tasks across providers using plan windows and active load, and shows live priorities and reserve reasons.
+- File and Edit menus in the title bar.
+
+### Changed
+- Compact routing icons in the plan balances.
+- Brain graph edges are smoother (postprocessing with multisampling).
+
+## 0.2.0 - 2026-12-12
+
+### Added
+- Strategies resume from the last completed step after a crash.
+- Interrupted integrations report which files were applied, not applied or edited afterwards.
+- Queued tasks are resubmitted once after a restart.
+- Keyboard, Narrator, 200% zoom and Windows high-contrast improvements.

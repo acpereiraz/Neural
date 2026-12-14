@@ -1,7 +1,7 @@
 {
   "name": "neural",
   "productName": "Neural",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Gemini, ChatGPT e Claude trabalhando como um time, pelas suas assinaturas.",
   "license": "MIT",
   "main": "app/main.js",
