@@ -56,6 +56,10 @@ async function checkDesktop() {
   check(q("#planMini").querySelectorAll(".route-tag").length === 3, "Missing compact badges");
   check([...q("#planMini").querySelectorAll(".route-icon")].every(x => x.querySelector("svg") && x.getAttribute("aria-label")), "Routing icons need accessible labels");
   q("#plansClose").click();
+  q(".top-menu summary").click();
+  check(q(".top-menu details").open, "File menu did not open");
+  check(q('[data-action="folder"]') && q('[data-edit="paste"]'), "Menu actions missing");
+  q(".top-menu summary").click();
   q("#cfgNav").click();
   q('[data-view="stats"]').click();
   await until(() => q("#page .figs"), "Metrics unavailable");

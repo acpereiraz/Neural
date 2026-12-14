@@ -97,6 +97,9 @@ function handle(channel, callback) {
     return callback(event, ...args);
   });
 }
+handle("edit-command", (event, command) => {
+  if (["undo", "redo", "cut", "copy", "paste", "selectAll"].includes(command)) event.sender[command]();
+});
 function projectPreferences(data) {
   if (!data || typeof data !== "object") return null;
   return Object.fromEntries(["neural.projects", "neural.cwd", "neural.welcomed"]

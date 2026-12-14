@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("neural", {
   app: true,
+  edit: command => ipcRenderer.invoke("edit-command", command),
   langs: ((process.argv.find(a => a.startsWith("--neural-langs=")) || "").split("=")[1] || "").split(",").filter(Boolean),
   projectState: () => ipcRenderer.sendSync("project-state"),
   saveProjects: data => ipcRenderer.sendSync("save-projects", data),
