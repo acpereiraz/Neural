@@ -1,5 +1,6 @@
 """Project-scoped MCP registration and CLI adapters."""
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -54,8 +55,96 @@ def read(data):
     return json.loads(path.read_text(encoding="utf8")) if path.exists() else {}
 
 
+def discover(cwd):
+    """Read declarative settings only. Never launch a discovered executable."""
+    home, root = Path.home(), Path(cwd)
+    claude = Path(os.getenv("CLAUDE_CONFIG_DIR") or home / ".claude")
+    codex = Path(os.getenv("CODEX_HOME") or home / ".codex")
+    files = [
+        ("Claude", claude / ".claude.json" if os.getenv("CLAUDE_CONFIG_DIR") else home / ".claude.json"),
+        ("Claude", claude / "settings.json"), ("Claude", root / ".mcp.json"),
+        ("Claude", root / ".claude/settings.local.json"),
+        ("Codex", codex / "config.toml"), ("Codex", root / ".codex/config.toml"),
+        ("Agy", home / ".gemini/config/mcp_config.json"),
+        ("Agy", home / ".gemini/antigravity/mcp_config.json"), ("Agy", root / ".agents/mcp_config.json")]
+    found, errors = {}, []
+    # Plugin manifests can depend on a host-specific runtime. Inventory only.
+    try:
+        for plugin in (codex / "plugins/cache").glob("*/*"):
+            versions = [p for p in plugin.glob("*/.mcp.json") if p.is_file()]
+            if versions:
+                files.append(("Codex · plugin", max(versions, key=lambda p: p.stat().st_mtime)))
+        files.extend(("Agy · plugin", p) for p in (home / ".gemini/config/plugins").glob("*/mcp_config.json"))
+        installed = claude / "plugins/installed_plugins.json"
+        if installed.is_file():
+            for installs in json.loads(installed.read_text(encoding="utf8")).get("plugins", {}).values():
+                for install in installs:
+                    if install.get("installPath") and (not install.get("projectPath") or
+                            os.path.normcase(os.path.abspath(install["projectPath"])) == key(cwd)):
+                        files.append(("Claude · plugin", Path(install["installPath"]) / ".mcp.json"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        errors.append("Plugins")
+    for provider, path in files:
+        try:
+            if not path.is_file() or path.stat().st_size == 0:
+                continue
+            if path.stat().st_size > 8_000_000 or path.is_symlink():
+                raise ValueError()
+            text = path.read_text(encoding="utf-8-sig")
+            if path.suffix == ".toml":
+                import tomllib
+                obj = tomllib.loads(text)
+            else:
+                obj = json.loads(text)
+            entries = obj.get("mcpServers", obj.get("mcp_servers", {})).copy()
+            if path.name == ".claude.json":
+                for folder, settings in obj.get("projects", {}).items():
+                    if os.path.normcase(os.path.abspath(folder)) == key(cwd):
+                        entries.update(settings.get("mcpServers", {}))
+            for label, raw in entries.items():
+                if not isinstance(raw, dict) or not raw or label.startswith("neural_") and "--relay" in (raw.get("args") or []):
+                    continue
+                uid = hashlib.sha256(f"{provider}/{path}/{label}".encode()).hexdigest()[:16]
+                digest = hashlib.sha256(json.dumps(raw, sort_keys=True, default=str).encode()).hexdigest()
+                url = raw.get("url") or raw.get("serverUrl") or raw.get("httpUrl")
+                cmd, args = raw.get("command"), raw.get("args", [])
+                row = dict(name="mcp_" + uid, source=uid, fingerprint=digest, label=label,
+                           origin=provider, transport="HTTP" if url else "stdio", providers=[], tools=[])
+                try:
+                    if provider.endswith(" · plugin") or raw.get("disabled") or raw.get("enabled") is False or raw.get("type") == "sse":
+                        raise ValueError()
+                    if any(raw.get(k) for k in ("headers", "http_headers", "env_http_headers", "bearer_token_env_var",
+                                                  "oauth", "cwd", "disabled_tools", "enabled_tools", "disabledTools")):
+                        raise ValueError()
+                    spec = definition(dict(row, url=url, command=cmd, args=args))
+                    env = raw.get("env", {})
+                    if not isinstance(env, dict) or not all(isinstance(v, str) for v in env.values()):
+                        raise ValueError()
+                    if env:
+                        spec["env"] = env
+                    if any("${" in x for x in [*(spec.get("args", [])), *env.values(), cmd or "", url or ""]):
+                        raise ValueError()
+                except (ValueError, TypeError):
+                    row["unsupported"] = True
+                    spec = None
+                found[uid] = (row, spec)
+        except (ValueError, ImportError, OSError, AttributeError, TypeError):
+            errors.append(provider + " · " + path.name)
+    return found, errors
+
+
+def resolve(row, catalog):
+    if not row.get("source"):
+        return definition(row)
+    meta, spec = catalog.get(row["source"], ({}, None))
+    if not spec or meta["fingerprint"] != row["fingerprint"]:
+        raise ValueError("MCP source changed or unavailable. Review and add again.")
+    return dict(spec, providers=row["providers"], tools=row["tools"])
+
+
 def manage(data, cwd, body, env, kill):
     project, op = key(cwd), body.get("op", "list")
+    catalog, errors = discover(cwd)
     name = body.get("name", "")
     if not isinstance(name, str):
         raise ValueError("Invalid name")
@@ -70,9 +159,16 @@ def manage(data, cwd, body, env, kill):
                 rows.setdefault(name, dict(name=name, command=sys.executable,
                     args=["-I", str(Path(__file__).resolve()), "--demo"], providers=[], tools=["neural_ping"]))
             else:
-                entry = definition(body)
+                if body.get("source"):
+                    meta, spec = catalog.get(str(body["source"]), ({}, None))
+                    if not spec or meta["fingerprint"] != body.get("fingerprint") or name != meta["name"]:
+                        raise ValueError("MCP source changed or unavailable")
+                    grant = definition(dict(body, command="reference", args=[], url=None))
+                    entry = dict(meta, providers=grant["providers"], tools=grant["tools"])
+                else:
+                    entry = definition(body)
                 previous = rows.get(name, {})
-                if any(entry.get(k) != previous.get(k) for k in ("url", "command", "args")):
+                if any(entry.get(k) != previous.get(k) for k in ("url", "command", "args", "fingerprint")):
                     HEALTH.pop((project, name), None)
                 rows[name] = entry
             if op != "save" or not HEALTH.get((project, name), {}).get("ok"):
@@ -87,7 +183,8 @@ def manage(data, cwd, body, env, kill):
             raise ValueError("Unknown MCP operation or server")
     if op == "test":
         try:
-            tools = probe(row, cwd, env, kill)
+            spec = resolve(row, catalog)
+            tools = probe(spec, cwd, {**env, **spec.get("env", {})}, kill)
             status = dict(ok=True, tools=tools)
         except (OSError, ValueError, subprocess.SubprocessError, KeyError, TypeError, AttributeError) as exc:
             status = dict(ok=False, error=type(exc).__name__)
@@ -104,7 +201,11 @@ def manage(data, cwd, body, env, kill):
                     if (folder / (n + ".ready")).exists():
                         connected.append(w)
             result.append(dict(row, health=HEALTH.get((project, n)), active=sessions, connected=connected))
-        return dict(servers=result)
+        for row in result:
+            if row.get("source"):
+                meta, spec = catalog.get(row["source"], ({}, None))
+                row["changed"] = not spec or meta["fingerprint"] != row["fingerprint"]
+        return dict(servers=result, detected=[meta for meta, _ in catalog.values()], errors=errors)
 
 
 def rpc(method, idx=None, **params):
@@ -209,16 +310,23 @@ def session(data, project, cwd, provider, mode):
     with LOCK:
         rows = read(data).get(k, {})
     servers, allowed = {}, {}
+    catalog = discover(project)[0] if any(r.get("source") for r in rows.values()) else {}
     for name, row in rows.items():
         if provider not in row["providers"]:
             continue
-        entry = definition(row)
+        try:
+            entry = resolve(row, catalog)
+        except ValueError:
+            # A changed reference loses its grants until the user reviews it again.
+            if row.get("source"):
+                continue
+            raise
         if "url" in entry:
             spec = dict(serverUrl=entry["url"]) if provider == "gemini" else dict(url=entry["url"])
             if provider == "claude":
                 spec["type"] = "http"
         else:
-            spec = dict(command=entry["command"], args=entry["args"])
+            spec = dict(command=entry["command"], args=entry["args"], env=entry.get("env", {}))
         servers["neural_" + name] = spec
         allowed["neural_" + name] = entry["tools"]
     if not servers:
@@ -263,7 +371,7 @@ def session(data, project, cwd, provider, mode):
 def relay(config):
     spec = json.loads(config.read_text(encoding="utf8"))
     marker = config.with_suffix(".ready")
-    with subprocess.Popen([spec["command"], *spec["args"]], stdout=subprocess.PIPE) as proc:
+    with subprocess.Popen([spec["command"], *spec["args"]], env={**os.environ, **spec.get("env", {})}, stdout=subprocess.PIPE) as proc:
         try:
             for line in proc.stdout:
                 if b"serverInfo" in line:

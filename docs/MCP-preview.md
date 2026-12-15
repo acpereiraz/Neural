@@ -24,3 +24,13 @@ O botão **Testar** executa o programa indicado mesmo quando nenhuma IA está ma
 O Claude recebe --mcp-config e --allowedTools, o Codex recebe parâmetros de configuração por execução e o Agy recebe uma configuração temporária em `.agents/mcp_config.json` e permissões da sessão. Para o Agy, o Neural preserva as entradas existentes e rejeita colisões de nome. Restaura o conteúdo ao final se o arquivo não tiver sido alterado por terceiros. Após encerramento forçado, verifique se ficou uma entrada temporária com prefixo neural_. O nome de cada servidor gerenciado recebe esse prefixo.
 
 O terminal é um visor de eventos com até 500 ações recentes no total. Só mostra o que a CLI reporta no fluxo da execução. Não é um shell interativo nem um inventário dos servidores externos. Os comandos podem conter informações privadas e ficam no histórico local. Há mascaramento básico de alguns padrões de segredo.
+
+## Descoberta por projeto
+
+Abra **Terminal & MCP** com a pasta vinculada. Em **Detectados**, use **Vincular**, escolha as IAs e confirme em **Salvar**. O teste só é iniciado pelo botão **Testar**. Para desvincular, exclua o registro do projeto. A configuração de origem permanece intacta.
+
+O Neural consulta os arquivos JSON do Claude Code e do Agy, além do TOML do Codex com Python 3.11 ou superior. A pesquisa inclui configurações do usuário e da pasta selecionada. Nomes idênticos em fontes distintas têm referências separadas. O vínculo guarda uma referência, uma impressão digital e as escolhas do projeto. Se a origem mudar ou desaparecer, o Neural suspende o vínculo até nova revisão. Os valores das variáveis de ambiente importadas são resolvidos no núcleo. O relay de stdio usa um arquivo temporário privado durante a execução.
+
+Os manifestos de plugins são exibidos como inventário. Um plugin em cache pode estar desativado. Servidores com autenticação especial, cabeçalhos, restrições de ferramentas ou dependência de um host exigem configuração manual. A seleção controla as conexões adicionadas pelo Neural. Os servidores carregados independentemente pelas CLIs seguem as permissões dessas CLIs.
+
+**Figma Desktop** preenche o endereço local http://127.0.0.1:3845/mcp. Salve e teste com o servidor do Figma habilitado. O botão não ativa uma assinatura. O exemplo em [examples/figma-neural](../examples/figma-neural/manifest.json) é um plugin de desenvolvimento independente para gerar uma nova prancheta editável no Figma Design. Ele funciona sem conexão MCP e sem acesso à rede.

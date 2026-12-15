@@ -108,3 +108,31 @@ class MCP(unittest.TestCase):
                     if proc.poll() is None:
                         proc.kill()
             self.assertFalse(self.call()["servers"][0]["connected"])
+
+    def test_discovery_is_scoped_and_never_exports_environment(self):
+        from unittest.mock import patch
+        import os
+        home = self.data / "home"
+        home.mkdir()
+        (home / ".codex").mkdir()
+        (home / ".codex/config.toml").write_text('[mcp_servers.example]\ncommand="demo"\n[mcp_servers.example.env]\nSECRET="private-value"')
+        (home / ".claude.json").write_text(json.dumps(dict(projects={str(self.cwd):dict(mcpServers={"same":dict(command="demo")})})))
+        path = self.cwd / ".agents/mcp_config.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps(dict(mcpServers={"same":dict(serverUrl="http://localhost:3845/mcp")})))
+        with patch.object(Path, "home", return_value=home), patch.dict(os.environ, {"CODEX_HOME":"", "CLAUDE_CONFIG_DIR":""}):
+            detected = self.call()["detected"]
+            self.assertEqual({x["origin"] for x in detected}, {"Agy","Claude","Codex"})
+            self.assertNotIn("private-value", json.dumps(detected))
+            self.assertEqual(len(m.discover(self.data)[0]), 1)
+            chosen = next(x for x in detected if x["origin"] == "Codex")
+            chosen["providers"] = ["claude"]
+            self.call(op="save", **chosen)
+            self.assertNotIn("private-value", (self.data / "mcp-projects.json").read_text())
+            with m.session(self.data, self.cwd, self.cwd, "claude", "edits") as flags:
+                self.assertNotIn("private-value", str(flags))
+                self.assertTrue(flags)
+            (home / ".codex/config.toml").write_text('[mcp_servers.example]\ncommand="changed"')
+            with m.session(self.data, self.cwd, self.cwd, "claude", "edits") as flags:
+                self.assertEqual(flags, [])
+            self.assertTrue(self.call()["servers"][-1]["changed"])
