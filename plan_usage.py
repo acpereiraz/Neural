@@ -196,11 +196,15 @@ def claude_balance(command, env, kill):
         # O renderer lê o arquivo a cada 5s. Não abrir o CLI a cada leitura.
         exe = shutil.which("claude.exe")
         _claude_next = now + 300
+        refreshed = False
         if exe:
             try:
-                refresh_claude(exe, env, kill)
+                refreshed = refresh_claude(exe, env, kill)
             except (OSError, subprocess.SubprocessError):
                 pass
+        # A temporary startup failure must not hide the balance for five minutes.
+        if exe and not refreshed:
+            _claude_next = now + 30
         data = read_statusline(folder)
         for row in data["windows"]:
             if row["reset"] and row["reset"] > now:

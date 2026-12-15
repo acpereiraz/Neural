@@ -24,10 +24,10 @@ class PlanUsage(unittest.TestCase):
             for _ in range(3):
                 self.assertEqual(plan_usage.claude_balance("claude", {}, None), data)
             refresh.assert_called_once()
-            clock.return_value = 1104
+            clock.return_value = 1029
             plan_usage.claude_balance("claude", {}, None)
-            self.assertEqual(refresh.call_count, 2)
-            clock.return_value = 1403
+            self.assertEqual(refresh.call_count, 1)
+            clock.return_value = 1030
             plan_usage.claude_balance("claude", {}, None)
             self.assertEqual(refresh.call_count, 2)
 
