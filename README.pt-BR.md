@@ -25,6 +25,18 @@ Gemini, ChatGPT e Claude trabalhando como uma equipe, pagos pelas assinaturas qu
 
 ---
 
+## Capturas de tela
+
+O app desktop, com uma execução de demonstração. O Gemini classificou a tarefa e escalou, e o Codex e o Claude terminaram.
+
+![Conversa com o diff e os testes](docs/screenshots/conversation.png)
+
+| O Cérebro: o caminho de cada tarefa | Configurações: esforço por agente |
+|---|---|
+| ![Cérebro com a rota ativa](docs/screenshots/brain.png) | ![Configurações, agentes e modelos](docs/screenshots/settings.png) |
+
+---
+
 ## O que medimos
 
 Antes da lista de recursos, os números. Todos foram medidos numa única máquina, com os CLIs reais, e servem

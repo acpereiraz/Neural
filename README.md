@@ -23,6 +23,18 @@ Gemini, ChatGPT and Claude working as a team, paid for by the subscriptions you 
 
 ---
 
+## Screenshots
+
+The desktop app, with a demo run. Gemini classified the task, escalated it, and Codex and Claude finished it.
+
+![Conversation with the live diff and tests](docs/screenshots/conversation.png)
+
+| The Brain: the route each task took | Settings: effort per agent |
+|---|---|
+| ![Brain view with the active route](docs/screenshots/brain.png) | ![Settings, agents and models](docs/screenshots/settings.png) |
+
+---
+
 ## What we measured
 
 Before the feature list, the numbers. All of them were measured on a single machine with the real CLIs, and
