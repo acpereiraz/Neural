@@ -26,6 +26,7 @@ for (const attempt of [1, 2]) {
   event("child", "dispatch", worker);
   event("child", "result", { ...worker, status: attempt === 1 ? "escalate" : "ok", tokens: 10, ms: 100 });
 }
+event("child", "action", { warrior: "chatgpt", tool: "command", target: "git status --short" });
 event("child", "run_end", { status: "ok", attempts: 2 });
 event("p", "part_ready", { part: 1 });
 event("p", "plan_end", { status: "ok" });
@@ -47,6 +48,18 @@ async function checkDesktop() {
   check(!window.neural.saveProjects({ "neural.projects": JSON.stringify([{ path: ".." }]) }), "Unbound folder accepted");
   check(!q("#scene canvas"), "WebGL started on welcome");
   q("#welcome").close();
+  q("#mcOpen").click();
+  await until(() => q("#mcList p"), "MCP registry unavailable");
+  check(q("#mcLog").textContent.includes("git status --short"), "Command missing in terminal");
+  q("#mcDemo").click();
+  await until(() => q('[data-mc="Test"]'), "MCP demo was not saved");
+  q('[data-mc="Test"]').click();
+  await until(() => q("#mcList").textContent.includes("neural_ping"), "MCP tool discovery failed");
+  q('[data-mc="Edit"]').click();
+  q('#mcForm input[value="claude"]').click();
+  q("#mcForm").requestSubmit();
+  await until(() => q("#mcForm").hidden && q("#mcList").textContent.includes("Claude"), "MCP provider not saved");
+  q("#mcClose").click();
   q("#plansBtn").click();
   check(q("#planMini").textContent.includes("23%"), "Active limit missing or expired limit shown");
   check(q("#planDetail").querySelectorAll("section").length === 3, "Missing plan details");

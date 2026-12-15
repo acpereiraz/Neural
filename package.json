@@ -25,6 +25,7 @@
         "filter": [
           "neural.py",
           "plan_usage.py",
+          "neural_mcp.py",
           "config.json",
           "rubrica.md",
           "view.html",

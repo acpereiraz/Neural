@@ -247,7 +247,7 @@ Projeto { id, nome, cor, ícone, pastas[] (a 1ª é a principal), estratégia, v
 | K-02 | Fixar versão | Instalar pelo SHA do commit, mostrar o diff na atualização e guardar o hash. Nada se atualiza sozinho. |
 | K-03 | Revisar antes de ligar | Mostrar o conteúdo da skill e um aviso de "texto de terceiros". Já é instalada desligada; manter. |
 | K-04 | Skills por projeto | Ligar uma skill só onde ela faz sentido. |
-| K-05 | MCP unificado | Uma tela para os servidores MCP, sincronizada nos três CLIs (`claude mcp`, `codex mcp`, config do Antigravity), com uma lista de permitidos por projeto. |
+| K-05 | MCP unificado · [prévia de teste](MCP-preview.md) | Uma tela para os servidores MCP, sincronizada nos três CLIs (`claude mcp`, `codex mcp`, config do Antigravity), com uma lista de permitidos por projeto. |
 
 ### 5.11 Dados, estatísticas e observabilidade
 

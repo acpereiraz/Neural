@@ -1,6 +1,7 @@
 """Neural: Gemini (Anjo) -> ChatGPT (Arcanjo) -> Claude (Serafim), via os CLIs logados nas assinaturas. Sem API."""
 import argparse
 import plan_usage
+import neural_mcp
 import contextlib
 import functools
 import hashlib
@@ -404,7 +405,9 @@ def actions_of(line):
     su = e.get("step_update")
     if isinstance(su, dict) and su.get("step_type") == "tool" and su.get("state") == "ACTIVE":  # agy
         params = (su.get("tool_info") or {}).get("parameters") or {}
-        target = next(iter(params.values()), "") if isinstance(params, dict) else ""
+        target = (params.get("CommandLine") or params.get("command") or next(iter(params.values()), "")) if isinstance(params, dict) else ""
+        if su.get("tool_name") == "run_command":
+            return [("run_command", str(target)[:4096])]
         return [(su.get("tool_name", "tool"), Path(target).name if re.match(r"^[A-Za-z]:\\|/", str(target)) else short(target))]
     if e.get("type") == "assistant":  # claude
         out = []
@@ -412,13 +415,15 @@ def actions_of(line):
             if isinstance(c, dict) and c.get("type") == "tool_use":
                 inp = c.get("input") or {}
                 target = inp.get("file_path") or inp.get("command") or inp.get("pattern") or inp.get("path") or ""
-                out.append((c.get("name", "tool"), Path(target).name if inp.get("file_path") else short(target)))
+                out.append((c.get("name", "tool"), Path(target).name if inp.get("file_path") else str(target)[:4096] if inp.get("command") else short(target)))
         return out
     item = e.get("item")
     if isinstance(item, dict):  # codex --json
+        if item.get("type") == "mcp_tool_call" and e.get("type") in ("item.started", "item.completed"):
+            return [("mcp", short(f"{item.get('server')}/{item.get('tool')} · {item.get('status', e['type'])}"))]
         if e.get("type") == "item.started" and item.get("type") == "command_execution":
             cmd = re.sub(r'^"?[^"]*powershell(?:\.exe)?"?\s+-Command\s+', "", str(item.get("command", "")), flags=re.I)
-            return [("command", short(cmd.strip('"')))]
+            return [("command", cmd.strip('"')[:4096])]
         if e.get("type") == "item.completed" and item.get("type") == "file_change":
             return [("edit", ", ".join(Path(str(c.get("path", ""))).name for c in item.get("changes") or []))]
     return []
@@ -498,6 +503,8 @@ def invoke_cli(warrior, args, prompt, cwd, timeout, mode=None):
     if not exe:
         raise FileNotFoundError(f"CLI '{cmd[0]}' não está no PATH (instale e faça login, veja README.md)")
     env = clean_env()
+    if warrior == "claude" and "--mcp-config" in args:
+        env.update(MCP_CONNECTION_NONBLOCKING="false", ENABLE_TOOL_SEARCH="false")
     # Prompt pelo stdin; {prompt} no cmd (argumento) fica só para CLIs que não leem stdin: no Windows o argumento
     # é limitado a ~32k caracteres e aparece na lista de processos.
     as_arg = "{prompt}" in cmd
@@ -548,6 +555,7 @@ def invoke_cli(warrior, args, prompt, cwd, timeout, mode=None):
                     if limit:
                         emit("plan_usage", warrior=warrior, window=limit)
                 for tool, target in (actions_of(line) if live else []):
+                    target = re.sub(r"(?i)((?:token|password|secret|api[_-]?key|bearer)[\s=:]+)\S+", r"\1***", target)
                     emit("action", warrior=warrior, tool=tool, target=target)  # S-01: o que a IA faz agora
         readers = [threading.Thread(target=pump, args=(p.stdout, outs, True), daemon=True),
                    threading.Thread(target=pump, args=(p.stderr, errs, False), daemon=True)]
@@ -1109,8 +1117,9 @@ def _solve(task, cwd, level, parent, verify=None):
                 print(f"[{tier['name']} {level} / {agent['name']}] trabalhando...", file=sys.stderr)
                 t = time.time()
                 eff = CONFIG["warriors"][tier["warrior"]].get("effort", {}).get(agent.get("effort"), [])
-                rc, out, err, tokens = run_cli(tier["warrior"], agent["args"] + eff, prompt, work,
-                                               CONFIG["timeout_seconds"], mode)
+                with neural_mcp.session(DATA, cwd, work, tier["warrior"], mode) as flags:
+                    rc, out, err, tokens = run_cli(tier["warrior"], flags + agent["args"] + eff, prompt, work,
+                                                   CONFIG["timeout_seconds"], mode)
             status = status_of(rc, out, err)
             if status == "ok" and verify:
                 report = verify_report(verify, work, baseline)
@@ -2029,6 +2038,15 @@ class View(BaseHTTPRequestHandler):
         if not isinstance(data, dict):
             return self.reply(400, {"error": "JSON inválido"})
         try:
+            if self.path == "/mcp":
+                cwd = str(data.get("cwd") or "")
+                if not cwd or not Path(cwd).is_dir():
+                    raise ValueError("Select a project folder")
+                require_project(cwd)
+                try:
+                    return self.reply(200, neural_mcp.manage(DATA, cwd, data, clean_env(), kill_tree))
+                except OSError as exc:
+                    raise ValueError("MCP configuration unavailable") from exc
             if self.path == "/estimate":
                 lv = data.get("level")
                 return self.reply(200, estimate(str(data.get("task", "")), data.get("strategy") or None,
