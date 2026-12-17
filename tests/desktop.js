@@ -19,6 +19,10 @@ function event(run, type, fields) {
 const now = Date.now() / 1000;
 event("quota", "plan_usage", { ts: now, warrior: "claude", window: { group: "", minutes: 300, reset: now + 3600, left: 23 } });
 event("quota", "plan_usage", { ts: now, warrior: "claude", window: { group: "", minutes: 10080, reset: now - 5, left: 0 } });
+for (const state of ["blocked", "error"]) {
+  event(state, "task", { task: state });
+  event(state, "run_end", { status:state, attempts:1, ms:500 });
+}
 event("p", "plan_start", { task: "Parallel" });
 event("p", "planned", { subtasks: ["API", "API web"], deps: [[], [0]], receipts: true, reused: { 0: "ok" } });
 event("child", "task", { parent: "p", part: 1, task: "API web" });
@@ -48,6 +52,27 @@ async function checkDesktop() {
   check(window.neural.projectState()["neural.cwd"] === q("#cwd").value, "Project migration");
   check(!window.neural.saveProjects({ "neural.projects": JSON.stringify([{ path: ".." }]) }), "Unbound folder accepted");
   check(!q("#scene canvas"), "WebGL started on welcome");
+  check(q("#welcomeMesh").dataset.ready && getComputedStyle(q(".w-cli")).fontSize === "14px", "Missing compact welcome");
+  check(q('#conn.on use[href="#i-pulse"]'), "Local core not connected");
+  for (const [id, icon] of Object.entries({ blocked:"pause", error:"warn" })) {
+    check(q(`[data-sel="${id}"] .run-state[aria-label] use[href="#i-${icon}"]`), "Wrong task icon for " + id);
+  }
+  await until(() => !q("#wRecheck").disabled, "Initial provider check pending");
+  const fetchBeforeCheck = window.fetch;
+  try {
+    window.fetch = (url, opts) => {
+      if (!url.startsWith("/doctor/")) return fetchBeforeCheck(url, opts);
+      const name = url.split("/").pop();
+      return Promise.resolve(Response.json({ name, found:true, ok:name !== "claude" }));
+    };
+    q("#wRecheck").click();
+    check(q(".w-state .spinning"), "No progress during provider check");
+    await until(() => !q("#wRecheck").disabled, "Provider check pending");
+    check(document.querySelectorAll('.w-state.ok use[href="#i-check"]').length === 2 &&
+      q('.w-state use[href="#i-offline"]'), "Welcome connection icons missing");
+    check(q("#aiBtn .provider-count").textContent.includes("2/3") &&
+      q('#aiBtn .inactive[title*="Claude"] use[href="#i-offline"]'), "Wrong provider summary");
+  } finally { window.fetch = fetchBeforeCheck; }
   q("#welcome").close();
   q("#mcOpen").click();
   await until(() => q("#mcList p"), "MCP registry unavailable");
@@ -115,7 +140,7 @@ async function checkDesktop() {
   q("#setClose").click();
   q('[data-sel="p"]').click();
   check(document.activeElement === q("#convTitle"), "Focus lost after opening a conversation");
-  check(!q('#runs [role="listitem"]') && !q("#runs .rdot:not([aria-label])"), "History items not announced as buttons with status");
+  check(!q('#runs [role="listitem"]') && !q("#runs .run-state:not([aria-label])"), "History items not announced as buttons with status");
   check(q("#palette").getAttribute("aria-label") && q("#convState").getAttribute("role") === "status", "Unnamed palette or silent status");
   q("#navBtn").click();
   await new Promise(resolve => setTimeout(resolve));  // o MutationObserver roda depois do clique
@@ -126,6 +151,7 @@ async function checkDesktop() {
   check(q("#p-rev").textContent.includes("API web"), "Wrong plan order");
   q("#demo").click();
   await until(() => q('[data-sel^="demo"][aria-current="true"]'), "Demo missing");
+  check(q('[data-sel^="demo"] .run-state[aria-label] use[href="#i-spinner"]'), "No active task spinner");
   q("#msg").value = "first draft";
   const files = new DataTransfer();
   files.items.add(new File(["example"], "draft.txt"));
@@ -147,6 +173,7 @@ async function checkDesktop() {
   q("#brainNav").click();
   await until(() => q('#scene [data-node="6"]'), "Agent missing");
   q('#scene [data-node="6"]').click();
+  check(q("#agent .agent-status") && getComputedStyle(q("#agent .agent-status"), "::before").width === "8px", "Brain status indicator changed");
   check(document.querySelectorAll("#agent [data-step]").length === 2, "Repeated attempt missing");
   q("#agent [data-step]").click();
   q('[data-sel^="demo"]').click();

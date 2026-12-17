@@ -118,10 +118,12 @@
   .proj-row:focus-within { outline:2px solid var(--focus); outline-offset:-2px; }
   #runs { display:flex; flex-direction:column; gap:2px; overflow:auto; min-height:0; flex:0 1 auto; margin:2px -4px 4px; padding:0 4px; }
   #runs .nav-item { font-size:var(--t-md); min-height:44px; }
-  .rdot { width:8px; height:8px; border-radius:50%; flex:none; background:var(--c, var(--faint)); }
-  .rdot.run { --c:var(--primary); animation:beat 1.2s ease-in-out infinite; }
-  .rdot.need { --c:var(--warn); } .rdot.fail { --c:var(--bad); }
-  @keyframes beat { 50% { opacity:.3; } }
+  .nav-item .run-state { width:17px; height:17px; margin-left:auto; }
+  .nav-item .run-state.run { color:var(--primary); }
+  .nav-item .run-state.need { color:var(--warn); }
+  .nav-item .run-state.fail { color:var(--bad); }
+  .spinning { animation:status-spin 1s linear infinite; }
+  @keyframes status-spin { to { transform:rotate(360deg); } }
   .nav-empty { padding:6px 14px; }
   .nav-foot { margin-top:auto; display:flex; flex-direction:column; gap:4px; }
   #plansBtn { background:none; border:0; border-radius:var(--r-sm); padding:9px 14px; color:var(--ink); text-align:left; cursor:pointer; }
@@ -201,8 +203,8 @@
   @media (max-height:700px) { #planMini { display:none; } #nav { overflow-y:auto; } }
   .core { cursor:default; color:var(--ink); }
   .core:hover { background:none; }
-  .core i { width:12px; height:12px; border-radius:50%; background:var(--warn); margin:0 5px; flex:none; }
-  .core.on i { background:var(--ok); }
+  .core .ic { color:var(--warn); }
+  .core.on .ic { color:var(--ok); }
 
   /* ---- conversa (centro) ---- */
   #chatScreen { grid-template-columns:minmax(0,1fr) var(--revw-u, var(--revw)); position:relative; }
@@ -471,8 +473,12 @@
   @media (max-width: 760px) { .set-body { grid-template-columns:1fr; } .set-nav { border-right:0; border-bottom:1px solid var(--line); max-height:40%; } }
   .set-main select.std, #page select, #page input[type=text], #page input[type=number], #page textarea {
     background:var(--surface-2); border:1px solid var(--line-2); border-radius:var(--r-sm); padding:7px 9px; font-size:var(--t-sm); }
-  #aiBtn i { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--faint); }
-  #aiBtn.ok i { background:var(--ok); } #aiBtn.bad i { background:var(--warn); }
+  #aiBtn .provider-state { position:relative; display:flex; }
+  #aiBtn .pv { width:19px; height:19px; }
+  #aiBtn .inactive .pv { opacity:.65; }
+  #aiBtn .provider-state .ic { position:absolute; right:-4px; bottom:-3px; width:13px; height:13px;
+    border-radius:50%; background:var(--surface); stroke-width:2.5; color:var(--ink); }
+  #aiBtn .provider-count { margin-left:4px; font-variant-numeric:tabular-nums; }
   #page h2 { font-size:var(--t-md); margin:6px 0 10px; }
   .st-ok { color:var(--ok); } .st-fail { color:var(--bad); } .st-run { color:var(--ink); }
   .add { color:var(--ok); } .del { color:var(--bad); }
@@ -502,7 +508,7 @@
   .sr-focus:not(:focus-within) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   .sr-focus:focus-within { position:absolute; top:104px; left:16px; z-index:3; display:flex; flex-direction:column; gap:6px; max-height:calc(100% - 80px); overflow:auto; }
   @media (forced-colors: active) {
-    .rdot, .state i, #brainDot { forced-color-adjust:none; }
+    .state i, #brainDot { forced-color-adjust:none; }
     [aria-current="true"], [aria-pressed="true"], [aria-selected="true"] { outline:2px solid Highlight; outline-offset:-2px; }
   }
   @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
@@ -569,38 +575,38 @@
   .skill pre { white-space:pre-wrap; color:var(--ink-2); background:var(--surface-2); padding:8px; border-radius:var(--r-xs); max-height:200px; overflow:auto; font:11.5px/1.45 var(--mono); }
   .tag { font-size:var(--t-xs); color:var(--dim); border:1px solid var(--line-2); border-radius:var(--r-xs); padding:0 5px; margin-left:6px; }
   /* boas-vindas */
-  #welcome { color-scheme:dark; color:#f2f2f5; font:var(--t-md)/1.45 var(--sans); position:fixed; inset:0;
+  #welcome { color-scheme:dark; color:#f2f2f5; font:var(--t-sm)/1.45 var(--sans); position:fixed; inset:0;
     width:100%; height:100%; max-width:none; max-height:none; border:0; margin:0; padding:0; overflow:auto;
-    background:#0d1018; isolation:isolate; }
+    background:#101116; isolation:isolate; }
   #welcome[open] { display:flex; flex-direction:column; }
-  #welcome::backdrop { background:#0d1018; }
+  #welcome::backdrop { background:#101116; }
   .w-wave { position:fixed; inset:0; width:100%; height:100%; z-index:-1; pointer-events:none; }
-  .w-bar { padding:0 24px; height:44px; flex:none; display:flex; align-items:center; gap:12px;
-    font-size:var(--t-lg); font-weight:600; -webkit-app-region:drag; }
-  .w-mark { display:block; width:clamp(52px,8vh,84px); height:auto; margin:0 auto 20px; }
-  .w-content { width:min(640px,calc(100% - 64px)); margin:auto; padding:24px 0 40px; }
-  #welcome h2 { font:600 clamp(30px,4.8vh,44px)/1.15 var(--sans); text-align:center; }
-  .w-lead { color:#c6c7d1; font-size:clamp(16px,2.4vh,22px); text-align:center; margin:12px 0 clamp(22px,5vh,50px); }
-  .w-cli,.w-project { font-size:clamp(16px,2.2vh,20px); }
+  .w-bar { padding:0 24px; height:44px; flex:none; display:flex; align-items:center; gap:8px;
+    font-size:15px; font-weight:600; -webkit-app-region:drag; }
+  .w-mark { display:block; width:clamp(42px,6.5vh,60px); height:auto; margin:0 auto 16px; }
+  .w-content { width:min(510px,calc(100% - 64px)); margin:auto; padding:16px 0 42px; }
+  #welcome h2 { font:600 clamp(24px,3.5vh,30px)/1.15 var(--sans); text-align:center; }
+  .w-lead { color:#c6c7d1; font-size:15px; text-align:center; margin:8px 0 clamp(20px,4vh,36px); }
   .w-action { justify-self:end; }
-  #welcome h3 { margin:0 0 10px; font-size:var(--t-lg); }
-  .w-cli,.w-project { display:grid; align-items:center; grid-template-columns:32px minmax(80px,.85fr) minmax(120px,1.3fr) minmax(72px,.6fr);
-    gap:12px; min-height:clamp(35px,5.8vh,56px); padding:0 12px; }
-  .w-icon { width:28px; height:28px; justify-self:center; }
-  .w-state { display:flex; align-items:center; gap:12px; }
-  .w-state::before { content:""; width:10px; height:10px; border-radius:100%; border:1px solid #bbbcca; flex:none; }
-  .w-state.ok::before { background:#74d486; border-color:#74d486; }
-  .w-action { border:0; background:none; color:#b5b9ff; font:600 16px var(--sans); cursor:pointer; padding:7px 4px; }
+  #welcome h3 { margin:0 0 6px; font-size:var(--t-md); }
+  .w-cli,.w-project { display:grid; align-items:center; grid-template-columns:24px minmax(80px,.85fr) minmax(120px,1.3fr) minmax(100px,.65fr);
+    gap:10px; min-height:clamp(36px,4.8vh,42px); padding:0 8px; }
+  .w-icon { width:21px; height:21px; justify-self:center; }
+  .w-state { display:flex; align-items:center; gap:8px; }
+  .w-state .ic { width:17px; height:17px; stroke-width:2; color:#bbbcca; }
+  .w-state.ok .ic { color:#74d486; }
+  .w-state .spinning { color:#b5b9ff; }
+  .w-action { border:0; background:none; color:#b5b9ff; font:600 14px var(--sans); cursor:pointer; padding:7px 4px; }
   .w-action:hover { text-decoration:underline; }
-  .w-project { grid-template-columns:32px minmax(0,1fr) auto; }
+  .w-project { grid-template-columns:24px minmax(0,1fr) auto; }
   .w-folder { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .w-project-title { margin-top:clamp(20px,4vh,40px)!important; }
-  #wStart { width:100%; border:0; border-radius:var(--r-sm); background:#aaaefa; color:#121424; font:600 19px var(--sans);
-    padding:13px; margin-top:18px; cursor:pointer; }
+  .w-project-title { margin-top:clamp(16px,3vh,28px)!important; }
+  #wStart { width:100%; border:0; border-radius:var(--r-sm); background:#aaaefa; color:#121424; font:600 15px var(--sans);
+    padding:11px; margin-top:14px; cursor:pointer; }
   #wStart:disabled { background:#777aab; color:#181a27; cursor:default; }
   .w-cmd { display:flex; gap:10px; align-items:center; margin:8px 0; }
   .w-cmd code { flex:1; min-width:0; overflow-wrap:anywhere; }
-  #wHelp { font-size:var(--t-sm); color:#d5d5df; padding:4px 12px; }
+  #wHelp { font-size:var(--t-sm); color:#d5d5df; padding:4px 8px; }
   #welcome :focus-visible { outline:2px solid #babdff; outline-offset:2px; }
 </style>
 <script type="importmap">
@@ -629,6 +635,10 @@
     <symbol id="i-checkc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m7.4 12.4 3.1 3.1 6.2-6.6" stroke="#111216" stroke-width="2.3"/></symbol>
     <symbol id="i-xc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7" stroke="#111216" stroke-width="2.3"/></symbol>
     <symbol id="i-waitc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/></symbol>
+    <symbol id="i-spinner" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></symbol>
+    <symbol id="i-offline" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M6 18 18 6"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 4.8 4.8L19.5 7"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5.5 6.5 6.5L9 18.5"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
@@ -692,7 +702,7 @@
       <span class="plan-head"><span data-i18n="plan_balance"></span><svg class="ic sm" aria-hidden="true"><use href="#i-right"/></svg></span>
       <span id="planMini"></span>
     </button>
-    <div class="nav-item core" id="conn" role="status"><i></i><span class="tt" data-i18n="core_local"></span></div>
+    <div class="nav-item core" id="conn" role="status"><svg class="ic" aria-hidden="true"><use/></svg><span class="tt" data-i18n="core_local"></span></div>
   </div>
 </nav>
 
@@ -810,7 +820,7 @@
       <section class="set-sec" data-sec="permissions"><h3 data-i18n="perm_title"></h3><p class="help" data-i18n="set_permissions_d"></p><div class="opts" id="permOpts"></div></section>
       <section class="set-sec" data-sec="connections"><h3 data-i18n="set_connections"></h3>
         <div class="set-row"><div><b data-i18n="set_clis"></b><p data-i18n="set_clis_d"></p></div>
-          <div class="row-acts"><button class="btn" type="button" id="aiBtn" data-i18n-title="w_open"><i></i><span></span></button><button class="btn" type="button" id="connRecheck" data-i18n="c_recheck"></button></div></div>
+          <div class="row-acts"><button class="btn" type="button" id="aiBtn" data-i18n-title="w_open"></button><button class="btn" type="button" id="connRecheck" data-i18n="c_recheck"></button></div></div>
         <div id="connCards" class="conn-grid" aria-live="polite"></div>
         <div class="set-row"><div><b data-i18n="perm_title"></b><p id="connPerm"></p></div><button class="btn" type="button" id="connPermBtn" data-i18n="c_change"></button></div>
       </section>
@@ -832,14 +842,7 @@
   <div id="palList" role="listbox"></div>
 </dialog>
 <dialog id="welcome" aria-labelledby="wTitle">
-  <svg class="w-wave" viewBox="0 0 1500 900" preserveAspectRatio="none" aria-hidden="true">
-    <defs><filter id="wBlur" x="-25%" y="-80%" width="150%" height="260%"><feGaussianBlur stdDeviation="22"/></filter>
-      <linearGradient id="wColor"><stop stop-color="#4c447e"/><stop offset=".33" stop-color="#29324d"/><stop offset=".59" stop-color="#11727a"/><stop offset=".82" stop-color="#273559"/><stop offset="1" stop-color="#49336f"/></linearGradient></defs>
-    <g fill="none" filter="url(#wBlur)" stroke="url(#wColor)">
-      <path stroke-width="50" opacity=".72" d="M-60 315 C130 197 220 583 465 426 S690 480 846 388 S1060 342 1150 372 S1340 169 1560 330"/>
-      <path stroke-width="32" opacity=".42" d="M-45 610 Q192 404 366 523 T743 616 T1145 586 T1540 663"/>
-    </g>
-  </svg>
+  <canvas id="welcomeMesh" class="w-wave" width="750" height="450" aria-hidden="true"></canvas>
   <div class="w-bar"><svg width="21" height="20" viewBox="0 0 64 56" aria-hidden="true"><use href="#wN"/></svg>Neural V2</div>
   <div class="w-content">
     <svg class="w-mark" viewBox="0 0 64 56" aria-hidden="true"><defs><g id="wN">
@@ -851,7 +854,7 @@
     <div id="wClis" aria-live="polite"></div>
     <div id="wHelp" hidden><div id="wInstructions"></div><button class="w-action" id="wRecheck" data-i18n="w_recheck"></button></div>
     <h3 class="w-project-title" data-i18n="w_step2"></h3>
-    <div class="w-project"><svg width="23" height="21" viewBox="0 0 24 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M2 3h7l2 3h11v12H2z"/></svg><span class="w-folder" id="wFolder"></span><button class="w-action" id="wPick" data-i18n="w_folder"></button></div>
+    <div class="w-project"><svg width="19" height="17" viewBox="0 0 24 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M2 3h7l2 3h11v12H2z"/></svg><span class="w-folder" id="wFolder"></span><button class="w-action" id="wPick" data-i18n="w_folder"></button></div>
     <button id="wStart" disabled><span data-i18n="w_start"></span> <span aria-hidden="true">→</span></button>
   </div>
 </dialog>
@@ -1389,7 +1392,7 @@ function bindPointer() {
 
 // ================= estado das conversas =================
 const runs = new Map();
-let connected = false, evCount = 0, selected = null, screenName = "chat", revTab = "diff", actFilter = false, pendingSelect = null;
+let coreState = "spinner", evCount = 0, selected = null, screenName = "chat", revTab = "diff", actFilter = false, pendingSelect = null;
 const isReviewed = root => convOf(root).flatMap(changesOf).every(x => x.after && x.reviewed === x.after);
 const drafts = new Map(), diffs = new Map();
 const shownTask = s => (s || "").split("\n\nARQUIVOS ANEXADOS")[0].split("\n\nPRONTO QUANDO:")[0];  // o que vai só para a IA não aparece
@@ -1459,16 +1462,22 @@ function renderNav() {
   $("runs").innerHTML = groups.filter(([, rows]) => rows.length).map(([label, rows]) =>
     (label ? '<p class="help">' + esc(t(label)) + '</p>' : "") + rows.slice(0, 60).map(r => {
     const last = convOf(r).at(-1), dot = last.status === "run" ? "run" : needsYou(r) ? "need" : last.status === "fail" ? "fail" : "";
+    const icon = { run:"spinner", need:"pause", fail:"warn" }[dot];
+    const status = dot && esc(t({ run:"bs_run", need:"st_blocked", fail:"cs_fail" }[dot]));
     return `<button type="button" class="nav-item" data-sel="${esc(r.id)}" aria-current="${r.id === selected && screenName === "chat"}" title="${esc(r.task)}">`
-      + `<svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><span class="tt">${esc(firstLine(r.task))}</span>${dot ? `<i class="rdot ${dot}" role="img" aria-label="${esc(t({ run: "bs_run", need: "st_blocked", fail: "cs_fail" }[dot]))}"></i>` : ""}</button>`;
+      + `<svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><span class="tt">${esc(firstLine(r.task))}</span>${dot ? `<svg class="ic run-state ${dot}${dot === "run" ? " spinning" : ""}" role="img" aria-label="${status}"><title>${status}</title><use href="#i-${icon}"/></svg>` : ""}</button>`;
   }).join("")).join("") || `<p class="empty nav-empty">${esc(t(actFilter ? "act_none" : "runs_empty"))}</p>`;
   $("brainNav").setAttribute("aria-current", String(screenName === "brain"));
   $("cfgNav").setAttribute("aria-current", String($("settings").open));
   const proj = projLabel();
   $("projName").textContent = proj || t("p_add");
   $("crumbProj").textContent = proj || "—";
-  $("conn").classList.toggle("on", connected);
-  $("conn").title = connected ? t("core_on") : t("offline_s");
+  const core = $("conn");
+  core.classList.toggle("on", coreState === "pulse");
+  core.querySelector("svg").classList.toggle("spinning", coreState === "spinner");
+  core.querySelector("use").setAttribute("href", "#i-" + coreState);
+  core.title = coreState === "pulse" ? t("core_on") : t("core_local") + " · " + t(coreState === "spinner" ? "w_checking" : "offline_s");
+  core.setAttribute("aria-label", core.title);
   loadBranch();
 }
 function show(name) {
@@ -2530,22 +2539,35 @@ setInterval(() => { if (!document.hidden) readBalance("claude"); }, 5000);
 setInterval(() => { if (!document.hidden) renderPlans(); }, 15000);
 refreshPlans();
 
+function providerPending(name) {
+  return !clis || checking.has(name) || loginProvider === name;
+}
 function renderWelcome() {
+  const badges = [], descriptions = [];
   $("wClis").innerHTML = Object.entries(welcomeProviders).map(([name, [label, icon, color]]) => {
     const r = clis?.find(row => row.name === name);
-    const status = !clis || (!r && checking.has(name)) ? "w_checking" : !r ? "w_unknown" : r.timeout ? "timeout_l" : r.ok ? "w_ready" : r.found ? "w_nologin" : "w_missing";
-    const action = r && !r.ok && !r.timeout ? `<button type="button" class="w-action" data-provider="${name}">${esc(t(r.found ? "w_connect" : "w_get"))}</button>` : "";
+    const pending = providerPending(name);
+    const status = pending ? "w_checking" : !r ? "w_unknown" : r.timeout ? "timeout_l" : r.ok ? "w_ready" : r.found ? "w_nologin" : "w_missing";
+    const online = !pending && r?.ok;
+    const stateIcon = pending ? "spinner" : online ? "check" : "offline";
+    const glyph = `<svg class="ic${pending ? " spinning" : ""}" aria-hidden="true"><use href="#i-${stateIcon}"/></svg>`;
+    const description = label + " — " + t(status);
+    descriptions.push(description);
+    badges.push(`<span class="provider-state${online ? "" : " inactive"}" title="${esc(description)}" aria-hidden="true">
+      <svg class="pv" style="color:${online ? name === "chatgpt" ? "var(--ink)" : color : "var(--dim)"}"><use href="#p-${name}"/></svg>${online ? "" : glyph}</span>`);
+    const action = !pending && r && !r.ok && !r.timeout ? `<button type="button" class="w-action" data-provider="${name}">${esc(t(r.found ? "w_connect" : "w_get"))}</button>` : "";
     return `<div class="w-cli"><svg aria-hidden="true" class="w-icon pv" style="color:${color}"><use href="#p-${name}"/></svg><b>${label}</b>
-      <span class="w-state ${r?.ok ? "ok" : ""}">${esc(t(status))}</span>${action}</div>`;
+      <span class="w-state ${online ? "ok" : ""}">${glyph}${esc(t(status))}</span>${action}</div>`;
   }).join("");
   const r = clis?.find(row => row.name === welcomeProvider && !row.ok);
   const command = (label, value) => `<div class="w-cmd"><span>${esc(t(label))}</span><code>${esc(value)}</code><button class="cp" data-copy="${esc(value)}">${esc(t("copy"))}</button></div>`;
   $("wInstructions").innerHTML = r ? (!r.found ? command("w_install", (r.install || "").split("   (")[0]) : "")
     + command("w_login_only", (r.login || "").split("  (")[0]) : "";
   $("wHelp").hidden = !r && !(clis && clis.length < 3);
-  const ready = clis?.filter(row => row.ok).length;
-  $("aiBtn").querySelector("span").textContent = t("ai_chip", { n: ready ?? "…", t: 3 });
-  $("aiBtn").className = "btn " + (!clis ? "" : ready === 3 ? "ok" : "bad");
+  const ready = clis?.filter(row => row.ok && !providerPending(row.name)).length;
+  const count = t("ai_chip", { n: ready ?? "…", t: badges.length });
+  $("aiBtn").innerHTML = badges.join("") + `<span class="provider-count">${esc(count)}</span>`;
+  $("aiBtn").setAttribute("aria-label", [t("w_open"), count, ...descriptions].join(". "));
   if (view === "connections" && $("settings").open) renderConnections();
 }
 // Conexões: um cartão por IA, com status, versão, níveis, cota, uso e o que fazer quando algo falta
@@ -2555,7 +2577,7 @@ function renderConnections() {
   $("connPerm").textContent = `${t("perm_" + pm)}: ${t("perm_" + pm + "_d")}`;
   $("connCards").innerHTML = Object.entries(welcomeProviders).sort(([a], [b]) => tiers.findIndex(x => x.warrior === a) - tiers.findIndex(x => x.warrior === b)).map(([name, [label]]) => {
     const r = clis?.find(x => x.name === name), i = tiers.findIndex(x => x.warrior === name), ti = tiers[i];
-    const [pill, cls] = !clis || (!r && checking.has(name)) ? ["w_checking", ""] : !r ? ["w_unknown", "warn"] : r.timeout ? ["timeout_l", "warn"] : r.cooldown ? ["c_quota", "warn"] : r.ok ? ["w_ready", "ok"] : r.found ? ["w_nologin", "warn"] : ["w_missing", "bad"];
+    const [pill, cls] = providerPending(name) ? ["w_checking", ""] : !r ? ["w_unknown", "warn"] : r.timeout ? ["timeout_l", "warn"] : r.cooldown ? ["c_quota", "warn"] : r.ok ? ["w_ready", "ok"] : r.found ? ["w_nologin", "warn"] : ["w_missing", "bad"];
     const use = stats?.warriors?.[name], rows = [];
     if (ti) rows.push([t("c_levels"), `${i * 3 + 1}–${i * 3 + 3} · ${ti.agents.join(", ")}`]);
     if (r?.version) rows.push([t("c_version"), r.version]);
@@ -2583,7 +2605,10 @@ $("connCards").addEventListener("click", async e => {
 const checking = new Set();
 let loginProvider = null;
 async function login(name) {
-  if (await window.neural?.connect?.(name)) loginProvider = name;
+  if (await window.neural?.connect?.(name)) {
+    loginProvider = name;
+    renderWelcome();
+  }
 }
 window.addEventListener("focus", () => {
   if (!loginProvider) return;
@@ -2591,6 +2616,7 @@ window.addEventListener("focus", () => {
   checkClis(name);
 });
 async function checkClis(only) {
+  if (typeof only !== "string" || only === loginProvider) loginProvider = null;
   clis ||= [];
   const names = (typeof only === "string" ? [only] : Object.keys(welcomeProviders)).filter(name => !checking.has(name));
   for (const name of names) checking.add(name);
@@ -2608,7 +2634,60 @@ async function checkClis(only) {
     }
   }));
 }
+// Uma projeção estática do relevo do Brain, sem criar um contexto WebGL.
+function drawWelcomeMesh() {
+  const canvas = $("welcomeMesh");
+  if (canvas.dataset.ready) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const layer = document.createElement("canvas");
+  layer.width = canvas.width;
+  layer.height = canvas.height;
+  const g = layer.getContext("2d");
+  if (!g) return;
+  const project = (x, y, z) => [375 + x * 21, 234 + z * 8 - y * 21];
+  const points = Array.from(baseY, (y, k) => project(gpos[3*k], y, gpos[3*k+2]));
+  g.strokeStyle = "#6783de";
+  g.lineWidth = 0.8;
+  g.beginPath();
+  for (let i = 0; i < meshIdx.length; i += 2) {
+    g.moveTo(...points[meshIdx[i]]);
+    g.lineTo(...points[meshIdx[i+1]]);
+  }
+  g.stroke();
+  g.globalCompositeOperation = "source-atop";
+  for (const [x, z, color, radius] of AMBIENT) {
+    const [u, v] = project(x, ground(x, z), z);
+    const light = g.createRadialGradient(u, v, 0, u, v, radius * 22);
+    light.addColorStop(0, color.getStyle());
+    light.addColorStop(1, "transparent");
+    g.fillStyle = light;
+    g.fillRect(0, 0, layer.width, layer.height);
+  }
+  g.globalCompositeOperation = "source-over";
+  for (const [id, [x, z]] of Object.entries(SPOT)) {
+    const [u, v] = project(x, ground(x, z), z);
+    g.fillStyle = hexCss(id === "orch" ? ORCH : TIER_COLOR[warriorOf(+id)]);
+    g.beginPath();
+    g.arc(u, v, 9, 0, Math.PI * 2);
+    g.fill();
+  }
+  // Suaviza a transição da malha para o grafite nas bordas.
+  const fade = g.createLinearGradient(0, 110, 0, 390);
+  fade.addColorStop(0, "transparent");
+  fade.addColorStop(.25, "black");
+  fade.addColorStop(.6, "black");
+  fade.addColorStop(1, "transparent");
+  g.globalCompositeOperation = "destination-in";
+  g.fillStyle = fade;
+  g.fillRect(0, 0, layer.width, layer.height);
+  ctx.filter = "blur(11px) saturate(70%)";
+  ctx.globalAlpha = 0.55;
+  ctx.drawImage(layer, 0, 0);
+  canvas.dataset.ready = "true";
+}
 function openWelcome() {
+  drawWelcomeMesh();
   pendingFolder = ""; welcomeProvider = "";
   updateWelcomeFolder(); $("welcome").showModal();
   window.neural?.theme?.(true); checkClis();
@@ -3053,8 +3132,16 @@ fetch("/config").then(r => r.json()).then(applyConfig).catch(() => {});
 refreshStats(true);
 if (location.protocol.startsWith("http")) {
   const es = new EventSource("/events");
-  es.onopen = () => { connected = true; renderLive(); };
-  es.onerror = () => { connected = false; renderLive(); };
+  let retryTimer;
+  es.onopen = () => { clearTimeout(retryTimer); retryTimer = null; coreState = "pulse"; renderLive(); };
+  es.onerror = () => {
+    // O EventSource tenta novamente por conta própria. Não deixe a espera indefinida.
+    if (!retryTimer || es.readyState === EventSource.CLOSED) {
+      coreState = es.readyState === EventSource.CLOSED ? "offline" : "spinner";
+      if (coreState === "spinner") retryTimer = setTimeout(() => { coreState = "offline"; renderLive(); }, 6000);
+      renderLive();
+    }
+  };
   es.onmessage = m => { try { onEvent(JSON.parse(m.data)); } catch (err) { console.warn(err, m.data); } };
 }
 if (window.neural?.app) document.body.classList.add("app");
