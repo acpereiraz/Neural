@@ -76,6 +76,27 @@ async function checkDesktop() {
   check(q("#planDetail").querySelectorAll(".route-note").length === 3, "Missing routing reasons");
   check(q("#planMini").querySelectorAll(".route-tag").length === 3, "Missing compact badges");
   check([...q("#planMini").querySelectorAll(".route-icon")].every(x => x.querySelector("svg") && x.getAttribute("aria-label")), "Routing icons need accessible labels");
+  const refresh = q("#plansRefresh"), originalFetch = window.fetch;
+  const loadBalance = async (left, age = 0) => {
+    await until(() => !refresh.disabled, "Balance refresh stuck");
+    window.fetch = (url, opts) => {
+      if (url !== "/usage/chatgpt") return originalFetch(url, opts);
+      if (left === null) return Promise.resolve(new Response(null, { status:503 }));
+      return Promise.resolve(Response.json({ checked:Date.now()/1000 - age,
+        windows:[{ group:"fixture", minutes:300, reset:Date.now()/1000 + 3600, left }] }));
+    };
+    refresh.click();
+    await until(() => !refresh.disabled, "Balance refresh did not complete");
+  };
+  try {
+    await loadBalance(47);
+    await loadBalance(null);
+    check(q("#planMini").textContent.includes("47%") && q("#planMini .plan-alert"), "Failed refresh lost previous balance");
+    await loadBalance(47, 200);
+    check(!q("#planMini").textContent.includes("47%") && q("#planDetail").textContent.includes("47%"), "Stale balance shown as live or missing from history");
+    await loadBalance(46);
+    check(q("#planMini").textContent.includes("46%") && !q("#planMini .plan-alert"), "Balance failed to recover");
+  } finally { window.fetch = originalFetch; }
   q("#plansClose").click();
   q(".top-menu summary").click();
   check(q(".top-menu details").open, "File menu did not open");

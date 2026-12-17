@@ -10,7 +10,7 @@ let core = null, win = null, quitting = false, port = 0;
 
 // o teste usa dados próprios: roda com o app aberto e não mexe nos seus projetos
 if (SMOKE) app.setPath("userData", path.join(app.getPath("temp"), "neural-smoke-data"));
-else app.setPath("userData", path.join(app.getPath("appData"), "Neural MCP Preview"));
+else app.setPath("userData", path.join(app.getPath("appData"), "Neural UI Preview"));
 if (!app.requestSingleInstanceLock()) app.quit(); // abrir de novo foca a janela que já existe
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
