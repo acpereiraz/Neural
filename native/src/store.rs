@@ -63,6 +63,17 @@ impl Store {
         })?;
         rows.map(|s| Ok(serde_json::from_str(&s?)?)).collect()
     }
+    pub fn family(&self, id: &str, folder: &Path) -> Result<Vec<Value>> {
+        let mut stmt = self.0.prepare(
+            "SELECT body FROM events WHERE run=?1 OR run IN (
+            SELECT run FROM events WHERE type='task' AND json_extract(body,'$.parent')=?1
+                AND json_extract(body,'$.cwd')=?2) ORDER BY seq",
+        )?;
+        let rows = stmt.query_map(params![id, folder.to_string_lossy().as_ref()], |r| {
+            r.get::<_, String>(0)
+        })?;
+        rows.map(|s| Ok(serde_json::from_str(&s?)?)).collect()
+    }
     pub fn run(&self, id: &str) -> Result<Vec<Value>> {
         let mut stmt = self
             .0
@@ -108,5 +119,34 @@ mod tests {
         assert!(reader.append(&serde_json::json!({"type":"task"})).is_err());
         assert_eq!(reader.events(1, 1).unwrap()[0].1["type"], "task");
         assert_eq!(reader.events(1, 2).unwrap()[1].1["task"], "Conexões");
+    }
+}
+
+#[cfg(test)]
+mod family_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn replay_direct_children_in_event_order_for_selected_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = Store::open(temp.path()).unwrap();
+        for event in [
+            json!({"run":"root","type":"plan_start","cwd":"selected"}),
+            json!({"run":"a","type":"task","parent":"root","cwd":"selected"}),
+            json!({"run":"unrelated","type":"task","parent":"root","cwd":"other"}),
+            json!({"run":"unrelated","type":"dispatch","level":4}),
+            json!({"run":"b","type":"task","parent":"root","cwd":"selected"}),
+            json!({"run":"b","type":"dispatch","level":6}),
+            json!({"run":"a","type":"dispatch","level":9}),
+        ] {
+            db.append(&event).unwrap();
+        }
+        let events = db.family("root", Path::new("selected")).unwrap();
+        let graph = crate::brain::Graph::replay(&events);
+        assert_eq!(
+            graph.steps.iter().map(|s| s.node).collect::<Vec<_>>(),
+            [0, 6, 9]
+        );
+        assert_eq!(graph.edges, [(0, 1), (0, 2)]);
     }
 }

@@ -41,6 +41,8 @@ pub struct Workspace {
     permission: String,
     work: Option<Work>,
     error: String,
+    brain: crate::brain_view::Brain,
+    show_brain: bool,
     terminal: bool,
     review: Option<ReviewPanel>,
 }
@@ -79,9 +81,15 @@ impl Workspace {
             permission: "plan".into(),
             work: None,
             error: String::new(),
+            brain: Default::default(),
+            show_brain: false,
             terminal: false,
             review: None,
         })
+    }
+    pub fn open_brain(&mut self, all: bool) {
+        self.show_brain = true;
+        self.brain.set_full(all);
     }
     pub fn open_recent(&mut self) -> Result<()> {
         if let Some(task) = self.history.first() {
@@ -101,8 +109,17 @@ impl Workspace {
             id = text(task, "follows").into();
         }
         for id in ids.iter().rev() {
-            events.extend(self.db.run(id)?);
+            if self
+                .history
+                .iter()
+                .any(|h| h["run"] == *id && h["type"] == "plan_start")
+            {
+                events.extend(self.db.family(id, &self.folder)?);
+            } else {
+                events.extend(self.db.run(id)?);
+            }
         }
+        self.brain.invalidate();
         self.selected = run;
         self.events = events;
         self.review = None;
@@ -227,6 +244,7 @@ impl Workspace {
                     )
                     .clicked()
                 {
+                    self.show_brain = false;
                     select = Some(String::new());
                 }
                 ui.add_space(12.);
@@ -297,13 +315,46 @@ impl Workspace {
                         ));
                         ui.label("Core local");
                     });
-                    ui.toggle_value(&mut self.terminal, "Terminal");
+                    if ui.toggle_value(&mut self.terminal, "Terminal").clicked() {
+                        self.show_brain = false;
+                    }
+                    if ui.toggle_value(&mut self.show_brain, "Brain").clicked()
+                        && self.show_brain
+                        && self.events.is_empty()
+                        && self.prompt.is_empty()
+                        && !busy
+                        && let Err(e) = self.open_recent()
+                    {
+                        self.error = e.to_string();
+                    }
                 });
             });
         if let Some(run) = select
             && let Err(e) = self.select(run)
         {
             self.error = e.to_string();
+        }
+        if self.show_brain {
+            if let Some(review) = &mut self.review {
+                review.poll(ctx, &mut self.events);
+            }
+            if let Some(action) = self.brain.show(ctx, &self.engine.config, &self.events) {
+                self.show_brain = false;
+                if let crate::brain_view::Action::Review(id) = action
+                    && !busy
+                    && let Some(event) = self
+                        .events
+                        .iter()
+                        .rev()
+                        .find(|e| e["type"] == "changes" && e["run"] == id)
+                {
+                    match ReviewPanel::open(event, self.folder.clone(), self.engine.home.clone()) {
+                        Ok(view) => self.review = Some(view),
+                        Err(e) => self.error = e.to_string(),
+                    }
+                }
+            }
+            return leave;
         }
         if let Some(review) = &mut self.review
             && review.show(ctx, &mut self.events, self.work.is_some())

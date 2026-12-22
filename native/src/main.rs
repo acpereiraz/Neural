@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod brain_view;
 mod review_panel;
 mod workspace;
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Stroke, Vec2, pos2};
@@ -164,6 +165,9 @@ impl Desktop {
             let mut ws = workspace::Workspace::open(path.join("project"), path.join("profile"))
                 .expect("smoke workspace");
             ws.open_recent().expect("smoke history");
+            if let Ok(mode) = std::env::var("NEURAL_SMOKE_BRAIN") {
+                ws.open_brain(mode == "all");
+            }
             app.workspace = Some(ws);
         }
         if !app.smoke

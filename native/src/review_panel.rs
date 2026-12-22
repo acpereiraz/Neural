@@ -83,7 +83,7 @@ impl ReviewPanel {
             Ok(Response::Event(e))
         }));
     }
-    fn poll(&mut self, ctx: &egui::Context, events: &mut Vec<Value>) {
+    pub fn poll(&mut self, ctx: &egui::Context, events: &mut Vec<Value>) {
         if let Some(job) = &self.pending {
             if !job.is_finished() {
                 ctx.request_repaint_after(Duration::from_millis(50));
