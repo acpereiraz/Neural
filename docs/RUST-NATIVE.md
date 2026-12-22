@@ -10,12 +10,19 @@ Na pasta native, execute `cargo test --locked` para testes isolados. Com o Pytho
 
 | Área | Evidência inicial | Falta para substituir a V2 |
 |---|---|---|
-| Desktop | Janela nativa, boas-vindas, relevo estático, seletor de pasta e diagnóstico assíncrono | Login, projetos persistentes, conversas, menus, temas, idiomas, atalhos e acessibilidade |
+| Desktop | Janela nativa, boas-vindas, relevo estático, seletor de pasta e diagnóstico assíncrono | Login, lista persistente de projetos, menus, temas, idiomas, atalhos e acessibilidade |
 | Roteamento | Comparação de 31.104 cenários de seleção e justificativa, regras de reserva | Leituras reais de saldo, cooldown, reservas concorrentes e painel |
-| Armazenamento | Leitura e gravação bidirecional de eventos SQLite v1 testadas em perfil temporário | Cópia validada dos perfis, backup, importação antiga, fila, retomada e anexos |
-| Agentes | Diagnóstico, ambiente de assinatura, timeout e cancelamento de processos | Streaming, sessões, permissões, classificação, estratégias, integração paralela e revisão |
-| Terminal e MCP | Contratos de referência em tests | Descoberta, seleção por projeto, aprovação, isolamento e telemetria |
+| Armazenamento | Leitura e gravação de eventos SQLite v1 e reabertura da conversa por pasta testadas em perfil temporário | Cópia validada dos perfis, backup, importação antiga, fila, retomada e anexos |
+| Agentes | Diagnóstico das três CLIs, streaming, cancelamento, seleção manual e automática, escalonamento e bloqueios simulados | Validar sessões e permissões com os binários reais, estratégias, integração paralela e revisão |
+| Terminal e MCP | Ações da conversa atual, com seis gravações da V2 verificadas | Terminal de todo o projeto, descoberta, seleção por projeto, aprovação, isolamento e telemetria |
 | Brain | Relevo compartilhado com a Welcome | Rede e percurso, interação, animação, inspetor e fallback |
 | Distribuição | Compilação de desenvolvimento para Windows x64 | Testes de regressão, inspeção visual, pacote release e verificação em perfil limpo |
 
 A troca do aplicativo padrão depende de paridade comprovada. A prévia deve usar perfil próprio e importar somente cópias. A V2 precisa continuar disponível para comparação e retorno.
+
+
+## Conversas da prévia Rust
+
+A aplicação usa o perfil Neural Rust Preview em APPDATA. A pasta selecionada determina quais conversas aparecem na barra lateral. Os eventos da V2 são testados em uma pasta temporária. O histórico original permanece separado. A interface começa em Planejar. Permitir edições libera mudanças na pasta real e a prévia ainda não oferece o desfazer da V2.
+
+O teste de integração usa o simulador de CLI do projeto para validar passagem entre três agentes, pausa por limite, pergunta ao usuário e cancelamento. O teste de histórico envia uma tarefa simulada pelo controlador da conversa, fecha o banco, reabre a pasta e verifica a sequência de eventos e o isolamento de outra pasta. A captura da tela de boas-vindas pode ser salva em PNG definindo NEURAL_SMOKE_SCREENSHOT com o caminho do arquivo ao executar o modo --smoke. Use NEURAL_SMOKE_WORKSPACE apenas com uma pasta de teste vazia para capturar a área de conversa.

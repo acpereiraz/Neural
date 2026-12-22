@@ -56,6 +56,20 @@ impl Store {
         tx.commit()?;
         Ok(id)
     }
+    pub fn history(&self, folder: &Path) -> Result<Vec<Value>> {
+        let mut stmt=self.0.prepare("SELECT body FROM events WHERE type IN ('task','plan_start') AND json_extract(body,'$.cwd')=? AND json_extract(body,'$.parent') IS NULL ORDER BY seq DESC")?;
+        let rows = stmt.query_map([folder.to_string_lossy().as_ref()], |r| {
+            r.get::<_, String>(0)
+        })?;
+        rows.map(|s| Ok(serde_json::from_str(&s?)?)).collect()
+    }
+    pub fn run(&self, id: &str) -> Result<Vec<Value>> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT body FROM events WHERE run=? ORDER BY seq")?;
+        let rows = stmt.query_map([id], |r| r.get::<_, String>(0))?;
+        rows.map(|s| Ok(serde_json::from_str(&s?)?)).collect()
+    }
     pub fn events(&self, after: i64, limit: u32) -> Result<Vec<(i64, Value)>> {
         let mut stmt = self
             .0

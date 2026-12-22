@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod workspace;
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Stroke, Vec2, pos2};
 use neural::cli::{self, Health, PROVIDERS};
 use std::{
@@ -35,7 +36,8 @@ struct Desktop {
     results: mpsc::Receiver<(usize, Health)>,
     cancel: Arc<AtomicBool>,
     folder: Option<PathBuf>,
-    welcome: bool,
+    workspace: Option<workspace::Workspace>,
+    error: String,
     smoke: bool,
     start: Instant,
     wave: egui::TextureHandle,
@@ -89,17 +91,73 @@ fn ground(x: f32, z: f32) -> f32 {
 
 impl Desktop {
     fn new(ctx: &egui::Context) -> Self {
-        ctx.set_visuals(egui::Visuals::dark());
+        let mut fonts = egui::FontDefinitions::default();
+        if let Some(root) = std::env::var_os("WINDIR") {
+            let base = PathBuf::from(root).join("Fonts");
+            for (file, family) in [
+                ("seguisym.ttf", "symbols"),
+                ("segoeui.ttf", "body"),
+                ("seguisb.ttf", "semibold"),
+            ] {
+                if let Ok(bytes) = std::fs::read(base.join(file)) {
+                    fonts
+                        .font_data
+                        .insert(family.into(), egui::FontData::from_owned(bytes).into());
+                    let key = if family == "semibold" {
+                        egui::FontFamily::Name(family.into())
+                    } else {
+                        egui::FontFamily::Proportional
+                    };
+                    fonts
+                        .families
+                        .entry(key)
+                        .or_default()
+                        .insert(0, family.into());
+                }
+            }
+        }
+        let bold = egui::FontFamily::Name("semibold".into());
+        if !fonts.families.contains_key(&bold) {
+            fonts.families.insert(
+                bold,
+                fonts.families[&egui::FontFamily::Proportional].clone(),
+            );
+        }
+        ctx.set_fonts(fonts);
+        let mut style = (*ctx.style()).clone();
+        let mut visuals = egui::Visuals::dark();
+        visuals.panel_fill = Color32::from_rgb(19, 20, 24);
+        visuals.extreme_bg_color = Color32::from_rgb(28, 29, 34);
+        visuals.override_text_color = Some(Color32::from_rgb(228, 229, 235));
+        visuals.selection.bg_fill = Color32::from_rgb(61, 64, 100);
+        visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(37, 38, 44);
+        style.visuals = visuals;
+        style.spacing.button_padding = Vec2::new(12., 7.);
+        style.spacing.item_spacing = Vec2::new(8., 7.);
+        for key in [egui::TextStyle::Body, egui::TextStyle::Button] {
+            style.text_styles.insert(key, FontId::proportional(14.));
+        }
+        ctx.set_style(style);
         let mut app = Self {
             health: [Health::Checking; 3],
             results: mpsc::channel().1,
             cancel: Arc::default(),
             folder: None,
-            welcome: true,
+            workspace: None,
+            error: String::new(),
             smoke: std::env::args().any(|a| a == "--smoke"),
             start: Instant::now(),
             wave: welcome_texture(ctx),
         };
+        if app.smoke
+            && let Some(dir) = std::env::var_os("NEURAL_SMOKE_WORKSPACE")
+        {
+            let path = PathBuf::from(dir);
+            app.workspace = Some(
+                workspace::Workspace::open(path.clone(), path.join("profile"))
+                    .expect("smoke workspace"),
+            );
+        }
         app.check(ctx);
         app
     }
@@ -132,7 +190,11 @@ impl Desktop {
                 pos2(x + a, y + b),
                 align,
                 text,
-                FontId::proportional(size),
+                if (size >= 16. && a != 20. && a != 191.) || a == 48. {
+                    FontId::new(size, egui::FontFamily::Name("semibold".into()))
+                } else {
+                    FontId::proportional(size)
+                },
                 color,
             );
         };
@@ -180,14 +242,39 @@ impl Desktop {
                 center,
             );
             label(48., v, name, 14., white, left);
-            let (glyph, text, color) = match self.health[i] {
-                Health::Checking => ("…", "Verificando", ACCENT),
-                Health::Ready => ("✓", "Conectado", GREEN),
-                Health::Missing => ("⊘", "Não instalado", MUTED),
-                Health::Offline => ("⊘", "Desconectado", MUTED),
-                Health::Timeout => ("!", "Sem resposta", MUTED),
+            let text = match self.health[i] {
+                Health::Checking => "Verificando",
+                Health::Ready => "Conectado",
+                Health::Offline => "Desconectado",
+                Health::Missing => "Não instalado",
+                Health::Timeout => "Sem resposta",
             };
-            label(191., v, glyph, 16., color, center);
+            let pos = pos2(x + 191., y + v);
+            match self.health[i] {
+                Health::Ready => {
+                    p.add(egui::Shape::line(
+                        vec![
+                            pos + Vec2::new(-5., 0.),
+                            pos + Vec2::new(-1., 4.),
+                            pos + Vec2::new(6., -4.),
+                        ],
+                        Stroke::new(1.8_f32, GREEN),
+                    ));
+                }
+                Health::Checking => {
+                    ui.put(
+                        egui::Rect::from_center_size(pos, Vec2::splat(17.)),
+                        egui::Spinner::new().size(15.).color(ACCENT),
+                    );
+                }
+                _ => {
+                    p.circle_stroke(pos, 6., Stroke::new(1.5_f32, MUTED));
+                    p.line_segment(
+                        [pos - Vec2::new(4., -4.), pos + Vec2::new(4., -4.)],
+                        Stroke::new(1.5_f32, MUTED),
+                    );
+                }
+            }
             label(210., v, text, 14., white, left);
         }
         label(0., 344., "Pasta do projeto", 16., white, left);
@@ -196,12 +283,27 @@ impl Desktop {
             .as_ref()
             .map(|f| f.display().to_string())
             .unwrap_or_else(|| "Nenhuma pasta escolhida ainda.".to_owned());
+        let f = pos2(x + 11., y + 376.);
+        p.add(egui::Shape::line(
+            [
+                (0., 0.),
+                (7., 0.),
+                (9., 2.),
+                (18., 2.),
+                (18., 13.),
+                (0., 13.),
+                (0., 0.),
+            ]
+            .map(|(a, b)| f + Vec2::new(a, b))
+            .to_vec(),
+            Stroke::new(1.5_f32, MUTED),
+        ));
         p.with_clip_rect(egui::Rect::from_min_size(
             pos2(x, y + 363.),
             Vec2::new(378., 38.),
         ))
         .text(
-            pos2(x + 8., y + 382.),
+            pos2(x + 48., y + 382.),
             left,
             folder,
             FontId::proportional(14.),
@@ -212,6 +314,9 @@ impl Desktop {
         {
             self.folder = Some(dir);
         }
+        if !self.error.is_empty() {
+            label(0., 480., &self.error, 14., Color32::LIGHT_RED, left);
+        }
         ui.add_enabled_ui(self.folder.is_some(), |ui| {
             if ui
                 .put(
@@ -220,8 +325,15 @@ impl Desktop {
                         .fill(ACCENT),
                 )
                 .clicked()
+                && let Some(dir) = self.folder.clone()
             {
-                self.welcome = false;
+                match workspace::Workspace::open(dir, workspace::home()) {
+                    Ok(ws) => {
+                        self.workspace = Some(ws);
+                        self.error.clear();
+                    }
+                    Err(e) => self.error = e.to_string(),
+                }
             }
         });
     }
@@ -236,23 +348,52 @@ impl eframe::App for Desktop {
         for (i, status) in self.results.try_iter() {
             self.health[i] = status;
         }
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(BG))
-            .show(ctx, |ui| {
-                if self.welcome {
-                    self.welcome(ui);
-                } else if let Some(dir) = &self.folder {
-                    ui.heading(dir.display().to_string());
-                    if ui.button("Escolher outra pasta").clicked() {
-                        self.welcome = true;
-                    }
-                }
-            });
+        if let Some(ws) = &mut self.workspace {
+            if ws.busy() && ctx.input(|i| i.viewport().close_requested()) {
+                ws.cancel();
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            }
+            if ws.ui(ctx) {
+                self.workspace = None;
+            }
+        } else {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE.fill(BG))
+                .show(ctx, |ui| self.welcome(ui));
+        }
         if self.smoke {
             ctx.request_repaint_after(Duration::from_millis(200));
             if !self.health.contains(&Health::Checking)
                 || self.start.elapsed() > Duration::from_secs(65)
             {
+                if let Some(file) = std::env::var_os("NEURAL_SMOKE_SCREENSHOT") {
+                    let shot = ctx.input(|i| {
+                        i.events.iter().find_map(|event| match event {
+                            egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                            _ => None,
+                        })
+                    });
+                    if let Some(image) = shot {
+                        let rgba: Vec<u8> = image
+                            .pixels
+                            .iter()
+                            .flat_map(|pixel| pixel.to_array())
+                            .collect();
+                        image::save_buffer(
+                            &file,
+                            &rgba,
+                            image.width() as u32,
+                            image.height() as u32,
+                            image::ColorType::Rgba8,
+                        )
+                        .expect("screenshot");
+                    } else if self.start.elapsed() < Duration::from_secs(70) {
+                        ctx.send_viewport_cmd(
+                            egui::ViewportCommand::Screenshot(Default::default()),
+                        );
+                        return;
+                    }
+                }
                 println!("Neural native: {:?}", self.health);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
