@@ -1,10 +1,29 @@
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde_json::Value;
 use std::{path::Path, time::Duration};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub type UsageTotals = std::collections::HashMap<String, (Option<u64>, u64, u64)>;
 pub struct Store(Connection);
+
+pub(crate) fn close_orphans(db: &mut Connection, at: f64) -> Result<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    for (start, end) in [("task", "run_end"), ("plan_start", "plan_end")] {
+        let open: Vec<String> = tx
+            .prepare("SELECT DISTINCT a.run FROM events a WHERE a.type=?1 AND NOT EXISTS (SELECT 1 FROM events b WHERE b.run=a.run AND b.type=?2)")?
+            .query_map([start, end], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for run in open {
+            let event = serde_json::json!({"v":1,"ts":at,"run":run,"type":end,"status":"interrupted","answer":"O Neural foi encerrado durante a execução.","attempts":0,"tokens":0,"ms":0,"subtasks":0});
+            tx.execute(
+                "INSERT INTO events(run,type,body) VALUES (?,?,?)",
+                params![run, end, event.to_string()],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
 
 impl Store {
     pub fn open(dir: &Path) -> Result<Self> {
@@ -24,14 +43,20 @@ impl Store {
         {
             return Err("Banco legado requer migração em uma cópia".into());
         }
-        db.pragma_update(None, "journal_mode", "WAL")?;
-        let txn = db.transaction()?;
-        txn.execute_batch("CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,run TEXT,type TEXT,body TEXT NOT NULL);
+        // Rewriting the schema on every open would collide with a run that is writing.
+        let journal: String = db.pragma_query_value(None, "journal_mode", |r| r.get(0))?;
+        if journal != "wal" {
+            db.pragma_update(None, "journal_mode", "WAL")?;
+        }
+        if version == 0 {
+            let txn = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            txn.execute_batch("CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,run TEXT,type TEXT,body TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS events_run ON events(run);
         CREATE TABLE IF NOT EXISTS queued(run TEXT PRIMARY KEY,payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS submits(key TEXT PRIMARY KEY,digest TEXT NOT NULL,ts REAL NOT NULL,run TEXT);
         PRAGMA user_version=1;")?;
-        txn.commit()?;
+            txn.commit()?;
+        }
         Ok(Self(db))
     }
     pub fn readonly(file: &Path) -> Result<Self> {
@@ -43,19 +68,74 @@ impl Store {
         Ok(Self(db))
     }
     pub fn append(&mut self, event: &Value) -> Result<i64> {
-        let run = event["run"].as_str().unwrap_or("");
-        let kind = event["type"].as_str().ok_or("Evento sem tipo")?;
-        let tx = self.0.transaction()?;
-        if matches!(kind, "task" | "plan_start" | "run_end") {
-            tx.execute("DELETE FROM queued WHERE run=?", [run])?;
+        self.append_all(std::slice::from_ref(event))
+    }
+    /// All events or none. Returns the last sequence number.
+    pub fn append_all(&mut self, events: &[Value]) -> Result<i64> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for event in events {
+            let run = event["run"].as_str().unwrap_or("");
+            let kind = event["type"].as_str().ok_or("Evento sem tipo")?;
+            if matches!(kind, "task" | "plan_start" | "run_end" | "plan_end") {
+                tx.execute("DELETE FROM queued WHERE run=?", [run])?;
+            }
+            tx.execute(
+                "INSERT INTO events(run,type,body) VALUES (?,?,?)",
+                params![run, kind, event.to_string()],
+            )?;
         }
-        tx.execute(
-            "INSERT INTO events(run,type,body) VALUES (?,?,?)",
-            params![run, kind, event.to_string()],
-        )?;
         let id = tx.last_insert_rowid();
         tx.commit()?;
         Ok(id)
+    }
+    /// Keep an accepted request until its first event, so a crash cannot lose it.
+    pub fn enqueue(&mut self, payload: &str, event: &Value) -> Result<()> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let run = event["run"].as_str().unwrap_or("");
+        tx.execute(
+            "INSERT INTO queued(run,payload) VALUES (?,?)",
+            params![run, payload],
+        )?;
+        tx.execute(
+            "INSERT INTO events(run,type,body) VALUES (?,'queued',?)",
+            params![run, event.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn dequeue(&mut self, run: &str) -> Result<()> {
+        self.0.execute("DELETE FROM queued WHERE run=?", [run])?;
+        Ok(())
+    }
+    pub fn queued(&self) -> Result<Vec<(String, String)>> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT run,payload FROM queued ORDER BY rowid")?;
+        Ok(stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+    /// Close the runs a previous process left open.
+    pub fn close_orphans(&mut self, at: f64) -> Result<()> {
+        close_orphans(&mut self.0, at)
+    }
+    pub fn resumed(&self, run: &str) -> Result<bool> {
+        Ok(self.0.query_row("SELECT EXISTS(SELECT 1 FROM events WHERE type='plan_start' AND json_extract(body,'$.resumed')=?)", [run], |r| r.get(0))?)
+    }
+    pub fn of_types(&self, kinds: &[&str]) -> Result<Vec<Value>> {
+        let marks = vec!["?"; kinds.len()].join(",");
+        let mut stmt = self.0.prepare(&format!(
+            "SELECT body FROM events WHERE type IN ({marks}) ORDER BY seq"
+        ))?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(kinds), |r| r.get::<_, String>(0))?;
+        rows.map(|s| Ok(serde_json::from_str(&s?)?)).collect()
+    }
+    pub(crate) fn connection(&mut self) -> &mut Connection {
+        &mut self.0
     }
     pub fn daily_usage(&self, at: f64) -> Result<UsageTotals> {
         let mut stmt=self.0.prepare("WITH day AS (SELECT seq,run,type,json_extract(body,'$.warrior') AS provider,json_extract(body,'$.tokens') AS tokens,json_extract(body,'$.attempt') AS attempt,json_extract(body,'$.ok') AS ok,json_extract(body,'$.status') AS status FROM events WHERE type IN ('result','classified','planned','verify','run_end') AND json_extract(body,'$.ts') BETWEEN ? AND ?),

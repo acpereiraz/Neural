@@ -48,6 +48,20 @@ impl Projects {
             current,
         })
     }
+    /// Add projects from another profile. Folders that moved must be picked again.
+    pub fn merge(from: &Path, home: &Path) -> Result<()> {
+        let (old, mut own) = (Self::load(from)?, Self::load(home)?);
+        for entry in old.entries {
+            if own.entries.iter().any(|e| e.path == entry.path) {
+                continue;
+            }
+            if let Some(root) = old.roots.iter().find(|r| r.0 == entry.path) {
+                own.roots.push(root.clone());
+            }
+            own.entries.push(entry);
+        }
+        own.save(home)
+    }
     pub fn current(&self) -> Option<&Path> {
         self.current.as_deref()
     }

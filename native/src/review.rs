@@ -38,6 +38,35 @@ pub struct Shadow {
     root: PathBuf,
     repo: PathBuf,
     profile: PathBuf,
+    index: Option<PathBuf>,
+}
+/// A three-way merge that has not touched the project yet.
+pub struct Merge {
+    pub revision: Revision,
+    pub conflicts: Vec<String>,
+}
+/// The private checkout used by one part of a plan. Dropping it removes the folder.
+pub struct Checkout {
+    pub shadow: Shadow,
+    pub base: String,
+}
+impl Drop for Checkout {
+    fn drop(&mut self) {
+        // Remove links first, so deleting the copy never reaches the original folders.
+        for entry in fs::read_dir(&self.shadow.root)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if entry.metadata().is_ok_and(|m| link(&m)) {
+                let _ = fs::remove_dir(entry.path()).or_else(|_| fs::remove_file(entry.path()));
+            }
+        }
+        let _ = fs::remove_dir_all(&self.shadow.root);
+        if let Some(index) = &self.shadow.index {
+            let _ = fs::remove_file(index);
+        }
+    }
 }
 
 fn oid(id: &str) -> Result<&str> {
@@ -53,7 +82,7 @@ fn safe_name(path: &str) -> bool {
             .components()
             .all(|c| matches!(c,Component::Normal(s) if !s.eq_ignore_ascii_case(".git")))
 }
-fn link(meta: &fs::Metadata) -> bool {
+pub(crate) fn link(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -80,9 +109,114 @@ impl Shadow {
             root,
             repo,
             profile,
+            index: None,
         })
     }
-    pub fn lock(&self, cancel: &AtomicBool) -> Result<File> {
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+    pub fn checkout(&self) -> Result<Checkout> {
+        let base = self.snapshot()?;
+        let work = self.profile.join("work");
+        let name = uuid::Uuid::new_v4().simple().to_string();
+        let copy = Checkout {
+            base,
+            shadow: Self {
+                root: work.join(&name),
+                repo: self.repo.clone(),
+                profile: self.profile.clone(),
+                index: Some(work.join(format!("{name}.index"))),
+            },
+        };
+        let root = &copy.shadow.root;
+        fs::create_dir_all(root)?;
+        copy.shadow.git(&["read-tree", &copy.base])?;
+        copy.shadow.git(&["checkout-index", "-a", "-f"])?;
+        // shortcut: only the first level; ignored folders deeper in the tree (a/node_modules) stay out.
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            let target = root.join(entry.file_name());
+            if entry.file_name().eq_ignore_ascii_case(".git") || target.exists() {
+                continue;
+            }
+            let name = entry.file_name();
+            let name = name.to_str().ok_or("Nome de arquivo inválido")?;
+            if !entry.path().is_dir() {
+                fs::copy(entry.path(), target)?;
+            } else if self.git(&["check-ignore", "-q", "--", name]).is_ok() {
+                #[cfg(windows)]
+                junction::create(entry.path(), target)?;
+                #[cfg(not(windows))]
+                std::os::unix::fs::symlink(entry.path(), target)?;
+            } else {
+                fs::create_dir(target)?;
+            }
+        }
+        Ok(copy)
+    }
+    pub fn merge(&self, base: &str, mine: &str) -> Result<Merge> {
+        let before = self.snapshot()?;
+        let mut cmd = self.command()?;
+        cmd.args([
+            "merge-tree",
+            "--write-tree",
+            "--name-only",
+            "--no-messages",
+            "-z",
+            &format!("--merge-base={}", oid(base)?),
+            &before,
+            oid(mine)?,
+        ]);
+        let out = cli::run(
+            cmd,
+            vec![],
+            Duration::from_secs(300),
+            &AtomicBool::new(false),
+        )?;
+        // Exit code 1 means a tree with conflict markers.
+        if !matches!(out.code, Some(0 | 1)) {
+            return Err(format!("Git: {}", out.stderr.trim()).into());
+        }
+        let mut rows = out.stdout.split_terminator('\0');
+        let after = oid(rows.next().unwrap_or(""))?.to_owned();
+        let mut conflicts: Vec<_> = rows.map(String::from).collect();
+        conflicts.sort();
+        conflicts.dedup();
+        Ok(Merge {
+            revision: self.changes(&before, &after)?,
+            conflicts,
+        })
+    }
+    pub fn apply(&self, merge: &Merge) -> Result<()> {
+        let rev = &merge.revision;
+        for file in &rev.files {
+            self.path(&file.path)?;
+        }
+        let tree = self.git(&["ls-tree", "-r", "-z", "--name-only", oid(&rev.after)?])?;
+        let tree: std::collections::HashSet<_> = tree.split_terminator('\0').collect();
+        self.git(&["read-tree", &rev.after])?;
+        let (keep, gone): (Vec<_>, Vec<_>) = rev
+            .files
+            .iter()
+            .map(|f| f.path.as_str())
+            .partition(|p| tree.contains(p));
+        for name in gone {
+            match fs::remove_file(self.path(name)?) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        }
+        if !keep.is_empty() {
+            let list = keep.iter().flat_map(|p| [p.as_bytes(), b"\0"]).flatten();
+            self.feed(
+                &["checkout-index", "-f", "-z", "--stdin"],
+                list.copied().collect(),
+            )?;
+        }
+        Ok(())
+    }
+    /// None while another run, or another Neural process, uses the folder.
+    pub fn try_lock(&self) -> Result<Option<File>> {
         let locks = self.profile.join("locks");
         fs::create_dir_all(&locks)?;
         let f = File::options()
@@ -91,17 +225,21 @@ impl Shadow {
             .create(true)
             .truncate(false)
             .open(locks.join(self.repo.file_name().unwrap()))?;
+        match f.try_lock() {
+            Ok(()) => Ok(Some(f)),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(e)) => Err(e.into()),
+        }
+    }
+    pub fn lock(&self, cancel: &AtomicBool) -> Result<File> {
         loop {
             if cancel.load(Ordering::Relaxed) {
                 return Err(io::Error::from(io::ErrorKind::Interrupted).into());
             }
-            match f.try_lock() {
-                Ok(()) => return Ok(f),
-                Err(std::fs::TryLockError::WouldBlock) => {
-                    std::thread::sleep(Duration::from_millis(50))
-                }
-                Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
+            if let Some(file) = self.try_lock()? {
+                return Ok(file);
             }
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
     fn command(&self) -> Result<Command> {
@@ -123,6 +261,7 @@ impl Shadow {
             )
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_LITERAL_PATHSPECS", "1")
+            .envs(self.index.iter().map(|i| ("GIT_INDEX_FILE", i)))
             .arg(format!("--git-dir={}", self.repo.display()))
             .arg(format!("--work-tree={}", self.root.display()))
             .args([
@@ -136,15 +275,20 @@ impl Shadow {
                 "core.hooksPath=",
                 "-c",
                 "core.quotepath=false",
+                "-c",
+                "core.longpaths=true",
             ]);
         Ok(cmd)
     }
     fn git(&self, args: &[&str]) -> Result<String> {
+        self.feed(args, vec![])
+    }
+    fn feed(&self, args: &[&str], input: Vec<u8>) -> Result<String> {
         let mut cmd = self.command()?;
         cmd.args(args);
         let out = cli::run(
             cmd,
-            vec![],
+            input,
             Duration::from_secs(300),
             &AtomicBool::new(false),
         )?;

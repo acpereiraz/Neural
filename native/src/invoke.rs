@@ -104,19 +104,18 @@ impl Invocation<'_> {
         exe: &str,
         permissions: &[String],
         cancel: &AtomicBool,
-    ) -> io::Result<()> {
+    ) -> io::Result<Option<String>> {
         if permissions.is_empty() || self.spec["version"].is_null() {
-            return Ok(());
+            return Ok(None);
         }
         let mut version = cli::command(exe)?;
         version.args(strings(&self.spec["version"])?.into_iter().skip(1));
         let v = cli::run(version, vec![], Duration::from_secs(20), cancel)?;
-        if !Regex::new(r"\d+\.\d+")
-            .unwrap()
-            .is_match(&format!("{} {}", v.stdout, v.stderr))
-        {
+        let text = format!("{} {}", v.stdout, v.stderr);
+        let Some(version) = Regex::new(r"\d+\.\d+(?:\.\d+)?").unwrap().find(&text) else {
             return Err(deny("Versão da CLI desconhecida"));
-        }
+        };
+        let version = version.as_str().to_owned();
         let mut help = cli::command(exe)?;
         if self.spec["cmd"][1] == "exec" {
             help.arg("exec");
@@ -135,7 +134,7 @@ impl Invocation<'_> {
                 "A CLI instalada não confirmou as permissões solicitadas",
             ));
         }
-        Ok(())
+        Ok(Some(version))
     }
 
     pub fn invoke(
@@ -146,7 +145,7 @@ impl Invocation<'_> {
     ) -> io::Result<protocol::Reply> {
         let (exe, args, perm) = self.prepare()?;
         let mut cmd = cli::command(&exe)?;
-        self.check_flags(&exe, &perm, cancel)?;
+        let version = self.check_flags(&exe, &perm, cancel)?;
         cmd.current_dir(self.cwd);
         if self.provider == "claude" && args.iter().any(|a| a == "--mcp-config") {
             cmd.env("MCP_CONNECTION_NONBLOCKING", "false")
@@ -181,12 +180,9 @@ impl Invocation<'_> {
                 emit(event);
             })
         })?;
-        Ok(protocol::decode(
-            self.spec,
-            result.success,
-            &result.stdout,
-            &result.stderr,
-        ))
+        let mut reply = protocol::decode(self.spec, result.success, &result.stdout, &result.stderr);
+        reply.version = version;
+        Ok(reply)
     }
 }
 

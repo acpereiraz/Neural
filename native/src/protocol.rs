@@ -39,6 +39,10 @@ pub fn tail(text: &str, n: usize) -> &str {
         .nth(n.saturating_sub(1))
         .map_or(text, |(i, _)| &text[i..])
 }
+/// The question of a blocked agent, without its marker.
+pub fn question(text: &str) -> String {
+    tail(BLOCKED.replace(text, "").trim(), 2000).into()
+}
 pub fn level(text: &str) -> Option<u8> {
     LEVEL.captures(text)?[1]
         .parse()
@@ -183,6 +187,7 @@ pub struct Reply {
     pub cached: u64,
     pub session: Option<String>,
     pub status: &'static str,
+    pub version: Option<String>,
 }
 
 pub fn decode(spec: &Value, success: bool, out: &str, err: &str) -> Reply {
@@ -288,6 +293,7 @@ pub fn decode(spec: &Value, success: bool, out: &str, err: &str) -> Reply {
         cached,
         session,
         status,
+        version: None,
     }
 }
 

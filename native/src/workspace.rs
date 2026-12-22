@@ -177,6 +177,7 @@ impl Workspace {
             level: self.level.or_else(|| resume.as_ref().map(|r| r.0)),
             permission: self.permission.clone(),
             resume: resume.map(|(_, provider, id)| (self.selected.clone(), provider, id)),
+            ..Default::default()
         };
         let engine = self.engine.clone();
         let (tx, rx) = mpsc::channel();

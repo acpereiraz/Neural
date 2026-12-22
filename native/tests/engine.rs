@@ -39,7 +39,7 @@ python %*
         folder,
         permission: "edits".into(),
         level: None,
-        resume: None,
+        ..Default::default()
     };
     (temp, engine, req)
 }

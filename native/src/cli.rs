@@ -80,6 +80,7 @@ pub fn command(exe: &str) -> io::Result<Command> {
 
 pub struct Output {
     pub success: bool,
+    pub code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
 }
@@ -176,6 +177,7 @@ pub fn stream(
                 }
                 return Ok(Output {
                     success: status.success(),
+                    code: status.code(),
                     stdout,
                     stderr,
                 });
