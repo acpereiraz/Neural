@@ -94,6 +94,34 @@ fn quota_and_block() {
     );
 }
 #[test]
+#[ignore = "uses Python to echo the prompt"]
+fn only_agy_is_told_that_commands_are_denied() {
+    let (_dir, engine, mut req) = setup(["", "", ""]);
+    let mut cfg = (*engine.config).clone();
+    for name in ["gemini", "chatgpt", "claude"] {
+        cfg["warriors"][name] = json!({"cmd":["python","-c","import sys;sys.stdout.buffer.write(sys.stdin.buffer.read())"]});
+    }
+    let engine = engine.with_config(cfg);
+    for (level, permission, told) in [
+        (1, "edits", true),
+        (1, "auto", true),
+        (1, "bypass", false),
+        (4, "edits", false),
+        (7, "edits", false),
+    ] {
+        req.level = Some(level);
+        req.permission = permission.into();
+        let events = execute(&engine, &req);
+        let prompt = events.last().unwrap()["answer"].as_str().unwrap();
+        assert!(prompt.ends_with(&req.task), "{events:?}");
+        assert_eq!(
+            prompt.contains("não pode executar comandos"),
+            told,
+            "{level} {permission}"
+        );
+    }
+}
+#[test]
 #[ignore = "uses a Python subprocess as a streaming test double"]
 fn live_before_exit_and_cancellation() {
     let temp = tempfile::tempdir().unwrap();
