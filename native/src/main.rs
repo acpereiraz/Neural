@@ -50,7 +50,11 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280., 820.])
-            .with_min_inner_size([960., 600.]),
+            .with_min_inner_size([960., 600.])
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../../build/icon.png"))
+                    .unwrap_or_default(),
+            ),
         ..Default::default()
     };
     eframe::run_native(

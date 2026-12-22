@@ -26,3 +26,7 @@ roxmltree = "0.20"
 junction = "1"
 egui_commonmark = "0.20"
 arboard = "3"
+
+[build-dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+winresource = "0.1"

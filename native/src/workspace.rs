@@ -1227,8 +1227,49 @@ mod tests {
         let ctx = egui::Context::default();
         ws.permission = "edits".into();
         ws.level = Some(1);
-        ws.draft.prompt = "Responda feito".into();
-        ws.send();
+        let (mut balances, mut settings, mut prefs) = Default::default();
+        let mut frame = |ws: &mut Workspace, events: Vec<egui::Event>| {
+            let modifiers = events.iter().find_map(|e| match e {
+                egui::Event::Key { modifiers, .. } => Some(*modifiers),
+                _ => None,
+            });
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280., 820.),
+                )),
+                modifiers: modifiers.unwrap_or_default(),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                ws.ui(ctx, &mut balances, &mut settings, &mut prefs);
+            });
+        };
+        let click = |pressed| egui::Event::PointerButton {
+            pos: egui::pos2(700., 725.),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut ws, vec![]);
+        frame(
+            &mut ws,
+            vec![egui::Event::PointerMoved(egui::pos2(700., 725.))],
+        );
+        frame(&mut ws, vec![click(true)]);
+        frame(&mut ws, vec![click(false)]);
+        frame(&mut ws, vec![egui::Event::Text("Responda feito".into())]);
+        assert_eq!(ws.draft.prompt, "Responda feito");
+        let key = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::CTRL | egui::Modifiers::COMMAND,
+        };
+        frame(&mut ws, vec![key]);
+        assert_eq!(ws.draft.prompt, "");
         let start = Instant::now();
         while ws.running() {
             assert!(start.elapsed() < Duration::from_secs(10));
@@ -1237,6 +1278,8 @@ mod tests {
         }
         ws.tick(&ctx);
         assert_eq!(ws.events.last().unwrap()["answer"], "feito");
+        assert_eq!(ws.history[0]["task"], "Responda feito");
+        frame(&mut ws, vec![]);
         let (saved, id) = (ws.events.clone(), ws.selected.clone());
         assert_eq!(ws.statuses[&id], "ok");
         drop(ws);
