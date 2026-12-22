@@ -110,3 +110,27 @@ fn live_before_exit_and_cancellation() {
     });
     assert!(matches!(result,Err(e) if e.kind()==std::io::ErrorKind::Interrupted));
 }
+
+#[test]
+#[ignore = "uses the V2 Python CLI test double"]
+fn native_edit_can_be_reviewed_and_undone() {
+    use neural::review::{Revision, Shadow};
+    let (_dir, engine, mut req) = setup(["reply:ok", "reply:ok", "reply:ok"]);
+    req.level = Some(4);
+    req.task = "@write demo.txt novo".into();
+    let file = req.folder.join("demo.txt");
+    std::fs::write(&file, "original").unwrap();
+    let events = execute(&engine, &req);
+    let change = events
+        .iter()
+        .find(|e| e["type"] == "changes")
+        .expect("changes");
+    let rev: Revision = serde_json::from_value(change.clone()).unwrap();
+    let shadow = Shadow::new(&engine.home, &req.folder).unwrap();
+    assert!(shadow.diff(&rev, 0, 1).unwrap().contains("+novo"));
+    let mut db = Store::open(&engine.home).unwrap();
+    shadow
+        .undo(&mut db, change["run"].as_str().unwrap(), &rev.after)
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "original");
+}

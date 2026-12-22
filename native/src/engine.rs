@@ -167,14 +167,35 @@ impl Engine {
             send: &mut emit,
         };
         let start = Instant::now();
-        log.emit(json!({"type":"task","task":request.task,"cwd":request.folder,"follows":request.resume.as_ref().map(|r|&r.0)}))?;
+        let shadow = crate::review::Shadow::new(&self.home, &request.folder)?;
+        let _lock = shadow.lock(cancel)?;
+        let root = dunce::canonicalize(&request.folder)?;
+        log.emit(json!({"type":"task","task":request.task,"cwd":request.folder,"root":root,"follows":request.resume.as_ref().map(|r|&r.0)}))?;
+        let before = match shadow.snapshot() {
+            Ok(tree) => Some(tree),
+            Err(err) => {
+                log.emit(json!({"type":"snapshot_error","error":err.to_string()}))?;
+                None
+            }
+        };
         let mut totals = Totals::default();
         let (status, answer) = match self.solve(request, cancel, &mut log, &mut totals) {
             _ if cancel.load(Ordering::Relaxed) => ("cancelled", String::new()),
             Ok(outcome) => outcome,
             Err(e) => ("error", protocol::redact(&e.to_string())),
         };
-        log.emit(json!({"type":"run_end","status":status,"attempts":totals.attempts,"tokens":totals.spent,"final_level":totals.level,"ms":start.elapsed().as_millis(),"answer":answer}))
+        log.emit(json!({"type":"run_end","status":status,"attempts":totals.attempts,"tokens":totals.spent,"final_level":totals.level,"ms":start.elapsed().as_millis(),"answer":answer}))?;
+        if let Some(before) = before {
+            match shadow
+                .snapshot()
+                .and_then(|after| shadow.changes(&before, &after))
+            {
+                Ok(rev) if !rev.files.is_empty() => log.emit(rev.event())?,
+                Err(e) => log.emit(json!({"type":"snapshot_error","error":e.to_string()}))?,
+                _ => {}
+            }
+        }
+        Ok(())
     }
     fn solve(
         &self,

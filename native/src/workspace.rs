@@ -1,4 +1,5 @@
 use super::{ACCENT, BG, GREEN, MUTED};
+use crate::review_panel::ReviewPanel;
 use eframe::egui::{self, Color32, RichText};
 use neural::{
     cli,
@@ -41,6 +42,7 @@ pub struct Workspace {
     work: Option<Work>,
     error: String,
     terminal: bool,
+    review: Option<ReviewPanel>,
 }
 fn text<'a>(e: &'a Value, k: &str) -> &'a str {
     e[k].as_str().unwrap_or("")
@@ -61,6 +63,7 @@ impl Workspace {
         if !folder.is_dir() {
             return Err("Pasta indisponível".into());
         }
+        let folder = dunce::canonicalize(folder)?;
         let db = Store::open(&profile)?;
         let history = db.history(&folder)?;
         let engine = Engine::new(profile, cli::defaults());
@@ -77,7 +80,14 @@ impl Workspace {
             work: None,
             error: String::new(),
             terminal: false,
+            review: None,
         })
+    }
+    pub fn open_recent(&mut self) -> Result<()> {
+        if let Some(task) = self.history.first() {
+            self.select(text(task, "run").to_owned())?;
+        }
+        Ok(())
     }
     fn select(&mut self, run: String) -> Result<()> {
         let mut events = Vec::new();
@@ -95,6 +105,14 @@ impl Workspace {
         }
         self.selected = run;
         self.events = events;
+        self.review = None;
+        if let Some(event) = self.events.iter().rev().find(|e| e["type"] == "changes") {
+            self.review = Some(ReviewPanel::open(
+                event,
+                self.folder.clone(),
+                self.engine.home.clone(),
+            )?);
+        }
         self.error.clear();
         self.prompt.clear();
         self.level = None;
@@ -118,7 +136,7 @@ impl Workspace {
         ))
     }
     fn send(&mut self, ctx: &egui::Context) {
-        if self.work.is_some() || self.prompt.trim().is_empty() {
+        if self.busy() || self.prompt.trim().is_empty() {
             return;
         }
         let resume = self
@@ -126,6 +144,7 @@ impl Workspace {
             .filter(|(lv, _, _)| self.level.is_none_or(|n| n == *lv));
         if !self.selected.is_empty() && resume.is_none() {
             self.events.clear();
+            self.review = None;
             self.selected.clear();
         }
         let req = Request {
@@ -155,7 +174,7 @@ impl Workspace {
         self.work = Some(Work { rx, worker, cancel });
     }
     pub fn busy(&self) -> bool {
-        self.work.is_some()
+        self.work.is_some() || self.review.as_ref().is_some_and(ReviewPanel::busy)
     }
     pub fn cancel(&self) {
         if let Some(w) = &self.work {
@@ -173,6 +192,12 @@ impl Workspace {
             if e["type"] == "task" {
                 self.selected = text(&e, "run").into();
                 self.history.insert(0, e.clone());
+            }
+            if e["type"] == "changes" {
+                match ReviewPanel::open(&e, self.folder.clone(), self.engine.home.clone()) {
+                    Ok(panel) => self.review = Some(panel),
+                    Err(err) => self.error = err.to_string(),
+                }
             }
             self.events.push(e);
         }
@@ -226,6 +251,7 @@ impl Workspace {
                 egui::ScrollArea::vertical()
                     .max_height((ui.available_height() - 65.).max(80.))
                     .show_rows(ui, 26., self.history.len(), |ui, rows| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                         for row in rows {
                             let e = &self.history[row];
                             let task = text(e, "task");
@@ -278,6 +304,11 @@ impl Workspace {
             && let Err(e) = self.select(run)
         {
             self.error = e.to_string();
+        }
+        if let Some(review) = &mut self.review
+            && review.show(ctx, &mut self.events, self.work.is_some())
+        {
+            self.review = None;
         }
         if self.terminal {
             egui::TopBottomPanel::bottom("terminal")
@@ -336,7 +367,7 @@ impl Workspace {
                         .on_hover_text("Os agentes poderão alterar arquivos do projeto.");
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if busy {
+                    if self.work.is_some() {
                         if ui.button("Parar").clicked() {
                             self.cancel();
                         }
@@ -352,7 +383,7 @@ impl Workspace {
                         };
                         send = ui
                             .add_enabled(
-                                !self.prompt.trim().is_empty(),
+                                !busy && !self.prompt.trim().is_empty(),
                                 egui::Button::new(RichText::new(title).color(BG)).fill(ACCENT),
                             )
                             .on_hover_text("Ctrl+Enter")
@@ -365,6 +396,7 @@ impl Workspace {
                 self.send(ctx);
             }
         });
+        let mut inspect = None;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(BG).inner_margin(22))
             .show(ctx, |ui| {
@@ -384,6 +416,24 @@ impl Workspace {
                     .show(ui, |ui| {
                         for event in &self.events {
                             match text(event, "type") {
+                                "changes" => {
+                                    let n = event["files"].as_array().map_or(0, Vec::len);
+                                    if ui
+                                        .add_enabled(
+                                            !busy,
+                                            egui::Button::new(format!("Revisar alterações ({n})")),
+                                        )
+                                        .clicked()
+                                    {
+                                        inspect = Some(event.clone());
+                                    }
+                                }
+                                "snapshot_error" => {
+                                    ui.colored_label(
+                                        Color32::LIGHT_RED,
+                                        format!("Revisão indisponível. {}", text(event, "error")),
+                                    );
+                                }
                                 "task" => {
                                     ui.add_space(18.);
                                     ui.colored_label(ACCENT, "Você");
@@ -432,6 +482,12 @@ impl Workspace {
                         }
                     });
             });
+        if let Some(event) = inspect {
+            match ReviewPanel::open(&event, self.folder.clone(), self.engine.home.clone()) {
+                Ok(review) => self.review = Some(review),
+                Err(err) => self.error = err.to_string(),
+            }
+        }
         leave
     }
 }

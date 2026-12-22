@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod review_panel;
 mod workspace;
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Stroke, Vec2, pos2};
 use neural::cli::{self, Health, PROVIDERS};
@@ -153,10 +154,11 @@ impl Desktop {
             && let Some(dir) = std::env::var_os("NEURAL_SMOKE_WORKSPACE")
         {
             let path = PathBuf::from(dir);
-            app.workspace = Some(
-                workspace::Workspace::open(path.clone(), path.join("profile"))
-                    .expect("smoke workspace"),
-            );
+            std::fs::create_dir_all(path.join("project")).expect("smoke project");
+            let mut ws = workspace::Workspace::open(path.join("project"), path.join("profile"))
+                .expect("smoke workspace");
+            ws.open_recent().expect("smoke history");
+            app.workspace = Some(ws);
         }
         app.check(ctx);
         app
