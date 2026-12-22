@@ -2,6 +2,7 @@ pub mod brain;
 pub mod cli;
 pub mod engine;
 pub mod invoke;
+pub mod mcp;
 pub mod projects;
 pub mod protocol;
 pub mod review;

@@ -2,6 +2,7 @@
 mod balances;
 mod brain_view;
 mod review_panel;
+mod terminal;
 mod workspace;
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Stroke, Vec2, pos2};
 use neural::cli::{self, Health, PROVIDERS};
@@ -190,6 +191,9 @@ impl Desktop {
             ws.open_recent().expect("smoke history");
             if let Ok(mode) = std::env::var("NEURAL_SMOKE_BRAIN") {
                 ws.open_brain(mode == "all");
+            }
+            if std::env::var_os("NEURAL_SMOKE_TERMINAL").is_some() {
+                ws.open_terminal();
             }
             app.workspace = Some(ws);
         }

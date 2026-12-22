@@ -69,6 +69,19 @@ impl Store {
             })?
             .collect::<rusqlite::Result<_>>()?)
     }
+    pub fn actions(&self, folder: &Path) -> Result<Vec<Value>> {
+        let mut stmt=self.0.prepare("SELECT a.body FROM events a WHERE a.type='action' AND EXISTS (
+            SELECT 1 FROM events t WHERE t.run=a.run AND t.type='task' AND json_extract(t.body,'$.cwd')=?1
+        ) ORDER BY a.seq DESC LIMIT 500")?;
+        let mut rows = stmt
+            .query_map([folder.to_string_lossy().as_ref()], |r| {
+                r.get::<_, String>(0)
+            })?
+            .map(|s| Ok(serde_json::from_str::<Value>(&s?)?))
+            .collect::<Result<Vec<_>>>()?;
+        rows.reverse();
+        Ok(rows)
+    }
     pub fn history(&self, folder: &Path) -> Result<Vec<Value>> {
         let mut stmt=self.0.prepare("SELECT body FROM events WHERE type IN ('task','plan_start') AND json_extract(body,'$.cwd')=? AND json_extract(body,'$.parent') IS NULL ORDER BY seq DESC")?;
         let rows = stmt.query_map([folder.to_string_lossy().as_ref()], |r| {

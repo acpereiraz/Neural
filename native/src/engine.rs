@@ -297,6 +297,14 @@ impl Engine {
                 .as_ref()
                 .filter(|s| s.1 == provider)
                 .map(|s| s.2.as_str());
+            let mcp = crate::mcp::Session::start(
+                &self.home,
+                &req.folder,
+                &req.folder,
+                provider,
+                &req.permission,
+            )?;
+            args.extend_from_slice(&mcp.args);
             let call = Invocation {
                 provider,
                 spec,
@@ -315,6 +323,7 @@ impl Engine {
                     log_error = Some(err);
                 }
             });
+            drop(mcp);
             if let Some(e) = log_error {
                 return Err(e);
             }

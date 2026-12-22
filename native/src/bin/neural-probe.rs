@@ -13,6 +13,19 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Some("--demo") => {
+            if neural::mcp::demo().is_err() {
+                std::process::exit(1);
+            }
+        }
+        Some("--relay") => {
+            let Some(path) = std::env::args_os().nth(2) else {
+                std::process::exit(2)
+            };
+            if neural::mcp::relay(std::path::Path::new(&path)).is_err() {
+                std::process::exit(1);
+            }
+        }
         _ => std::process::exit(2),
     }
 }

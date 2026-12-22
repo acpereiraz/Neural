@@ -44,6 +44,7 @@ pub struct Workspace {
     brain: crate::brain_view::Brain,
     show_brain: bool,
     terminal: bool,
+    monitor: crate::terminal::Terminal,
     review: Option<ReviewPanel>,
 }
 fn text<'a>(e: &'a Value, k: &str) -> &'a str {
@@ -84,8 +85,14 @@ impl Workspace {
             brain: Default::default(),
             show_brain: false,
             terminal: false,
+            monitor: Default::default(),
             review: None,
         })
+    }
+    pub fn open_terminal(&mut self) {
+        self.terminal = true;
+        self.show_brain = false;
+        self.monitor.load(&self.engine.home, &self.folder, &self.db);
     }
     pub fn open_brain(&mut self, all: bool) {
         self.show_brain = true;
@@ -216,6 +223,9 @@ impl Workspace {
                     Err(err) => self.error = err.to_string(),
                 }
             }
+            if self.terminal {
+                self.monitor.append(&e);
+            }
             self.events.push(e);
         }
         if finished {
@@ -318,8 +328,12 @@ impl Workspace {
                         ui.label("Core local");
                     });
                     balances.sidebar(ui, &self.engine);
-                    if ui.toggle_value(&mut self.terminal, "Terminal").clicked() {
-                        self.show_brain = false;
+                    if ui
+                        .toggle_value(&mut self.terminal, "Terminal e MCP")
+                        .clicked()
+                        && self.terminal
+                    {
+                        self.open_terminal();
                     }
                     if ui.toggle_value(&mut self.show_brain, "Brain").clicked()
                         && self.show_brain
@@ -336,6 +350,21 @@ impl Workspace {
             && let Err(e) = self.select(run)
         {
             self.error = e.to_string();
+        }
+        if self.show_brain {
+            self.terminal = false;
+        }
+        if self.terminal {
+            if let Some(review) = &mut self.review {
+                review.poll(ctx, &mut self.events);
+            }
+            if self
+                .monitor
+                .show(ctx, &self.engine.home, &self.folder, &self.db)
+            {
+                self.terminal = false;
+            }
+            return leave;
         }
         if self.show_brain {
             if let Some(review) = &mut self.review {
@@ -363,26 +392,6 @@ impl Workspace {
             && review.show(ctx, &mut self.events, self.work.is_some())
         {
             self.review = None;
-        }
-        if self.terminal {
-            egui::TopBottomPanel::bottom("terminal")
-                .resizable(true)
-                .default_height(170.)
-                .show(ctx, |ui| {
-                    ui.label(RichText::new("Terminal do projeto").strong());
-                    egui::ScrollArea::vertical()
-                        .stick_to_bottom(true)
-                        .show(ui, |ui| {
-                            for e in self.events.iter().filter(|e| e["type"] == "action") {
-                                ui.monospace(format!(
-                                    "{}  {}  {}",
-                                    text(e, "warrior"),
-                                    text(e, "tool"),
-                                    text(e, "target")
-                                ));
-                            }
-                        });
-                });
         }
         egui::TopBottomPanel::bottom("composer").show(ctx, |ui| {
             ui.add_space(8.);
