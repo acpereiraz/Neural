@@ -245,6 +245,25 @@ pub fn doctor(spec: &Value, cancel: &AtomicBool) -> Health {
     }
 }
 
+pub fn login(provider: &str) -> io::Result<std::process::Child> {
+    let (exe, args): (&str, &[&str]) = match provider {
+        "gemini" => ("agy", &[]),
+        "claude" => ("claude", &["auth", "login"]),
+        "chatgpt" => ("codex", &["login"]),
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    let mut cmd = command(exe)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x00000010);
+    }
+    if let Some(home) = env::var_os("USERPROFILE") {
+        cmd.current_dir(home);
+    }
+    cmd.args(args).spawn()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

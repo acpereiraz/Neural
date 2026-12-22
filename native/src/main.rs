@@ -38,6 +38,9 @@ struct Desktop {
     cancel: Arc<AtomicBool>,
     folder: Option<PathBuf>,
     workspace: Option<workspace::Workspace>,
+    projects: neural::projects::Projects,
+    recent: bool,
+    login: Option<std::process::Child>,
     error: String,
     smoke: bool,
     start: Instant,
@@ -145,6 +148,9 @@ impl Desktop {
             cancel: Arc::default(),
             folder: None,
             workspace: None,
+            projects: Default::default(),
+            recent: false,
+            login: None,
             error: String::new(),
             smoke: std::env::args().any(|a| a == "--smoke"),
             start: Instant::now(),
@@ -160,8 +166,79 @@ impl Desktop {
             ws.open_recent().expect("smoke history");
             app.workspace = Some(ws);
         }
+        if !app.smoke
+            && let Err(e) = app.restore()
+        {
+            app.error = e.to_string();
+        }
         app.check(ctx);
         app
+    }
+    fn restore(&mut self) -> neural::engine::Result<()> {
+        self.projects = neural::projects::Projects::load(&workspace::home())?;
+        if let Some(dir) = self.projects.current().map(PathBuf::from) {
+            self.open_project(dir, false)?;
+        }
+        Ok(())
+    }
+    fn open_project(&mut self, path: PathBuf, save: bool) -> neural::engine::Result<()> {
+        let folder = self.projects.validate(&path)?;
+        let ws = workspace::Workspace::open(folder, workspace::home())?;
+        self.projects.activate(&path)?;
+        if save {
+            self.projects.save(&workspace::home())?;
+        }
+        self.workspace = Some(ws);
+        self.folder = Some(path);
+        self.recent = false;
+        self.error.clear();
+        Ok(())
+    }
+    fn recents(&mut self, ctx: &egui::Context) {
+        let mut open = true;
+        let mut choice = None;
+        egui::Window::new("Projetos recentes")
+            .collapsible(false)
+            .resizable(true)
+            .default_width(520.)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(340.)
+                    .show(ui, |ui| {
+                        for path in self.projects.list() {
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .button("Remover")
+                                    .on_hover_text("Remover apenas da lista")
+                                    .clicked()
+                                {
+                                    choice = Some((true, path.to_owned()));
+                                }
+                                if ui.link(path.display().to_string()).clicked() {
+                                    choice = Some((false, path.to_owned()));
+                                }
+                            });
+                        }
+                    });
+            });
+        self.recent = open;
+        if let Some((remove, path)) = choice {
+            if remove {
+                self.projects.forget(&path);
+                if let Err(e) = self.projects.save(&workspace::home()) {
+                    self.error = e.to_string();
+                }
+                if self.folder.as_ref() == Some(&path) {
+                    self.folder = None;
+                }
+                self.recent = self.projects.list().next().is_some();
+            } else if let Err(e) = self.open_project(path, true) {
+                self.error = e.to_string();
+                self.recent = false;
+            }
+        }
     }
     fn check(&mut self, ctx: &egui::Context) {
         let (tx, rx) = mpsc::channel();
@@ -278,8 +355,36 @@ impl Desktop {
                 }
             }
             label(210., v, text, 14., white, left);
+            if matches!(self.health[i], Health::Offline | Health::Timeout)
+                && self.login.is_none()
+                && button(ui, 390., v, "Conectar")
+            {
+                match cli::login(PROVIDERS[i].0) {
+                    Ok(child) => {
+                        self.login = Some(child);
+                        self.health[i] = Health::Checking;
+                    }
+                    Err(e) => self.error = e.to_string(),
+                }
+            }
+            if self.health[i] == Health::Missing && button(ui, 390., v, "Como instalar") {
+                let cfg = cli::defaults();
+                ui.ctx().copy_text(
+                    cfg["warriors"][PROVIDERS[i].0]["install"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .split("   (")
+                        .next()
+                        .unwrap_or_default()
+                        .into(),
+                );
+                self.error = "Comando de instalação copiado. Revise antes de executar.".into();
+            }
         }
         label(0., 344., "Pasta do projeto", 16., white, left);
+        if self.projects.list().next().is_some() && button(ui, 390., 344., "Recentes") {
+            self.recent = true;
+        }
         let folder = self
             .folder
             .as_ref()
@@ -314,7 +419,13 @@ impl Desktop {
         if button(ui, 390., 382., "Escolher pasta")
             && let Some(dir) = rfd::FileDialog::new().pick_folder()
         {
-            self.folder = Some(dir);
+            match self.projects.picked(&dir) {
+                Ok(()) => {
+                    self.folder = Some(dir);
+                    self.error.clear();
+                }
+                Err(e) => self.error = e.to_string(),
+            }
         }
         if !self.error.is_empty() {
             label(0., 480., &self.error, 14., Color32::LIGHT_RED, left);
@@ -328,14 +439,9 @@ impl Desktop {
                 )
                 .clicked()
                 && let Some(dir) = self.folder.clone()
+                && let Err(e) = self.open_project(dir, true)
             {
-                match workspace::Workspace::open(dir, workspace::home()) {
-                    Ok(ws) => {
-                        self.workspace = Some(ws);
-                        self.error.clear();
-                    }
-                    Err(e) => self.error = e.to_string(),
-                }
+                self.error = e.to_string();
             }
         });
     }
@@ -347,6 +453,13 @@ impl Drop for Desktop {
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        if let Some(child) = self.login.as_mut() {
+            ctx.request_repaint_after(Duration::from_millis(400));
+            if !matches!(child.try_wait(), Ok(None)) {
+                self.login = None;
+                self.check(ctx);
+            }
+        }
         for (i, status) in self.results.try_iter() {
             self.health[i] = status;
         }
@@ -362,6 +475,9 @@ impl eframe::App for Desktop {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(BG))
                 .show(ctx, |ui| self.welcome(ui));
+        }
+        if self.recent {
+            self.recents(ctx);
         }
         if self.smoke {
             ctx.request_repaint_after(Duration::from_millis(200));
