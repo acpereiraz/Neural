@@ -1,39 +1,100 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod balances;
-mod brain_view;
-mod i18n;
-mod review_panel;
-mod settings_panel;
-mod terminal;
-mod theme;
-mod workspace;
-use eframe::egui::{self, Align2, Color32, FontId, RichText, Stroke, Vec2, pos2};
-use i18n::t;
+//! The desktop window. It shows the same page as V2, served by the Rust core.
+mod window;
 use neural::{
-    cli::{self, Health, PROVIDERS},
-    engine::Engine,
+    cli,
+    engine::{Engine, Result},
+    projects::Projects,
     runner::Runner,
+    server::Server,
     settings,
 };
+use serde_json::{Value, json};
 use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
-    time::{Duration, Instant},
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, atomic::AtomicBool},
 };
-use theme::{accent, bg, green, muted};
+use tao::{
+    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
+    platform::windows::{IconExtWindows, WindowExtWindows},
+    window::{Icon, ResizeDirection, Window, WindowBuilder},
+};
+use wry::{WebContext, WebViewBuilder, WebViewExtWindows, http::Response};
 
-fn main() -> eframe::Result {
-    if std::env::args().nth(1).as_deref() == Some("--statusline") {
+pub enum Action {
+    Edit(String),
+    Window(String),
+    Ready,
+    Failed,
+    Quit,
+}
+struct Bridge {
+    home: PathBuf,
+    origin: String,
+    window: Arc<Window>,
+    events: EventLoopProxy<Action>,
+    /// Folders chosen in the native dialog and not saved by the page yet.
+    picked: Mutex<HashMap<PathBuf, PathBuf>>,
+}
+impl Bridge {
+    fn answer(&self, name: &str, data: &Value) -> Result<Value> {
+        let text = data.as_str().unwrap_or("");
+        Ok(match name {
+            "project-state" => Projects::preferences(&self.home),
+            "save-projects" => {
+                let mut picked = self.picked.lock().unwrap();
+                Projects::accept(&self.home, data, &picked)?;
+                picked.clear();
+                json!(true)
+            }
+            "pick-folder" => {
+                let dialog = rfd::FileDialog::new().set_parent(&*self.window);
+                let Some(folder) = dialog.pick_folder() else {
+                    return Ok(Value::Null);
+                };
+                let root = dunce::canonicalize(&folder)?;
+                self.picked.lock().unwrap().insert(folder.clone(), root);
+                json!(folder)
+            }
+            "open-path" => {
+                let root = Projects::load(&self.home)?.validate(Path::new(text))?;
+                std::process::Command::new("explorer").arg(root).spawn()?;
+                json!("")
+            }
+            // The provider signs the user in on its own terminal.
+            "connect" => json!(cli::login(text).is_ok()),
+            "notify" => {
+                if !self.window.is_focused() {
+                    let part = |key: &str| data[key].as_str().unwrap_or("").to_owned();
+                    window::notify(&part("title"), &part("body"))?;
+                }
+                Value::Null
+            }
+            "edit" => {
+                let _ = self.events.send_event(Action::Edit(text.into()));
+                Value::Null
+            }
+            "window" => {
+                let _ = self.events.send_event(Action::Window(text.into()));
+                Value::Null
+            }
+            _ => return Err("Função desconhecida".into()),
+        })
+    }
+}
+
+fn main() {
+    let first = std::env::args().nth(1).unwrap_or_default();
+    if first == "--statusline" {
         if neural::usage::claude::statusline().is_err() {
             std::process::exit(1);
         }
-        return Ok(());
+        return;
     }
-    if std::env::args().nth(1).as_deref() == Some("--check-balances") {
+    if first == "--check-balances" {
         for (key, label) in cli::PROVIDERS {
             match neural::usage::read(key, &AtomicBool::new(false)) {
                 Ok(sample) => println!(
@@ -45,546 +106,178 @@ fn main() -> eframe::Result {
                 Err(error) => eprintln!("{label}: {error}"),
             }
         }
-        return Ok(());
+        return;
     }
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1280., 820.])
-            .with_min_inner_size([960., 600.])
-            .with_icon(
-                eframe::icon_data::from_png_bytes(include_bytes!("../../build/icon.png"))
-                    .unwrap_or_default(),
-            ),
-        ..Default::default()
+    if let Err(e) = run() {
+        rfd::MessageDialog::new()
+            .set_title("Neural")
+            .set_description(e.to_string())
+            .set_level(rfd::MessageLevel::Error)
+            .show();
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<()> {
+    let home = std::env::var_os("NEURAL_HOME").map_or_else(settings::home, PathBuf::from);
+    let shot = std::env::var_os("NEURAL_SMOKE_SCREENSHOT").map(PathBuf::from);
+    let engine = Engine::new(home.clone(), settings::load(&home)?);
+    let runner = match Runner::open(engine) {
+        Ok(runner) => runner,
+        // Opening Neural again brings its window to the front.
+        Err(_) if shot.is_none() && window::focus_existing() => return Ok(()),
+        Err(e) => return Err(e),
     };
-    eframe::run_native(
-        "Neural",
-        options,
-        Box::new(|cc| Ok(Box::new(Desktop::new(&cc.egui_ctx)))),
-    )
-}
+    let server = Server::start(runner)?;
 
-struct Desktop {
-    health: [Health; 3],
-    results: mpsc::Receiver<(usize, Health)>,
-    cancel: Arc<AtomicBool>,
-    folder: Option<PathBuf>,
-    balances: balances::Balances,
-    workspace: Option<workspace::Workspace>,
-    runner: Option<Runner>,
-    settings: settings_panel::Settings,
-    prefs: theme::Prefs,
-    projects: neural::projects::Projects,
-    recent: bool,
-    login: Option<std::process::Child>,
-    error: String,
-    smoke: bool,
-    start: Instant,
-    wave: egui::TextureHandle,
-}
-
-fn welcome_texture(ctx: &egui::Context) -> egui::TextureHandle {
-    let mut pixels = Vec::new();
-    let nodes = [
-        (-15., -3., [214., 212., 255.]),
-        (-6., 1.5, [123., 147., 255.]),
-        (3.5, -0.5, [55., 211., 181.]),
-        (10., -3.5, [232., 130., 90.]),
-    ];
-    for j in 0..225 {
-        for i in 0..375 {
-            let (x, y) = ((i as f32 - 187.5) / 10.5, j as f32);
-            let mut rgb = [16., 17., 22.];
-            for (z, color) in [(-4.5, [36., 55., 103.]), (7.5, [22., 30., 68.])] {
-                let d = (y - (117. + z * 4. - ground(x, z) * 10.5)) / 17.;
-                for k in 0..3 {
-                    rgb[k] += color[k] * (-d * d).exp() * 0.55;
-                }
-            }
-            for (u, z, color) in nodes {
-                let d = ((x - u) / 2.7).powi(2)
-                    + ((y - 117. - z * 4. + ground(u, z) * 10.5) / 17.).powi(2);
-                for k in 0..3 {
-                    rgb[k] += color[k] * (-d).exp() * 0.14;
-                }
-            }
-            pixels.push(Color32::from_rgb(rgb[0] as u8, rgb[1] as u8, rgb[2] as u8));
-        }
-    }
-    ctx.load_texture(
-        "Brain",
-        egui::ColorImage {
-            size: [375, 225],
-            pixels,
-        },
-        egui::TextureOptions::LINEAR,
-    )
-}
-
-fn ground(x: f32, z: f32) -> f32 {
-    let back = (-(z + 4.5 - 2.4 * (x * 0.16 + 1.).sin()).powi(2) / 16.).exp()
-        * (3. + 1.6 * (x * 0.29 + 2.).sin());
-    let front = (-(z - 7.5 - 1.6 * (x * 0.21).sin()).powi(2) / 5.).exp()
-        * (1.8 + 0.9 * (x * 0.4 + 1.).sin());
-    back + front + 0.35 * (x * 0.7 + z * 0.5).sin() * (z * 0.6).cos() - 1.4
-}
-
-impl Desktop {
-    fn new(ctx: &egui::Context) -> Self {
-        let mut fonts = egui::FontDefinitions::default();
-        if let Some(root) = std::env::var_os("WINDIR") {
-            let base = PathBuf::from(root).join("Fonts");
-            for (file, family) in [
-                ("seguisym.ttf", "symbols"),
-                ("segoeui.ttf", "body"),
-                ("seguisb.ttf", "semibold"),
-            ] {
-                if let Ok(bytes) = std::fs::read(base.join(file)) {
-                    fonts
-                        .font_data
-                        .insert(family.into(), egui::FontData::from_owned(bytes).into());
-                    let key = if family == "semibold" {
-                        egui::FontFamily::Name(family.into())
-                    } else {
-                        egui::FontFamily::Proportional
-                    };
-                    fonts
-                        .families
-                        .entry(key)
-                        .or_default()
-                        .insert(0, family.into());
-                }
-            }
-        }
-        let bold = egui::FontFamily::Name("semibold".into());
-        if !fonts.families.contains_key(&bold) {
-            fonts.families.insert(
-                bold,
-                fonts.families[&egui::FontFamily::Proportional].clone(),
-            );
-        }
-        ctx.set_fonts(fonts);
-        theme::install(ctx);
-        let mut app = Self {
-            health: [Health::Checking; 3],
-            results: mpsc::channel().1,
-            cancel: Arc::default(),
-            folder: None,
-            balances: Default::default(),
-            workspace: None,
-            runner: None,
-            settings: Default::default(),
-            prefs: Default::default(),
-            projects: Default::default(),
-            recent: false,
-            login: None,
-            error: String::new(),
-            smoke: std::env::args().any(|a| a == "--smoke"),
-            start: Instant::now(),
-            wave: welcome_texture(ctx),
-        };
-        if app.smoke
-            && let Some(dir) = std::env::var_os("NEURAL_SMOKE_WORKSPACE")
-        {
-            let path = PathBuf::from(dir);
-            std::fs::create_dir_all(path.join("project")).expect("smoke project");
-            let runner = app.start(path.join("profile"), ctx).expect("smoke profile");
-            let mut ws = workspace::Workspace::open(path.join("project"), runner.clone())
-                .expect("smoke workspace");
-            if let Ok(tab) = std::env::var("NEURAL_SMOKE_SETTINGS") {
-                app.settings.show_tab(settings_panel::tab(&tab), &runner);
-            }
-            ws.open_recent().expect("smoke history");
-            if let Ok(mode) = std::env::var("NEURAL_SMOKE_BRAIN") {
-                ws.open_brain(mode == "all");
-            }
-            if std::env::var_os("NEURAL_SMOKE_TERMINAL").is_some() {
-                ws.open_terminal();
-            }
-            app.workspace = Some(ws);
-        }
-        if !app.smoke
-            && let Err(e) = app.restore(ctx)
-        {
-            app.error = e.to_string();
-        }
-        app.check(ctx);
-        app
-    }
-    fn start(&mut self, home: PathBuf, ctx: &egui::Context) -> neural::engine::Result<Runner> {
-        self.prefs = theme::Prefs::load(&home);
-        self.prefs.apply(ctx);
-        let config = settings::load(&home)?;
-        let mut engine = Engine::new(home, config);
-        engine.usage = self.balances.book.clone();
-        let ctx = ctx.clone();
-        let runner = Runner::open(engine, move || ctx.request_repaint())?;
-        self.runner = Some(runner.clone());
-        Ok(runner)
-    }
-    fn restore(&mut self, ctx: &egui::Context) -> neural::engine::Result<()> {
-        self.start(settings::home(), ctx)?;
-        self.projects = neural::projects::Projects::load(&settings::home())?;
-        if let Some(dir) = self.projects.current().map(PathBuf::from) {
-            self.open_project(dir, false)?;
-        }
-        Ok(())
-    }
-    fn open_project(&mut self, path: PathBuf, save: bool) -> neural::engine::Result<()> {
-        let folder = self.projects.validate(&path)?;
-        let runner = self
-            .runner
-            .clone()
-            .ok_or(t("O perfil do Neural não está disponível."))?;
-        let ws = workspace::Workspace::open(folder, runner)?;
-        self.projects.activate(&path)?;
-        if save {
-            self.projects.save(&settings::home())?;
-        }
-        self.workspace = Some(ws);
-        self.folder = Some(path);
-        self.recent = false;
-        self.error.clear();
-        Ok(())
-    }
-    fn recents(&mut self, ctx: &egui::Context) {
-        let mut open = true;
-        let mut choice = None;
-        egui::Window::new(t("Projetos recentes"))
-            .collapsible(false)
-            .resizable(true)
-            .default_width(520.)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .open(&mut open)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(340.)
-                    .show(ui, |ui| {
-                        for path in self.projects.list() {
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .button(t("Remover"))
-                                    .on_hover_text(t("Remover apenas da lista"))
-                                    .clicked()
-                                {
-                                    choice = Some((true, path.to_owned()));
-                                }
-                                if ui.link(path.display().to_string()).clicked() {
-                                    choice = Some((false, path.to_owned()));
-                                }
-                            });
-                        }
-                    });
-            });
-        self.recent = open;
-        if let Some((remove, path)) = choice {
-            if remove {
-                self.projects.forget(&path);
-                if let Err(e) = self.projects.save(&settings::home()) {
-                    self.error = e.to_string();
-                }
-                if self.folder.as_ref() == Some(&path) {
-                    self.folder = None;
-                }
-                self.recent = self.projects.list().next().is_some();
-            } else if let Err(e) = self.open_project(path, true) {
-                self.error = e.to_string();
-                self.recent = false;
-            }
-        }
-    }
-    fn check(&mut self, ctx: &egui::Context) {
-        let (tx, rx) = mpsc::channel();
-        self.results = rx;
-        self.health.fill(Health::Checking);
-        let config = self
-            .runner
-            .as_ref()
-            .map_or_else(cli::defaults, |r| (*r.engine().config).clone());
-        for (i, (key, _)) in PROVIDERS.iter().enumerate() {
-            let spec = config["warriors"][key].clone();
-            let (ctx, tx, cancel) = (ctx.clone(), tx.clone(), self.cancel.clone());
-            std::thread::spawn(move || {
-                let _ = tx.send((i, cli::doctor(&spec, &cancel)));
-                ctx.request_repaint();
-            });
-        }
-    }
-    fn welcome(&mut self, ui: &mut egui::Ui) {
-        let rect = ui.max_rect();
-        ui.painter().image(
-            self.wave.id(),
-            rect,
-            egui::Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
-            Color32::WHITE,
-        );
-        let x = rect.center().x - 255.;
-        let y = rect.center().y - 225.;
-        let p = ui.painter().clone();
-        let label = |a: f32, b: f32, text: &str, size: f32, color, align| {
-            p.text(
-                pos2(x + a, y + b),
-                align,
-                text,
-                if (size >= 16. && a != 20. && a != 191.) || a == 48. {
-                    FontId::new(size, egui::FontFamily::Name("semibold".into()))
-                } else {
-                    FontId::proportional(size)
-                },
-                color,
-            );
-        };
-        let center = Align2::CENTER_CENTER;
-        let left = Align2::LEFT_CENTER;
-        let white = Color32::WHITE;
-        for (a, b) in [
-            ((232., 47.), (232., 5.)),
-            ((232., 5.), (278., 47.)),
-            ((278., 47.), (278., 5.)),
-        ] {
-            p.line_segment(
-                [pos2(x + a.0, y + a.1), pos2(x + b.0, y + b.1)],
-                Stroke::new(10_f32, accent()),
-            );
-        }
-        label(255., 86., t("Boas-vindas ao Neural"), 30., white, center);
-        label(
-            255.,
-            119.,
-            t("Conecte suas IAs e escolha a pasta do projeto."),
-            15.,
-            muted(),
-            center,
-        );
-        label(0., 168., t("Conexões"), 16., white, left);
-        let button = |ui: &mut egui::Ui, a, b, text: &str| {
-            ui.put(
-                egui::Rect::from_min_size(pos2(x + a, y + b - 15.), Vec2::new(120., 30.)),
-                egui::Button::new(RichText::new(text).size(14.).color(accent())).frame(false),
-            )
-            .clicked()
-        };
-        if (!self.health.contains(&Health::Checking) && self.balances.ready())
-            && button(ui, 390., 168., t("Verificar agora"))
-        {
-            self.check(ui.ctx());
-        }
-        for (i, (_, name)) in PROVIDERS.iter().enumerate() {
-            let v = 209. + i as f32 * 42.;
-            label(
-                20.,
-                v,
-                ["✦", "✳", "</>"][i],
-                18.,
-                [accent(), Color32::from_rgb(232, 130, 90), white][i],
-                center,
-            );
-            label(48., v, name, 14., white, left);
-            let text = match self.health[i] {
-                Health::Checking => t("Verificando"),
-                Health::Ready => t("Conectado"),
-                Health::Offline => t("Desconectado"),
-                Health::Missing => t("Não instalado"),
-                Health::Timeout => t("Sem resposta"),
-            };
-            let pos = pos2(x + 191., y + v);
-            match self.health[i] {
-                Health::Ready => {
-                    p.add(egui::Shape::line(
-                        vec![
-                            pos + Vec2::new(-5., 0.),
-                            pos + Vec2::new(-1., 4.),
-                            pos + Vec2::new(6., -4.),
-                        ],
-                        Stroke::new(1.8_f32, green()),
-                    ));
-                }
-                Health::Checking => {
-                    ui.put(
-                        egui::Rect::from_center_size(pos, Vec2::splat(17.)),
-                        egui::Spinner::new().size(15.).color(accent()),
-                    );
-                }
-                _ => {
-                    p.circle_stroke(pos, 6., Stroke::new(1.5_f32, muted()));
-                    p.line_segment(
-                        [pos - Vec2::new(4., -4.), pos + Vec2::new(4., -4.)],
-                        Stroke::new(1.5_f32, muted()),
-                    );
-                }
-            }
-            label(210., v, text, 14., white, left);
-            if matches!(self.health[i], Health::Offline | Health::Timeout)
-                && self.login.is_none()
-                && button(ui, 390., v, t("Conectar"))
-            {
-                match cli::login(PROVIDERS[i].0) {
-                    Ok(child) => {
-                        self.login = Some(child);
-                        self.health[i] = Health::Checking;
-                    }
-                    Err(e) => self.error = e.to_string(),
-                }
-            }
-            if self.health[i] == Health::Missing && button(ui, 390., v, t("Como instalar")) {
-                let cfg = cli::defaults();
-                ui.ctx().copy_text(
-                    cfg["warriors"][PROVIDERS[i].0]["install"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .split("   (")
-                        .next()
-                        .unwrap_or_default()
-                        .into(),
-                );
-                self.error = t("Comando de instalação copiado. Revise antes de executar.").into();
-            }
-        }
-        label(0., 344., t("Pasta do projeto"), 16., white, left);
-        if self.projects.list().next().is_some() && button(ui, 390., 344., t("Recentes")) {
-            self.recent = true;
-        }
-        let folder = self
-            .folder
-            .as_ref()
-            .map(|f| f.display().to_string())
-            .unwrap_or_else(|| t("Nenhuma pasta escolhida ainda.").to_owned());
-        let f = pos2(x + 11., y + 376.);
-        p.add(egui::Shape::line(
-            [
-                (0., 0.),
-                (7., 0.),
-                (9., 2.),
-                (18., 2.),
-                (18., 13.),
-                (0., 13.),
-                (0., 0.),
-            ]
-            .map(|(a, b)| f + Vec2::new(a, b))
-            .to_vec(),
-            Stroke::new(1.5_f32, muted()),
+    let events = EventLoopBuilder::<Action>::with_user_event().build();
+    let screen = events.primary_monitor().map_or((1440., 900.), |m| {
+        let size = m.size().to_logical::<f64>(m.scale_factor());
+        (size.width, size.height - 40.)
+    });
+    let size = LogicalSize::new(screen.0.min(1440.), screen.1.min(900.));
+    let window = Arc::new(
+        WindowBuilder::new()
+            .with_title("Neural")
+            .with_inner_size(size)
+            .with_min_inner_size(LogicalSize::new(960., 600.))
+            .with_background_color((0x13, 0x14, 0x18, 255))
+            .with_window_icon(Icon::from_resource(1, None).ok())
+            .with_visible(false)
+            .build(&events)?,
+    );
+    window::hide_title(window.hwnd());
+    // The hidden title bar became part of the page's area, so take its height back.
+    let wanted = size.to_physical::<u32>(window.scale_factor());
+    let extra = window.inner_size().height.saturating_sub(wanted.height);
+    window.set_inner_size(PhysicalSize::new(wanted.width, wanted.height - extra));
+    if let Some(m) = window.current_monitor() {
+        let (all, own) = (m.size(), window.outer_size());
+        window.set_outer_position(PhysicalPosition::new(
+            m.position().x + (all.width as i32 - own.width as i32) / 2,
+            m.position().y + ((all.height as i32 - own.height as i32) / 2).max(0),
         ));
-        p.with_clip_rect(egui::Rect::from_min_size(
-            pos2(x, y + 363.),
-            Vec2::new(378., 38.),
-        ))
-        .text(
-            pos2(x + 48., y + 382.),
-            left,
-            folder,
-            FontId::proportional(14.),
-            muted(),
-        );
-        if button(ui, 390., 382., t("Escolher pasta"))
-            && let Some(dir) = rfd::FileDialog::new().pick_folder()
-        {
-            match self.projects.picked(&dir) {
-                Ok(()) => {
-                    self.folder = Some(dir);
-                    self.error.clear();
-                }
-                Err(e) => self.error = e.to_string(),
-            }
-        }
-        if !self.error.is_empty() {
-            label(0., 480., &self.error, 14., crate::theme::red(), left);
-        }
-        ui.add_enabled_ui(self.folder.is_some(), |ui| {
-            if ui
-                .put(
-                    egui::Rect::from_min_size(pos2(x, y + 418.), Vec2::new(510., 42.)),
-                    egui::Button::new(
-                        RichText::new(format!("{}  →", t("Criar projeto")))
-                            .size(15.)
-                            .color(bg()),
-                    )
-                    .fill(accent()),
-                )
-                .clicked()
-                && let Some(dir) = self.folder.clone()
-                && let Err(e) = self.open_project(dir, true)
-            {
-                self.error = e.to_string();
-            }
-        });
     }
-}
-impl Drop for Desktop {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-        if let Some(runner) = &self.runner {
-            runner.close();
-        }
-    }
-}
-impl eframe::App for Desktop {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        if let Some(child) = self.login.as_mut() {
-            ctx.request_repaint_after(Duration::from_millis(400));
-            if !matches!(child.try_wait(), Ok(None)) {
-                self.login = None;
-                self.check(ctx);
-            }
-        }
-        for (i, status) in self.results.try_iter() {
-            self.health[i] = status;
-        }
-        let show_balances = self.smoke && std::env::var_os("NEURAL_SMOKE_BALANCES").is_some();
-        if !self.smoke || show_balances {
-            self.balances.tick(ctx);
-        }
-        theme::sync(ctx);
-        if let Some(ws) = &mut self.workspace {
-            self.balances.open |= show_balances;
-            if ws.ui(ctx, &mut self.balances, &mut self.settings, &mut self.prefs) {
-                self.workspace = None;
-            }
-        } else {
-            theme::dark(ctx, || {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE.fill(bg()))
-                    .show(ctx, |ui| self.welcome(ui));
-            });
-        }
-        if self.recent {
-            self.recents(ctx);
-        }
-        if self.smoke {
-            ctx.request_repaint_after(Duration::from_millis(200));
-            if (!self.health.contains(&Health::Checking) && self.balances.ready())
-                || self.start.elapsed() > Duration::from_secs(65)
-            {
-                if let Some(file) = std::env::var_os("NEURAL_SMOKE_SCREENSHOT") {
-                    let shot = ctx.input(|i| {
-                        i.events.iter().find_map(|event| match event {
-                            egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                            _ => None,
-                        })
-                    });
-                    if let Some(image) = shot {
-                        let rgba: Vec<u8> = image
-                            .pixels
-                            .iter()
-                            .flat_map(|pixel| pixel.to_array())
-                            .collect();
-                        image::save_buffer(
-                            &file,
-                            &rgba,
-                            image.width() as u32,
-                            image.height() as u32,
-                            image::ColorType::Rgba8,
-                        )
-                        .expect("screenshot");
-                    } else if self.start.elapsed() < Duration::from_secs(70) {
-                        ctx.send_viewport_cmd(
-                            egui::ViewportCommand::Screenshot(Default::default()),
-                        );
-                        return;
+
+    let bridge = Arc::new(Bridge {
+        home: home.clone(),
+        origin: server.url().trim_end_matches('/').into(),
+        window: window.clone(),
+        events: events.create_proxy(),
+        picked: Mutex::default(),
+    });
+    let address = server.url();
+    let proxy = events.create_proxy();
+    let mut context = WebContext::new(Some(home.join("webview")));
+    let webview = WebViewBuilder::new_with_web_context(&mut context)
+        .with_background_color((0x13, 0x14, 0x18, 255))
+        .with_initialization_script(include_str!("bridge.js"))
+        .with_devtools(cfg!(debug_assertions))
+        .with_asynchronous_custom_protocol("desktop".into(), move |_, request, responder| {
+            let bridge = bridge.clone();
+            // The folder dialog blocks, and this callback runs on the window's thread.
+            std::thread::spawn(move || {
+                let origin = request
+                    .headers()
+                    .get("Origin")
+                    .and_then(|v| v.to_str().ok());
+                let (code, body) = if origin == Some(&bridge.origin) {
+                    let data = serde_json::from_slice(request.body()).unwrap_or(Value::Null);
+                    match bridge.answer(request.uri().path().trim_start_matches('/'), &data) {
+                        Ok(v) => (200, v),
+                        Err(e) => {
+                            eprintln!("{}: {e}", request.uri().path());
+                            (200, json!(false))
+                        }
                     }
+                } else {
+                    (403, Value::Null)
+                };
+                responder.respond(
+                    Response::builder()
+                        .status(code)
+                        .header("Access-Control-Allow-Origin", &bridge.origin)
+                        .header("Content-Type", "application/json")
+                        .body(body.to_string().into_bytes())
+                        .expect("static headers"),
+                );
+            });
+        })
+        // Links open in the user's browser. The window only ever shows the local page.
+        .with_navigation_handler({
+            let address = address.clone();
+            move |to| {
+                let own = to == address || to == "about:blank";
+                if !own {
+                    window::open_link(&to);
                 }
-                println!("Neural native: {:?}", self.health);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                own
             }
+        })
+        .with_new_window_req_handler(|to, _| {
+            window::open_link(&to);
+            wry::NewWindowResponse::Deny
+        })
+        .with_on_page_load_handler(move |event, _| {
+            if matches!(event, wry::PageLoadEvent::Finished) {
+                let _ = proxy.send_event(Action::Ready);
+            }
+        })
+        .with_url(&address)
+        .build(&*window)?;
+
+    let proxy = events.create_proxy();
+    let mut shown = false;
+    events.run(move |event, _, flow| {
+        *flow = ControlFlow::Wait;
+        match event {
+            Event::UserEvent(Action::Ready) if !shown => {
+                shown = true;
+                if let Some(file) = &shot {
+                    let script = std::env::var("NEURAL_SMOKE_JS").unwrap_or_default();
+                    window::capture(webview.webview(), script, file.clone(), proxy.clone());
+                }
+                window.set_visible(true);
+                window.set_focus();
+            }
+            Event::UserEvent(Action::Edit(command)) => {
+                window::edit(&webview.webview(), &command);
+            }
+            Event::UserEvent(Action::Window(command)) => match command.as_str() {
+                "minimize" => window.set_minimized(true),
+                "maximize" => window.set_maximized(!window.is_maximized()),
+                "drag" => {
+                    let _ = window.drag_window();
+                }
+                "resize" => {
+                    let _ = window.drag_resize_window(ResizeDirection::North);
+                }
+                "close" => {
+                    let _ = proxy.send_event(Action::Quit);
+                }
+                _ => {}
+            },
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_),
+                ..
+            } => {
+                let on = window.is_maximized();
+                let _ = webview.evaluate_script(&format!("window.neuralMaximized?.({on})"));
+            }
+            Event::UserEvent(Action::Failed) => {
+                server.close();
+                std::process::exit(1);
+            }
+            Event::UserEvent(Action::Quit)
+            | Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                window.set_visible(false);
+                server.close();
+                *flow = ControlFlow::Exit;
+            }
+            _ => {}
         }
-    }
+    })
 }

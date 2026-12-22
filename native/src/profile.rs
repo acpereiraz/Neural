@@ -156,22 +156,6 @@ pub fn restore(backup: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-/// V2 profiles on this computer, most recently used first.
-pub fn legacy() -> Vec<PathBuf> {
-    let Some(root) = std::env::var_os("APPDATA").map(PathBuf::from) else {
-        return vec![];
-    };
-    let mut found: Vec<_> = ["Neural", "Neural UI Preview 2", "Neural MCP Preview"]
-        .iter()
-        .map(|n| root.join(n))
-        .filter_map(|p| {
-            let used = fs::metadata(p.join("neural.db")).ok()?.modified().ok()?;
-            Some((used, p))
-        })
-        .collect();
-    found.sort_by(|a, b| b.cmp(a));
-    found.into_iter().map(|(_, p)| p).collect()
-}
 /// Adds runs that are not here yet, so repeating the import is harmless.
 /// The source is only read. Returns how many conversations and plans were added.
 pub fn import(source: &Path, home: &Path) -> Result<usize> {

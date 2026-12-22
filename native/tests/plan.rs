@@ -344,11 +344,8 @@ fn queue_survives_restart_and_runs_projects_in_parallel() {
         )
         .unwrap();
     f.record(&[json!({"run":"dead","type":"task","task":"x"})]);
-    let runner = Runner::open(f.engine(), || {}).unwrap();
-    assert!(
-        Runner::open(f.engine(), || {}).is_err(),
-        "one process per profile"
-    );
+    let runner = Runner::open(f.engine()).unwrap();
+    assert!(Runner::open(f.engine()).is_err(), "one process per profile");
     let db = Store::open(&f.home()).unwrap();
     let status = |id: &str| {
         db.run(id)

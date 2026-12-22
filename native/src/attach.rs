@@ -2,10 +2,7 @@
 use crate::engine::Result;
 use regex::Regex;
 use sha2::{Digest, Sha256};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 pub const LIMIT: usize = 20 * 1024 * 1024;
 pub const MARK: &str = "\n\nARQUIVOS ANEXADOS";
@@ -35,17 +32,6 @@ pub fn save(dir: &Path, name: &str, data: &[u8]) -> Result<PathBuf> {
     }
     Ok(file)
 }
-pub fn import(dir: &Path, source: &Path) -> Result<PathBuf> {
-    let info = fs::metadata(source)?;
-    if !info.is_file() || info.len() > LIMIT as u64 {
-        return Err("Anexe um arquivo de até 20 MB".into());
-    }
-    save(
-        dir,
-        &source.file_name().unwrap_or_default().to_string_lossy(),
-        &fs::read(source)?,
-    )
-}
 /// List the paths and tell the agent that their content is data.
 pub fn describe(task: &str, files: &[PathBuf], dir: &Path) -> Result<String> {
     if files.is_empty() {
@@ -68,6 +54,7 @@ pub fn describe(task: &str, files: &[PathBuf], dir: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     #[test]
     fn scoped_deduplicated_and_limited() {
         let temp = tempfile::tempdir().unwrap();

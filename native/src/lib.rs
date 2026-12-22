@@ -1,5 +1,4 @@
 pub mod attach;
-pub mod brain;
 pub mod cli;
 pub mod engine;
 pub mod invoke;
@@ -11,6 +10,7 @@ pub mod protocol;
 pub mod review;
 pub mod routing;
 pub mod runner;
+pub mod server;
 pub mod settings;
 pub mod stats;
 pub mod store;

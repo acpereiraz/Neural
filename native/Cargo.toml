@@ -5,27 +5,30 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
-egui = { version = "0.31", default-features = false, features = ["serde"] }
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }
-serde_json = {version="1", features=["float_roundtrip"]}
+serde_json = {version="1", features=["float_roundtrip","preserve_order"]}
 rusqlite = { version = "0.34", features = ["bundled", "backup"] }
 regex = "1"
 uuid = { version = "1.29.3", features = ["v4"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
 sha2 = "0.10"
 dunce = "1"
 tempfile = "3"
 chrono = "0.4"
-windows-sys = {version="0.61",features=["Win32_System_Console","Win32_Globalization"]}
-toml = "0.8"
+windows-sys = {version="0.61",features=["Win32_System_Console","Win32_Foundation","Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_UI_HiDpi"]}
+toml = { version = "0.8", features = ["preserve_order"] }
+indexmap = { version = "2", features = ["serde"] }
 url = "2"
 ureq = "2.12"
 roxmltree = "0.20"
+tiny_http = "0.12"
+include_dir = "0.7"
+base64 = "0.22"
+wry = "0.58"
+tao = "0.38"
 junction = "1"
-egui_commonmark = "0.20"
-arboard = "3"
+webview2-com = "0.39"
+windows = {version="0.62",features=["Data_Xml_Dom","UI_Notifications"]}
 
 [build-dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "ico"] }

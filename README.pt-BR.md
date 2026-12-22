@@ -296,7 +296,7 @@ O instalador não é assinado, então o Windows pode avisar na primeira execuç�
 
 ### 5. App nativo em Rust (prévia)
 
-`native/` contém o app, o núcleo e a linha de comando reescritos em Rust. Dispensa Python e Electron e usa um perfil próprio. Execute `native/package.ps1` para gerar o pacote portátil. Veja em [docs/RUST-NATIVE.md](docs/RUST-NATIVE.md) o que foi testado e os limites conhecidos.
+`native/` contém o app, o núcleo e a linha de comando reescritos em Rust. Mostra a mesma interface do Electron pelo WebView2 do Windows. Dispensa Python e Electron e usa um perfil próprio. Execute `native/package.ps1` para gerar o pacote portátil. Veja em [docs/RUST-NATIVE.md](docs/RUST-NATIVE.md) o que foi testado e os limites conhecidos.
 
 ## Comandos
 

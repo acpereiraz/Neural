@@ -1,9 +1,8 @@
-use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 use std::{path::Path, time::Duration};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-pub type UsageTotals = std::collections::HashMap<String, (Option<u64>, u64, u64)>;
 pub struct Store(Connection);
 
 pub(crate) fn close_orphans(db: &mut Connection, at: f64) -> Result<()> {
@@ -137,45 +136,6 @@ impl Store {
     pub(crate) fn connection(&mut self) -> &mut Connection {
         &mut self.0
     }
-    pub fn daily_usage(&self, at: f64) -> Result<UsageTotals> {
-        let mut stmt=self.0.prepare("WITH day AS (SELECT seq,run,type,json_extract(body,'$.warrior') AS provider,json_extract(body,'$.tokens') AS tokens,json_extract(body,'$.attempt') AS attempt,json_extract(body,'$.ok') AS ok,json_extract(body,'$.status') AS status FROM events WHERE type IN ('result','classified','planned','verify','run_end') AND json_extract(body,'$.ts') BETWEEN ? AND ?),
-        latest AS (SELECT *,row_number() OVER(PARTITION BY run,type ORDER BY seq DESC) AS pos FROM day WHERE type IN ('verify','run_end'))
-        SELECT d.provider,sum(d.tokens),sum(d.type='result'),sum(CASE WHEN d.type='result' AND v.ok=1 AND v.attempt=d.attempt AND e.status='ok' THEN 1 ELSE 0 END)
-        FROM day d LEFT JOIN latest v ON v.run=d.run AND v.type='verify' AND v.pos=1 LEFT JOIN latest e ON e.run=d.run AND e.type='run_end' AND e.pos=1
-        WHERE d.provider IS NOT NULL AND d.type IN ('result','classified','planned') GROUP BY d.provider")?;
-        Ok(stmt
-            .query_map([at - 86400., at], |r| {
-                Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
-            })?
-            .collect::<rusqlite::Result<_>>()?)
-    }
-    pub fn actions(&self, folder: &Path) -> Result<Vec<Value>> {
-        let mut stmt=self.0.prepare("SELECT a.body FROM events a WHERE a.type='action' AND EXISTS (
-            SELECT 1 FROM events t WHERE t.run=a.run AND t.type='task' AND json_extract(t.body,'$.cwd')=?1
-        ) ORDER BY a.seq DESC LIMIT 500")?;
-        let mut rows = stmt
-            .query_map([folder.to_string_lossy().as_ref()], |r| {
-                r.get::<_, String>(0)
-            })?
-            .map(|s| Ok(serde_json::from_str::<Value>(&s?)?))
-            .collect::<Result<Vec<_>>>()?;
-        rows.reverse();
-        Ok(rows)
-    }
-    pub fn history(&self, folder: &Path) -> Result<Vec<Value>> {
-        let mut stmt=self.0.prepare("SELECT body FROM events WHERE type IN ('task','plan_start') AND json_extract(body,'$.cwd')=? AND json_extract(body,'$.parent') IS NULL ORDER BY seq DESC")?;
-        let rows = stmt.query_map([folder.to_string_lossy().as_ref()], |r| {
-            r.get::<_, String>(0)
-        })?;
-        rows.map(|s| Ok(serde_json::from_str(&s?)?)).collect()
-    }
-    /// Final state of every finished run.
-    pub fn statuses(&self) -> Result<std::collections::HashMap<String, String>> {
-        let mut stmt = self.0.prepare("SELECT run,json_extract(body,'$.status') FROM events WHERE type IN ('run_end','plan_end') AND json_extract(body,'$.status') IS NOT NULL")?;
-        Ok(stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?)
-    }
     pub fn family(&self, id: &str, folder: &Path) -> Result<Vec<Value>> {
         let mut stmt = self.0.prepare(
             "SELECT body FROM events WHERE run=?1 OR run IN (
@@ -186,6 +146,27 @@ impl Store {
             r.get::<_, String>(0)
         })?;
         rows.map(|s| Ok(serde_json::from_str(&s?)?)).collect()
+    }
+    pub fn cursor(&self) -> Result<i64> {
+        Ok(self
+            .0
+            .query_row("SELECT coalesce(max(seq),0) FROM events", [], |r| r.get(0))?)
+    }
+    /// Digest and run of a request already sent with this key.
+    pub fn submission(&self, key: &str) -> Result<Option<(String, String)>> {
+        Ok(self
+            .0
+            .query_row("SELECT digest,run FROM submits WHERE key=?", [key], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?)
+    }
+    pub fn remember(&mut self, key: &str, digest: &str, at: f64, run: &str) -> Result<()> {
+        self.0.execute(
+            "INSERT INTO submits VALUES (?,?,?,?)",
+            params![key, digest, at, run],
+        )?;
+        Ok(())
     }
     pub fn run(&self, id: &str) -> Result<Vec<Value>> {
         let mut stmt = self
@@ -255,11 +236,7 @@ mod family_tests {
             db.append(&event).unwrap();
         }
         let events = db.family("root", Path::new("selected")).unwrap();
-        let graph = crate::brain::Graph::replay(&events);
-        assert_eq!(
-            graph.steps.iter().map(|s| s.node).collect::<Vec<_>>(),
-            [0, 6, 9]
-        );
-        assert_eq!(graph.edges, [(0, 1), (0, 2)]);
+        let runs: Vec<_> = events.iter().map(|e| e["run"].as_str().unwrap()).collect();
+        assert_eq!(runs, ["root", "a", "b", "b", "a"]);
     }
 }

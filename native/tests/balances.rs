@@ -1,7 +1,6 @@
 use neural::{
     cli,
     engine::Engine,
-    store::Store,
     usage::{self, Book, Sample, State, window},
 };
 use serde_json::json;
@@ -81,23 +80,4 @@ fn partial_stream_cannot_refresh_old_percentage() {
     event["window"]["left"] = json!(null);
     b.observe(&event, 300.);
     assert_eq!(b.rows("claude")[0].1.left, None);
-}
-
-#[test]
-fn ledger_counts_only_verified_completed_attempts() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut db = Store::open(tmp.path()).unwrap();
-    for mut v in [
-        json!({"type":"result","tokens":100,"attempt":1}),
-        json!({"type":"result","tokens":25,"attempt":2}),
-        json!({"type":"verify","ok":true,"attempt":2}),
-        json!({"type":"run_end","tokens":125,"status":"ok"}),
-    ] {
-        v["ts"] = json!(1000);
-        v["run"] = json!("r");
-        v["warrior"] = json!("claude");
-        db.append(&v).unwrap();
-    }
-    assert_eq!(db.daily_usage(1200.).unwrap()["claude"], (Some(125), 2, 1));
-    assert!(db.daily_usage(88000.).unwrap().is_empty());
 }

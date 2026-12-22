@@ -29,7 +29,7 @@ fn day(ts: &Value) -> String {
         .unwrap_or_default()
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 struct Provider {
     tokens: u64,
     calls: u64,
@@ -122,11 +122,14 @@ pub fn stats(db: &Store, cfg: &Value) -> Result<Value> {
         "runs":runs.len(),"ok":good.count(),"skips":skips,
         "avg_attempts":if runs.is_empty(){0.}else{(attempts as f64/runs.len() as f64*100.).round()/100.},
         "tokens_total":total,"tokens_orchestrator":orchestrator,"tokens_cache":cache,
-        "warriors":providers.iter().map(|(name,p)|((*name).to_owned(),json!({"tokens":p.tokens,"calls":p.calls,"ok":p.ok,"avg_ms":p.ms/p.calls}))).collect::<serde_json::Map<_,_>>(),
-        "levels":levels,"statuses":statuses,"days":recent,
+        "warriors":cfg["warriors"].as_object().into_iter().flatten().map(|(name,_)|{
+            let p = providers.get(name.as_str()).copied().unwrap_or_default();
+            (name.clone(),json!({"tokens":p.tokens,"calls":p.calls,"ok":p.ok,"avg_ms":p.ms.checked_div(p.calls).unwrap_or(0)}))
+        }).collect::<serde_json::Map<_,_>>(),
+        "levels":(1..10).map(|n|n.to_string()).map(|n|(n.clone(),json!(levels.get(&n).unwrap_or(&0)))).collect::<serde_json::Map<_,_>>(),"statuses":statuses,"days":recent,
         "first_try":first.into_iter().map(|(n,r)|(n,json!({"runs":r[0],"ok":r[1]}))).collect::<serde_json::Map<_,_>>(),
         "quality":{"verified":verified,"p50_ms":percentile(50),"p95_ms":percentile(95),"tokens_per_verified":(verified>0&&known>0).then(||total/verified),"known_calls":known,"calls":providers.values().map(|p|p.calls).sum::<u64>(),"regressions":regressions},
-        "saved":{"classify_cache_hits":hits,"triaged":triaged,"per_classification":each,"tokens":(hits+triaged)*each}
+        "saved":{"classify_cache_hits":hits,"classify_cache_tokens":hits*each,"triaged":triaged,"triage_tokens":triaged*each,"per_classification":each,"tokens":(hits+triaged)*each}
     }))
 }
 

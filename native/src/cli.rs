@@ -221,34 +221,67 @@ pub enum Health {
     Offline,
     Timeout,
 }
-pub fn doctor(spec: &Value, cancel: &AtomicBool) -> Health {
-    let Some(exe) = spec["cmd"][0].as_str() else {
-        return Health::Missing;
+pub struct Diagnosis {
+    pub health: Health,
+    /// What the CLI answered, without e-mail addresses.
+    pub detail: String,
+    pub version: String,
+}
+pub fn diagnose(spec: &Value, cancel: &AtomicBool) -> Diagnosis {
+    let result = |health, detail: &str| Diagnosis {
+        health,
+        detail: detail.into(),
+        version: String::new(),
     };
-    let Ok(mut cmd) = command(exe) else {
-        return Health::Missing;
+    let ask = |args: &Value, seconds| {
+        let mut cmd = command(spec["cmd"][0].as_str().unwrap_or("")).ok()?;
+        cmd.args(
+            args.as_array()
+                .into_iter()
+                .flatten()
+                .skip(1)
+                .filter_map(Value::as_str),
+        );
+        Some(run(cmd, Vec::new(), Duration::from_secs(seconds), cancel))
     };
-    if let Some(args) = spec["check"].as_array() {
-        cmd.args(args.iter().skip(1).filter_map(Value::as_str));
-    }
-    match run(cmd, Vec::new(), Duration::from_secs(60), cancel) {
-        Ok(out) if out.success => {
-            let text = format!("{} {}", out.stdout, out.stderr)
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-            if spec["bad"]
-                .as_str()
-                .is_some_and(|p| Regex::new(p).map_or(true, |r| r.is_match(&text)))
-            {
-                Health::Offline
-            } else {
-                Health::Ready
-            }
+    let out = match ask(&spec["check"], 60) {
+        None => return result(Health::Missing, ""),
+        Some(Err(e)) if e.kind() == io::ErrorKind::TimedOut => {
+            return result(Health::Timeout, "sem resposta em 60s");
         }
-        Err(e) if e.kind() == io::ErrorKind::TimedOut => Health::Timeout,
-        _ => Health::Offline,
+        Some(Err(e)) => return result(Health::Offline, &e.to_string()),
+        Some(Ok(out)) => out,
+    };
+    let text = format!("{} {}", out.stdout, out.stderr)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let bad = spec["bad"]
+        .as_str()
+        .is_some_and(|p| Regex::new(p).map_or(true, |r| r.is_match(&text)));
+    let mail = Regex::new(r"[\w.+-]+@[\w-]+\.[\w.]+").unwrap();
+    let version = Regex::new(r"\d+\.\d+(?:\.\d+)?").unwrap();
+    Diagnosis {
+        health: if out.success && !bad {
+            Health::Ready
+        } else {
+            Health::Offline
+        },
+        detail: mail
+            .replace_all(&text, "<e-mail>")
+            .chars()
+            .take(160)
+            .collect(),
+        version: match ask(&spec["version"], 20) {
+            Some(Ok(v)) if spec["version"].is_array() => {
+                version.find(&v.stdout).map_or("", |m| m.as_str()).into()
+            }
+            _ => String::new(),
+        },
     }
+}
+pub fn doctor(spec: &Value, cancel: &AtomicBool) -> Health {
+    diagnose(spec, cancel).health
 }
 
 pub fn login(provider: &str) -> io::Result<std::process::Child> {

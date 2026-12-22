@@ -11,7 +11,6 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc,
     },
     time::{Duration, Instant},
 };
@@ -20,13 +19,11 @@ use std::{
 struct State {
     pending: VecDeque<(String, Request)>,
     active: HashMap<String, (PathBuf, Arc<AtomicBool>)>,
-    listeners: Vec<mpsc::Sender<Value>>,
     closing: bool,
 }
 struct Inner {
     engine: Mutex<Engine>,
     state: Mutex<State>,
-    wake: Box<dyn Fn() + Send + Sync>,
     _profile: File,
 }
 #[derive(Clone)]
@@ -34,7 +31,7 @@ pub struct Runner(Arc<Inner>);
 
 impl Runner {
     /// Takes the profile, closes interrupted runs and queues requests that never started.
-    pub fn open(engine: Engine, wake: impl Fn() + Send + Sync + 'static) -> Result<Self> {
+    pub fn open(engine: Engine) -> Result<Self> {
         let mut db = Store::open(&engine.home)?;
         let profile = File::options()
             .write(true)
@@ -55,7 +52,6 @@ impl Runner {
         let runner = Self(Arc::new(Inner {
             engine: Mutex::new(engine),
             state: Mutex::new(state),
-            wake: Box::new(wake),
             _profile: profile,
         }));
         runner.next();
@@ -67,17 +63,6 @@ impl Runner {
     pub fn configure(&self, config: Value) {
         let mut engine = self.0.engine.lock().unwrap();
         *engine = engine.with_config(config);
-    }
-    pub fn listen(&self) -> mpsc::Receiver<Value> {
-        let (tx, rx) = mpsc::channel();
-        self.0.state.lock().unwrap().listeners.push(tx);
-        rx
-    }
-    fn send(&self, event: &Value) {
-        let mut state = self.0.state.lock().unwrap();
-        state.listeners.retain(|l| l.send(event.clone()).is_ok());
-        drop(state);
-        (self.0.wake)();
     }
     pub fn submit(&self, request: Request) -> Result<String> {
         let id = new_id();
@@ -96,7 +81,6 @@ impl Runner {
             .unwrap()
             .pending
             .push_back((id.clone(), request));
-        self.send(&event);
         self.next();
         Ok(id)
     }
@@ -116,10 +100,15 @@ impl Runner {
                 .insert(id.clone(), (request.folder.clone(), cancel.clone()));
             let (runner, engine) = (self.clone(), engine.clone());
             std::thread::spawn(move || {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    engine.execute_as(&id, &request, &cancel, |e| runner.send(&e))
+                // The engine records its own errors. A panic must not leave the run open on the page.
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    engine.execute_as(&id, &request, &cancel, |_| {})
                 }))
-                .unwrap_or_else(|_| Err("A execução falhou por um erro interno".into()));
+                .is_err()
+                {
+                    let event = json!({"v":1,"ts":now(),"type":"run_end","run":id,"status":"error","attempts":0,"tokens":0,"final_level":null,"ms":0,"answer":"A execução falhou por um erro interno"});
+                    let _ = Store::open(&engine.home).and_then(|mut db| db.append(&event));
+                }
                 {
                     let mut state = runner.0.state.lock().unwrap();
                     state.active.remove(&id);
@@ -131,10 +120,6 @@ impl Runner {
                     rest.extend(mine);
                     state.pending = rest;
                 }
-                if let Err(e) = result {
-                    runner.send(&json!({"type":"ui_error","run":id,"error":e.to_string()}));
-                }
-                runner.send(&json!({"type":"idle","run":id}));
                 runner.next();
             });
         }
@@ -152,7 +137,6 @@ impl Runner {
         drop(state);
         let event = json!({"v":1,"ts":now(),"type":"run_end","run":id,"status":"cancelled","attempts":0,"tokens":0,"final_level":null,"ms":0,"answer":""});
         Store::open(&self.engine().home)?.append(&event)?;
-        self.send(&event);
         Ok(())
     }
     pub fn active(&self) -> Vec<(String, PathBuf)> {

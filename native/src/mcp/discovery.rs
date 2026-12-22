@@ -75,7 +75,6 @@ fn spec(meta: &Entry, raw: &Value) -> Option<Spec> {
         "enabled_tools",
         "disabledTools",
         "enabledTools",
-        "env_vars",
     ] {
         if !matches!(&raw[k], Value::Null | Value::Bool(false))
             && raw[k] != json!({})
@@ -127,7 +126,8 @@ fn children(dir: PathBuf) -> impl Iterator<Item = PathBuf> {
 }
 #[derive(Default)]
 pub struct Catalog {
-    pub entries: BTreeMap<String, Entry>,
+    /// In the order of the files, as the page lists them.
+    pub entries: indexmap::IndexMap<String, Entry>,
     pub errors: Vec<String>,
     specs: BTreeMap<String, Spec>,
 }
