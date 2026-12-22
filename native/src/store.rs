@@ -1,0 +1,98 @@
+use rusqlite::{Connection, OpenFlags, params};
+use serde_json::Value;
+use std::{path::Path, time::Duration};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+pub struct Store(Connection);
+
+impl Store {
+    pub fn open(dir: &Path) -> Result<Self> {
+        std::fs::create_dir_all(dir)?;
+        let mut db = Connection::open(dir.join("neural.db"))?;
+        db.busy_timeout(Duration::from_secs(30))?;
+        let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version > 1 {
+            return Err("Banco criado por uma versão mais nova do Neural".into());
+        }
+        if version == 0
+            && db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table')",
+                [],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Err("Banco legado requer migração em uma cópia".into());
+        }
+        db.pragma_update(None, "journal_mode", "WAL")?;
+        let txn = db.transaction()?;
+        txn.execute_batch("CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,run TEXT,type TEXT,body TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS events_run ON events(run);
+        CREATE TABLE IF NOT EXISTS queued(run TEXT PRIMARY KEY,payload TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS submits(key TEXT PRIMARY KEY,digest TEXT NOT NULL,ts REAL NOT NULL,run TEXT);
+        PRAGMA user_version=1;")?;
+        txn.commit()?;
+        Ok(Self(db))
+    }
+    pub fn readonly(file: &Path) -> Result<Self> {
+        let db = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version > 1 {
+            return Err("Banco criado por uma versão mais nova do Neural".into());
+        }
+        Ok(Self(db))
+    }
+    pub fn append(&mut self, event: &Value) -> Result<i64> {
+        let run = event["run"].as_str().unwrap_or("");
+        let kind = event["type"].as_str().ok_or("Evento sem tipo")?;
+        let tx = self.0.transaction()?;
+        if matches!(kind, "task" | "plan_start" | "run_end") {
+            tx.execute("DELETE FROM queued WHERE run=?", [run])?;
+        }
+        tx.execute(
+            "INSERT INTO events(run,type,body) VALUES (?,?,?)",
+            params![run, kind, event.to_string()],
+        )?;
+        let id = tx.last_insert_rowid();
+        tx.commit()?;
+        Ok(id)
+    }
+    pub fn events(&self, after: i64, limit: u32) -> Result<Vec<(i64, Value)>> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT seq,body FROM events WHERE seq>? ORDER BY seq LIMIT ?")?;
+        let mut rows = stmt.query(params![after, limit])?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next()? {
+            result.push((
+                row.get(0)?,
+                serde_json::from_str(&row.get::<_, String>(1)?)?,
+            ));
+        }
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn queue_and_events() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Store::open(dir.path()).unwrap();
+        db.0.execute("INSERT INTO queued VALUES ('x','{}')", [])
+            .unwrap();
+        for kind in ["queued", "task", "run_end"] {
+            db.append(&serde_json::json!({"type":kind,"run":"x","task":"Conexões"}))
+                .unwrap();
+        }
+        assert_eq!(
+            db.0.query_row("SELECT count(*) FROM queued", [], |r| r.get::<_, u32>(0))
+                .unwrap(),
+            0
+        );
+        let mut reader = Store::readonly(&dir.path().join("neural.db")).unwrap();
+        assert!(reader.append(&serde_json::json!({"type":"task"})).is_err());
+        assert_eq!(reader.events(1, 1).unwrap()[0].1["type"], "task");
+        assert_eq!(reader.events(1, 2).unwrap()[1].1["task"], "Conexões");
+    }
+}
