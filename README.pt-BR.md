@@ -255,9 +255,22 @@ irm https://claude.ai/install.ps1 | iex                # Claude Code
 
 > O Gemini entra pelo Antigravity CLI porque o Gemini CLI não aceita mais contas individuais.
 
-### 3. Compilar e abrir
+### 3. Baixar e abrir
 
-Para compilar, instale o [Rust](https://rustup.rs) 1.92 ou mais novo e o Visual Studio C++ Build Tools:
+Baixe o `Neural-native-0.4.0-x64.zip` na [versão mais recente](https://github.com/acpereiraz/Neural/releases/latest).
+Extraia os três executáveis na mesma pasta e abra o `neural.exe`. Eles não são assinados, então o Windows pode avisar
+na primeira execução.
+
+Para conferir os CLIs no terminal, execute nessa pasta:
+
+```powershell
+.\neural-cli --doctor
+```
+
+O `--doctor` confere, IA por IA, se o CLI está instalado e logado.
+
+**Compilar por conta própria.** Você precisa do [Rust](https://rustup.rs) 1.92 ou mais novo e do Visual Studio C++
+Build Tools. O pacote fica em `dist/`:
 
 ```powershell
 git clone https://github.com/acpereiraz/neural
@@ -265,21 +278,9 @@ cd neural
 powershell -ExecutionPolicy Bypass -File native/package.ps1
 ```
 
-O pacote fica em `dist/Neural-native-0.1.0-x64.zip`. Extraia os três executáveis na mesma pasta, abra o
-`neural.exe` ou confira os CLIs no terminal:
-
-```powershell
-neural-cli --doctor
-```
-
-O `--doctor` confere, IA por IA, se o CLI está instalado e logado. Os executáveis não são assinados, então o
-Windows pode avisar na primeira execução.
-
-> Os instaladores da página de Releases até a 0.3.1 são da versão anterior, em Electron.
-
 ### 4. Trazer o histórico da 0.3.1 (opcional)
 
-Feche os dois apps e execute `neural-cli --import "$env:APPDATA\Neural"`. O perfil antigo é apenas lido.
+Feche os dois apps e execute `.\neural-cli --import "$env:APPDATA\Neural"`. O perfil antigo é apenas lido.
 
 ---
 
@@ -315,7 +316,7 @@ Veja em [docs/RUST-NATIVE.md](docs/RUST-NATIVE.md) o que foi testado e os limite
 | `neural-cli --stats` | Tokens por IA, taxa de sucesso, níveis, economia, gasto por dia |
 | `neural-cli --resume ID` | Continua um plano interrompido |
 | `neural-cli "tarefa" --estimate` | Estima os tokens sem executar |
-| `neural-cli --import PASTA` | Traz o histórico de um perfil anterior |
+| `.\neural-cli --import PASTA` | Traz o histórico de um perfil anterior |
 | `cargo test --locked` (em `native/`) | Testes com um CLI falso, sem gastar cota |
 
 O código de saída é `0` quando resolve e `1` quando todas as tentativas falham.

@@ -257,9 +257,22 @@ irm https://claude.ai/install.ps1 | iex                # Claude Code
 
 > Gemini goes through the Antigravity CLI because the Gemini CLI no longer accepts individual accounts.
 
-### 3. Build and open
+### 3. Download and open
 
-Building needs [Rust](https://rustup.rs) 1.92 or newer and the Visual Studio C++ Build Tools:
+Download `Neural-native-0.4.0-x64.zip` from the [latest release](https://github.com/acpereiraz/Neural/releases/latest).
+Extract the three executables into the same folder and open `neural.exe`. They are unsigned, so Windows may warn on
+first run.
+
+To check the CLIs in a terminal, run this in that folder:
+
+```powershell
+.\neural-cli --doctor
+```
+
+`--doctor` checks, AI by AI, whether the CLI is installed and logged in.
+
+**Build it yourself.** You need [Rust](https://rustup.rs) 1.92 or newer and the Visual Studio C++ Build Tools. The
+package is created in `dist/`:
 
 ```powershell
 git clone https://github.com/acpereiraz/neural
@@ -267,21 +280,9 @@ cd neural
 powershell -ExecutionPolicy Bypass -File native/package.ps1
 ```
 
-The package is created at `dist/Neural-native-0.1.0-x64.zip`. Extract the three executables into the same folder, open
-`neural.exe`, or check the CLIs in a terminal:
-
-```powershell
-neural-cli --doctor
-```
-
-`--doctor` checks, AI by AI, whether the CLI is installed and logged in. The executables are unsigned, so Windows
-may warn on first run.
-
-> The installers on the Releases page up to 0.3.1 are the previous Electron version.
-
 ### 4. Bring your history from 0.3.1 (optional)
 
-Close both apps and run `neural-cli --import "$env:APPDATA\Neural"`. The old profile is only read.
+Close both apps and run `.\neural-cli --import "$env:APPDATA\Neural"`. The old profile is only read.
 
 ---
 
@@ -316,7 +317,7 @@ tests. See [docs/RUST-NATIVE.md](docs/RUST-NATIVE.md) (Portuguese) for what was 
 | `neural-cli --stats` | Tokens per AI, success rate, levels, savings, spend per day |
 | `neural-cli --resume ID` | Continues an interrupted plan |
 | `neural-cli "task" --estimate` | Estimates the tokens without running |
-| `neural-cli --import DIR` | Brings the history of a previous profile |
+| `.\neural-cli --import DIR` | Brings the history of a previous profile |
 | `cargo test --locked` (in `native/`) | Tests with a fake CLI, no quota spent |
 
 The exit code is `0` when it solves the task and `1` when all attempts fail.

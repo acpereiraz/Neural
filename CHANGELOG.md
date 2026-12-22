@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-22
 
 ### Changed
 - Neural is now a native Rust app for Windows. The core, the command line (`neural-cli`), the local server and the window no longer need Python, Node.js or Electron.
