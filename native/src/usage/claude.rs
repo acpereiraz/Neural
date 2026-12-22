@@ -23,6 +23,15 @@ fn cache_path() -> Result<PathBuf> {
     )
     .join(".neural/claude-limits.json"))
 }
+/// A folder the user already trusted in Claude Code.
+fn trusted(config: &[u8]) -> Option<PathBuf> {
+    serde_json::from_slice::<Value>(config).ok()?["projects"]
+        .as_object()?
+        .iter()
+        .filter(|(_, v)| v["hasTrustDialogAccepted"] == true)
+        .map(|(path, _)| PathBuf::from(path))
+        .find(|path| path.is_dir())
+}
 pub fn cached() -> Result<Sample> {
     let mut sample: Sample = serde_json::from_slice(&fs::read(cache_path()?)?)?;
     if sample.checked > now() || sample.checked <= 0. {
@@ -143,10 +152,12 @@ pub fn probe() -> Result<Sample> {
         json!({"statusLine":{"type":"command","command":format!("'{path}' --statusline")}})
             .to_string();
     let mut cmd = std::process::Command::new(exe);
-    cmd.current_dir(if cfg!(debug_assertions) {
-        Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
-    } else {
-        this.parent().ok_or("Pasta inválida")?
+    // Claude asks for trust in a new folder, and that answer belongs to the user.
+    let trusted = env::var_os("USERPROFILE")
+        .and_then(|home| trusted(&fs::read(Path::new(&home).join(".claude.json")).ok()?));
+    cmd.current_dir(match &trusted {
+        Some(folder) => folder,
+        None => this.parent().ok_or("Pasta inválida")?,
     });
     cmd.args([
         "--strict-mcp-config",
@@ -301,6 +312,24 @@ mod tests {
             serde_json::from_str::<Sample>(&raw).unwrap().windows.len(),
             2
         );
+    }
+    #[test]
+    fn only_folders_trusted_by_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let (new, old) = (dir.path().join("a"), dir.path().join("b"));
+        fs::create_dir(&new).unwrap();
+        fs::create_dir(&old).unwrap();
+        let config = |old_trust: bool| {
+            json!({"projects":{
+                new.to_str().unwrap():{"hasTrustDialogAccepted":false},
+                dir.path().join("aa").to_str().unwrap():{"hasTrustDialogAccepted":true},
+                old.to_str().unwrap():{"hasTrustDialogAccepted":old_trust}
+            }})
+            .to_string()
+        };
+        assert_eq!(trusted(config(true).as_bytes()), Some(old.clone()));
+        assert_eq!(trusted(config(false).as_bytes()), None);
+        assert_eq!(trusted(b"{}"), None);
     }
     #[test]
     fn only_confirm_usage() {
