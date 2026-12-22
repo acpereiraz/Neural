@@ -169,6 +169,13 @@ impl Store {
         })?;
         rows.map(|s| Ok(serde_json::from_str(&s?)?)).collect()
     }
+    /// Final state of every finished run.
+    pub fn statuses(&self) -> Result<std::collections::HashMap<String, String>> {
+        let mut stmt = self.0.prepare("SELECT run,json_extract(body,'$.status') FROM events WHERE type IN ('run_end','plan_end') AND json_extract(body,'$.status') IS NOT NULL")?;
+        Ok(stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
     pub fn family(&self, id: &str, folder: &Path) -> Result<Vec<Value>> {
         let mut stmt = self.0.prepare(
             "SELECT body FROM events WHERE run=?1 OR run IN (

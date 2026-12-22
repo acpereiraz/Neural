@@ -1,11 +1,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod balances;
 mod brain_view;
+mod i18n;
 mod review_panel;
+mod settings_panel;
 mod terminal;
+mod theme;
 mod workspace;
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Stroke, Vec2, pos2};
-use neural::cli::{self, Health, PROVIDERS};
+use i18n::t;
+use neural::{
+    cli::{self, Health, PROVIDERS},
+    engine::Engine,
+    runner::Runner,
+    settings,
+};
 use std::{
     path::PathBuf,
     sync::{
@@ -15,11 +24,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-
-const ACCENT: Color32 = Color32::from_rgb(170, 174, 250);
-const BG: Color32 = Color32::from_rgb(16, 17, 22);
-const MUTED: Color32 = Color32::from_rgb(190, 193, 206);
-const GREEN: Color32 = Color32::from_rgb(103, 210, 140);
+use theme::{accent, bg, green, muted};
 
 fn main() -> eframe::Result {
     if std::env::args().nth(1).as_deref() == Some("--statusline") {
@@ -62,6 +67,9 @@ struct Desktop {
     folder: Option<PathBuf>,
     balances: balances::Balances,
     workspace: Option<workspace::Workspace>,
+    runner: Option<Runner>,
+    settings: settings_panel::Settings,
+    prefs: theme::Prefs,
     projects: neural::projects::Projects,
     recent: bool,
     login: Option<std::process::Child>,
@@ -152,20 +160,7 @@ impl Desktop {
             );
         }
         ctx.set_fonts(fonts);
-        let mut style = (*ctx.style()).clone();
-        let mut visuals = egui::Visuals::dark();
-        visuals.panel_fill = Color32::from_rgb(19, 20, 24);
-        visuals.extreme_bg_color = Color32::from_rgb(28, 29, 34);
-        visuals.override_text_color = Some(Color32::from_rgb(228, 229, 235));
-        visuals.selection.bg_fill = Color32::from_rgb(61, 64, 100);
-        visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(37, 38, 44);
-        style.visuals = visuals;
-        style.spacing.button_padding = Vec2::new(12., 7.);
-        style.spacing.item_spacing = Vec2::new(8., 7.);
-        for key in [egui::TextStyle::Body, egui::TextStyle::Button] {
-            style.text_styles.insert(key, FontId::proportional(14.));
-        }
-        ctx.set_style(style);
+        theme::install(ctx);
         let mut app = Self {
             health: [Health::Checking; 3],
             results: mpsc::channel().1,
@@ -173,6 +168,9 @@ impl Desktop {
             folder: None,
             balances: Default::default(),
             workspace: None,
+            runner: None,
+            settings: Default::default(),
+            prefs: Default::default(),
             projects: Default::default(),
             recent: false,
             login: None,
@@ -186,8 +184,12 @@ impl Desktop {
         {
             let path = PathBuf::from(dir);
             std::fs::create_dir_all(path.join("project")).expect("smoke project");
-            let mut ws = workspace::Workspace::open(path.join("project"), path.join("profile"))
+            let runner = app.start(path.join("profile"), ctx).expect("smoke profile");
+            let mut ws = workspace::Workspace::open(path.join("project"), runner.clone())
                 .expect("smoke workspace");
+            if let Ok(tab) = std::env::var("NEURAL_SMOKE_SETTINGS") {
+                app.settings.show_tab(settings_panel::tab(&tab), &runner);
+            }
             ws.open_recent().expect("smoke history");
             if let Ok(mode) = std::env::var("NEURAL_SMOKE_BRAIN") {
                 ws.open_brain(mode == "all");
@@ -198,15 +200,27 @@ impl Desktop {
             app.workspace = Some(ws);
         }
         if !app.smoke
-            && let Err(e) = app.restore()
+            && let Err(e) = app.restore(ctx)
         {
             app.error = e.to_string();
         }
         app.check(ctx);
         app
     }
-    fn restore(&mut self) -> neural::engine::Result<()> {
-        self.projects = neural::projects::Projects::load(&workspace::home())?;
+    fn start(&mut self, home: PathBuf, ctx: &egui::Context) -> neural::engine::Result<Runner> {
+        self.prefs = theme::Prefs::load(&home);
+        self.prefs.apply(ctx);
+        let config = settings::load(&home)?;
+        let mut engine = Engine::new(home, config);
+        engine.usage = self.balances.book.clone();
+        let ctx = ctx.clone();
+        let runner = Runner::open(engine, move || ctx.request_repaint())?;
+        self.runner = Some(runner.clone());
+        Ok(runner)
+    }
+    fn restore(&mut self, ctx: &egui::Context) -> neural::engine::Result<()> {
+        self.start(settings::home(), ctx)?;
+        self.projects = neural::projects::Projects::load(&settings::home())?;
         if let Some(dir) = self.projects.current().map(PathBuf::from) {
             self.open_project(dir, false)?;
         }
@@ -214,10 +228,14 @@ impl Desktop {
     }
     fn open_project(&mut self, path: PathBuf, save: bool) -> neural::engine::Result<()> {
         let folder = self.projects.validate(&path)?;
-        let ws = workspace::Workspace::open(folder, workspace::home())?;
+        let runner = self
+            .runner
+            .clone()
+            .ok_or(t("O perfil do Neural não está disponível."))?;
+        let ws = workspace::Workspace::open(folder, runner)?;
         self.projects.activate(&path)?;
         if save {
-            self.projects.save(&workspace::home())?;
+            self.projects.save(&settings::home())?;
         }
         self.workspace = Some(ws);
         self.folder = Some(path);
@@ -228,7 +246,7 @@ impl Desktop {
     fn recents(&mut self, ctx: &egui::Context) {
         let mut open = true;
         let mut choice = None;
-        egui::Window::new("Projetos recentes")
+        egui::Window::new(t("Projetos recentes"))
             .collapsible(false)
             .resizable(true)
             .default_width(520.)
@@ -241,8 +259,8 @@ impl Desktop {
                         for path in self.projects.list() {
                             ui.horizontal(|ui| {
                                 if ui
-                                    .button("Remover")
-                                    .on_hover_text("Remover apenas da lista")
+                                    .button(t("Remover"))
+                                    .on_hover_text(t("Remover apenas da lista"))
                                     .clicked()
                                 {
                                     choice = Some((true, path.to_owned()));
@@ -258,7 +276,7 @@ impl Desktop {
         if let Some((remove, path)) = choice {
             if remove {
                 self.projects.forget(&path);
-                if let Err(e) = self.projects.save(&workspace::home()) {
+                if let Err(e) = self.projects.save(&settings::home()) {
                     self.error = e.to_string();
                 }
                 if self.folder.as_ref() == Some(&path) {
@@ -275,8 +293,12 @@ impl Desktop {
         let (tx, rx) = mpsc::channel();
         self.results = rx;
         self.health.fill(Health::Checking);
+        let config = self
+            .runner
+            .as_ref()
+            .map_or_else(cli::defaults, |r| (*r.engine().config).clone());
         for (i, (key, _)) in PROVIDERS.iter().enumerate() {
-            let spec = cli::defaults()["warriors"][key].clone();
+            let spec = config["warriors"][key].clone();
             let (ctx, tx, cancel) = (ctx.clone(), tx.clone(), self.cancel.clone());
             std::thread::spawn(move || {
                 let _ = tx.send((i, cli::doctor(&spec, &cancel)));
@@ -318,28 +340,28 @@ impl Desktop {
         ] {
             p.line_segment(
                 [pos2(x + a.0, y + a.1), pos2(x + b.0, y + b.1)],
-                Stroke::new(10_f32, ACCENT),
+                Stroke::new(10_f32, accent()),
             );
         }
-        label(255., 86., "Boas-vindas ao Neural", 30., white, center);
+        label(255., 86., t("Boas-vindas ao Neural"), 30., white, center);
         label(
             255.,
             119.,
-            "Conecte suas IAs e escolha a pasta do projeto.",
+            t("Conecte suas IAs e escolha a pasta do projeto."),
             15.,
-            MUTED,
+            muted(),
             center,
         );
-        label(0., 168., "Conexões", 16., white, left);
+        label(0., 168., t("Conexões"), 16., white, left);
         let button = |ui: &mut egui::Ui, a, b, text: &str| {
             ui.put(
                 egui::Rect::from_min_size(pos2(x + a, y + b - 15.), Vec2::new(120., 30.)),
-                egui::Button::new(RichText::new(text).size(14.).color(ACCENT)).frame(false),
+                egui::Button::new(RichText::new(text).size(14.).color(accent())).frame(false),
             )
             .clicked()
         };
         if (!self.health.contains(&Health::Checking) && self.balances.ready())
-            && button(ui, 390., 168., "Verificar agora")
+            && button(ui, 390., 168., t("Verificar agora"))
         {
             self.check(ui.ctx());
         }
@@ -350,16 +372,16 @@ impl Desktop {
                 v,
                 ["✦", "✳", "</>"][i],
                 18.,
-                [ACCENT, Color32::from_rgb(232, 130, 90), white][i],
+                [accent(), Color32::from_rgb(232, 130, 90), white][i],
                 center,
             );
             label(48., v, name, 14., white, left);
             let text = match self.health[i] {
-                Health::Checking => "Verificando",
-                Health::Ready => "Conectado",
-                Health::Offline => "Desconectado",
-                Health::Missing => "Não instalado",
-                Health::Timeout => "Sem resposta",
+                Health::Checking => t("Verificando"),
+                Health::Ready => t("Conectado"),
+                Health::Offline => t("Desconectado"),
+                Health::Missing => t("Não instalado"),
+                Health::Timeout => t("Sem resposta"),
             };
             let pos = pos2(x + 191., y + v);
             match self.health[i] {
@@ -370,27 +392,27 @@ impl Desktop {
                             pos + Vec2::new(-1., 4.),
                             pos + Vec2::new(6., -4.),
                         ],
-                        Stroke::new(1.8_f32, GREEN),
+                        Stroke::new(1.8_f32, green()),
                     ));
                 }
                 Health::Checking => {
                     ui.put(
                         egui::Rect::from_center_size(pos, Vec2::splat(17.)),
-                        egui::Spinner::new().size(15.).color(ACCENT),
+                        egui::Spinner::new().size(15.).color(accent()),
                     );
                 }
                 _ => {
-                    p.circle_stroke(pos, 6., Stroke::new(1.5_f32, MUTED));
+                    p.circle_stroke(pos, 6., Stroke::new(1.5_f32, muted()));
                     p.line_segment(
                         [pos - Vec2::new(4., -4.), pos + Vec2::new(4., -4.)],
-                        Stroke::new(1.5_f32, MUTED),
+                        Stroke::new(1.5_f32, muted()),
                     );
                 }
             }
             label(210., v, text, 14., white, left);
             if matches!(self.health[i], Health::Offline | Health::Timeout)
                 && self.login.is_none()
-                && button(ui, 390., v, "Conectar")
+                && button(ui, 390., v, t("Conectar"))
             {
                 match cli::login(PROVIDERS[i].0) {
                     Ok(child) => {
@@ -400,7 +422,7 @@ impl Desktop {
                     Err(e) => self.error = e.to_string(),
                 }
             }
-            if self.health[i] == Health::Missing && button(ui, 390., v, "Como instalar") {
+            if self.health[i] == Health::Missing && button(ui, 390., v, t("Como instalar")) {
                 let cfg = cli::defaults();
                 ui.ctx().copy_text(
                     cfg["warriors"][PROVIDERS[i].0]["install"]
@@ -411,18 +433,18 @@ impl Desktop {
                         .unwrap_or_default()
                         .into(),
                 );
-                self.error = "Comando de instalação copiado. Revise antes de executar.".into();
+                self.error = t("Comando de instalação copiado. Revise antes de executar.").into();
             }
         }
-        label(0., 344., "Pasta do projeto", 16., white, left);
-        if self.projects.list().next().is_some() && button(ui, 390., 344., "Recentes") {
+        label(0., 344., t("Pasta do projeto"), 16., white, left);
+        if self.projects.list().next().is_some() && button(ui, 390., 344., t("Recentes")) {
             self.recent = true;
         }
         let folder = self
             .folder
             .as_ref()
             .map(|f| f.display().to_string())
-            .unwrap_or_else(|| "Nenhuma pasta escolhida ainda.".to_owned());
+            .unwrap_or_else(|| t("Nenhuma pasta escolhida ainda.").to_owned());
         let f = pos2(x + 11., y + 376.);
         p.add(egui::Shape::line(
             [
@@ -436,7 +458,7 @@ impl Desktop {
             ]
             .map(|(a, b)| f + Vec2::new(a, b))
             .to_vec(),
-            Stroke::new(1.5_f32, MUTED),
+            Stroke::new(1.5_f32, muted()),
         ));
         p.with_clip_rect(egui::Rect::from_min_size(
             pos2(x, y + 363.),
@@ -447,9 +469,9 @@ impl Desktop {
             left,
             folder,
             FontId::proportional(14.),
-            MUTED,
+            muted(),
         );
-        if button(ui, 390., 382., "Escolher pasta")
+        if button(ui, 390., 382., t("Escolher pasta"))
             && let Some(dir) = rfd::FileDialog::new().pick_folder()
         {
             match self.projects.picked(&dir) {
@@ -461,14 +483,18 @@ impl Desktop {
             }
         }
         if !self.error.is_empty() {
-            label(0., 480., &self.error, 14., Color32::LIGHT_RED, left);
+            label(0., 480., &self.error, 14., crate::theme::red(), left);
         }
         ui.add_enabled_ui(self.folder.is_some(), |ui| {
             if ui
                 .put(
                     egui::Rect::from_min_size(pos2(x, y + 418.), Vec2::new(510., 42.)),
-                    egui::Button::new(RichText::new("Criar projeto  →").size(15.).color(BG))
-                        .fill(ACCENT),
+                    egui::Button::new(
+                        RichText::new(format!("{}  →", t("Criar projeto")))
+                            .size(15.)
+                            .color(bg()),
+                    )
+                    .fill(accent()),
                 )
                 .clicked()
                 && let Some(dir) = self.folder.clone()
@@ -482,6 +508,9 @@ impl Desktop {
 impl Drop for Desktop {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
+        if let Some(runner) = &self.runner {
+            runner.close();
+        }
     }
 }
 impl eframe::App for Desktop {
@@ -500,20 +529,18 @@ impl eframe::App for Desktop {
         if !self.smoke || show_balances {
             self.balances.tick(ctx);
         }
+        theme::sync(ctx);
         if let Some(ws) = &mut self.workspace {
             self.balances.open |= show_balances;
-
-            if ws.busy() && ctx.input(|i| i.viewport().close_requested()) {
-                ws.cancel();
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            }
-            if ws.ui(ctx, &mut self.balances) {
+            if ws.ui(ctx, &mut self.balances, &mut self.settings, &mut self.prefs) {
                 self.workspace = None;
             }
         } else {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE.fill(BG))
-                .show(ctx, |ui| self.welcome(ui));
+            theme::dark(ctx, || {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE.fill(bg()))
+                    .show(ctx, |ui| self.welcome(ui));
+            });
         }
         if self.recent {
             self.recents(ctx);

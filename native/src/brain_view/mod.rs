@@ -1,5 +1,8 @@
 mod scene;
-use crate::{ACCENT, GREEN, MUTED};
+use crate::{
+    i18n::t,
+    theme::{accent, green, muted},
+};
 use eframe::egui::{
     self, Align2, Color32 as Color, FontId, Pos2, Rect, RichText, Stroke, pos2, vec2,
 };
@@ -26,30 +29,30 @@ pub struct Brain {
 }
 fn label(status: &str) -> &'static str {
     match status {
-        "run" => "Trabalhando",
-        "ok" => "Concluído",
-        "escalate" => "Escalado",
-        "blocked" => "Aguardando",
-        "quota" => "Sem saldo",
-        "auth" => "Login necessário",
-        "missing" => "CLI ausente",
-        "error" | "fail" => "Falha",
-        "timeout" => "Sem resposta",
-        "unverified" => "Sem verificação",
-        "cancelled" => "Cancelado",
-        "interrupted" => "Interrompido",
-        "review" => "Revisando",
-        "partial" => "Parcial",
-        _ => "Disponível",
+        "run" => t("Trabalhando"),
+        "ok" => t("Concluído"),
+        "escalate" => t("Escalado"),
+        "blocked" => t("Aguardando"),
+        "quota" => t("Sem saldo"),
+        "auth" => t("Login necessário"),
+        "missing" => t("CLI ausente"),
+        "error" | "fail" => t("Falha"),
+        "timeout" => t("Sem resposta"),
+        "unverified" => t("Sem verificação"),
+        "cancelled" => t("Cancelado"),
+        "interrupted" => t("Interrompido"),
+        "review" => t("Revisando"),
+        "partial" => t("Parcial"),
+        _ => t("Disponível"),
     }
 }
 fn name(cfg: &Value, id: usize) -> &str {
     if id == 0 {
-        return "Orquestrador";
+        return t("Orquestrador");
     }
     cfg["tiers"][(id - 1) / 3]["agents"][(id - 1) % 3]["name"]
         .as_str()
-        .unwrap_or("Agente")
+        .unwrap_or(t("Agente"))
 }
 fn provider(cfg: &Value, id: usize) -> &str {
     let id = if id == 0 {
@@ -74,7 +77,7 @@ fn tint(cfg: &Value, id: usize, state: &str) -> Color {
         "escalate" => Color::from_rgb(255, 164, 64),
         "blocked" | "quota" | "auth" | "missing" => Color::from_rgb(240, 180, 60),
         "error" | "timeout" | "unverified" | "fail" => Color::from_rgb(255, 90, 106),
-        "cancelled" | "interrupted" => MUTED,
+        "cancelled" | "interrupted" => muted(),
         _ => match provider(cfg, id) {
             "Gemini" => Color::from_rgb(123, 147, 255),
             "Codex" => Color::from_rgb(55, 211, 181),
@@ -168,10 +171,11 @@ impl Brain {
         });
         ui.separator();
         ui.colored_label(
-            MUTED,
+            muted(),
             format!(
-                "{} · Nível {}",
+                "{} · {} {}",
                 provider(cfg, id),
+                t("Nível"),
                 if id == 0 {
                     "1–9".into()
                 } else {
@@ -185,12 +189,17 @@ impl Brain {
                 for (i, a) in choices {
                     let part = a
                         .part
-                        .map(|n| format!("Parte {} · ", n + 1))
+                        .map(|n| format!("{} {} · ", t("Parte"), n + 1))
                         .unwrap_or_default();
                     if ui
                         .selectable_label(
                             std::ptr::eq(a, s),
-                            format!("{part}Tentativa {} · {}", a.number, label(&a.state)),
+                            format!(
+                                "{part}{} {} · {}",
+                                t("Tentativa"),
+                                a.number,
+                                label(&a.state)
+                            ),
                         )
                         .clicked()
                     {
@@ -201,7 +210,7 @@ impl Brain {
             for &source in &s.from {
                 let src = self.graph.steps[source].node;
                 if src != id {
-                    ui.label(RichText::new("Recebido de").color(MUTED));
+                    ui.label(RichText::new(t("Recebido de")).color(muted()));
                     if ui.link(name(cfg, src)).clicked() {
                         self.selected = Some(src);
                         self.attempt = Some(source);
@@ -212,7 +221,7 @@ impl Brain {
                 ui.label(format!("{tokens} tokens"));
             }
             if s.cached > 0 {
-                ui.colored_label(MUTED, format!("{} em cache", s.cached));
+                ui.colored_label(muted(), format!("{} {}", s.cached, t("em cache")));
             }
             if let Some(ms) = s.ms {
                 ui.label(format!("{:.1} s", ms as f64 / 1000.));
@@ -224,27 +233,28 @@ impl Brain {
             }
             if let Some(ok) = s.verified {
                 ui.colored_label(
-                    if ok { GREEN } else { Color::LIGHT_RED },
+                    if ok { green() } else { crate::theme::red() },
                     if ok {
-                        "Testes passaram"
+                        t("Testes passaram")
                     } else {
-                        "Falha nos testes"
+                        t("Falha nos testes")
                     },
                 );
             }
             if !s.error.is_empty() {
-                ui.colored_label(Color::LIGHT_RED, &s.error);
+                ui.colored_label(crate::theme::red(), &s.error);
             }
             ui.separator();
-            if self.graph.changed.contains(&s.run) && ui.button("Revisar alterações").clicked() {
+            if self.graph.changed.contains(&s.run) && ui.button(t("Revisar alterações")).clicked()
+            {
                 action = Some(Action::Review(s.run.clone()));
             }
         }
-        if ui.button("Abrir conversa").clicked() {
+        if ui.button(t("Abrir conversa")).clicked() {
             action = Some(Action::Chat);
         }
         ui.add_space(14.);
-        ui.collapsing("Selecionar agente", |ui| {
+        ui.collapsing(t("Selecionar agente"), |ui| {
             for node in 0..10 {
                 if ui.selectable_label(id == node, name(cfg, node)).clicked() {
                     self.all |= self.graph.latest(node).is_none();
@@ -298,24 +308,27 @@ impl Brain {
                 ui.horizontal_wrapped(|ui| {
                     ui.heading("Brain");
                     ui.separator();
-                    if ui.selectable_label(!self.all, "Execução atual").clicked() {
+                    if ui
+                        .selectable_label(!self.all, t("Execução atual"))
+                        .clicked()
+                    {
                         self.all = false;
                         if self.graph.latest(id).is_none() {
                             self.selected = None;
                             self.attempt = None;
                         }
                     }
-                    ui.selectable_value(&mut self.all, true, "Rede completa");
-                    ui.toggle_value(&mut self.list, "Lista");
+                    ui.selectable_value(&mut self.all, true, t("Rede completa"));
+                    ui.toggle_value(&mut self.list, t("Lista"));
                 });
                 ui.add(
                     egui::Label::new(
                         RichText::new(if self.graph.task.is_empty() {
-                            "Nenhuma execução neste projeto"
+                            t("Nenhuma execução neste projeto")
                         } else {
                             &self.graph.task
                         })
-                        .color(MUTED),
+                        .color(muted()),
                     )
                     .truncate(),
                 );
@@ -323,11 +336,11 @@ impl Brain {
                     .frame(egui::Frame::NONE)
                     .show_inside(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            ui.checkbox(&mut self.still, "Reduzir movimento");
-                            if ui.button("Centralizar").clicked() {
+                            ui.checkbox(&mut self.still, t("Reduzir movimento"));
+                            if ui.button(t("Centralizar")).clicked() {
                                 self.camera = Camera::default();
                             }
-                            ui.colored_label(MUTED, "Arraste para girar · Role para ampliar");
+                            ui.colored_label(muted(), t("Arraste para girar · Role para ampliar"));
                         });
                     });
                 let rect = ui.available_rect_before_wrap();
@@ -372,7 +385,7 @@ impl Brain {
             self.camera.zoom = (self.camera.zoom * (delta * 0.002).exp()).clamp(0.79, 1.76);
         }
         let animated = !self.still && ui.input(|i| i.focused);
-        let t = if animated {
+        let clock = if animated {
             ui.ctx().request_repaint_after(Duration::from_millis(33));
             ui.input(|i| i.time as f32)
         } else {
@@ -391,12 +404,12 @@ impl Brain {
             }
         });
         let scene = self.scene.get_or_insert_with(|| Scene::new(ui.ctx()));
-        scene.terrain(&p, &view, t, lights);
+        scene.terrain(&p, &view, clock, lights);
         let mut overlay = scene.overlay();
         for &(a, b) in &self.graph.edges {
             let src = &self.graph.steps[a];
             let dst = &self.graph.steps[b];
-            let runner = animated.then_some((t * 0.23).fract());
+            let runner = animated.then_some((clock * 0.23).fract());
             scene::trail(
                 &mut overlay,
                 &view,
@@ -425,7 +438,7 @@ impl Brain {
             }
             let active = self.graph.latest(i).is_some();
             let pulse = if status(&self.graph, i) == "run" {
-                1. + 0.21 * (t * 4.).sin()
+                1. + 0.21 * (clock * 4.).sin()
             } else {
                 1.
             };
@@ -468,7 +481,7 @@ impl Brain {
                 if i == 0 {
                     "1–9".to_owned()
                 } else {
-                    format!("Nível {i}")
+                    format!("{} {i}", t("Nível"))
                 }
             );
             let name_font = FontId::new(
@@ -521,7 +534,7 @@ impl Brain {
                     if compact { 16. } else { 19. },
                     meta.as_str(),
                     FontId::proportional(if compact { 11. } else { 12. }),
-                    MUTED,
+                    muted(),
                 ),
                 (
                     if compact { 30. } else { 34. },
@@ -559,9 +572,13 @@ impl Brain {
             p.text(
                 rect.left_bottom() + vec2(0., -5.),
                 Align2::LEFT_BOTTOM,
-                "→  Percurso da tarefa        ○  Agente disponível",
+                format!(
+                    "→  {}        ○  {}",
+                    t("Percurso da tarefa"),
+                    t("Agente disponível")
+                ),
                 FontId::proportional(13.),
-                ACCENT,
+                accent(),
             );
         }
     }

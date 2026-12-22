@@ -1,5 +1,8 @@
-use crate::{ACCENT, GREEN, MUTED};
-use eframe::egui::{self, Color32, RichText};
+use crate::{
+    i18n::t,
+    theme::{accent, green, muted},
+};
+use eframe::egui::{self, RichText};
 use neural::{
     cli::PROVIDERS,
     engine::{Result, now},
@@ -57,7 +60,7 @@ impl Editor {
             } else {
                 row.url.clear();
                 row.args = serde_json::from_str(&self.args)
-                    .map_err(|_| "Os argumentos devem ser uma lista JSON de textos.")?;
+                    .map_err(|_| t("Os argumentos devem ser uma lista JSON de textos."))?;
             }
         }
         Ok(row)
@@ -65,12 +68,12 @@ impl Editor {
     fn draw(&mut self, ui: &mut egui::Ui) {
         let row = &mut self.entry;
         ui.strong(if self.fixed {
-            "Editar servidor"
+            t("Editar servidor")
         } else {
-            "Adicionar servidor"
+            t("Adicionar servidor")
         });
         if row.source.is_empty() {
-            ui.label("Nome");
+            ui.label(t("Nome"));
             ui.add_enabled(
                 !self.fixed,
                 egui::TextEdit::singleline(&mut row.name).desired_width(f32::INFINITY),
@@ -83,22 +86,28 @@ impl Editor {
                 ui.label("URL");
                 ui.add(egui::TextEdit::singleline(&mut row.url).desired_width(f32::INFINITY));
             } else {
-                ui.label("Executável");
+                ui.label(t("Executável"));
                 ui.add(egui::TextEdit::singleline(&mut row.command).desired_width(f32::INFINITY));
-                ui.label("Argumentos em JSON");
+                ui.label(t("Argumentos em JSON"));
                 ui.add(
                     egui::TextEdit::multiline(&mut self.args)
                         .desired_rows(2)
                         .desired_width(f32::INFINITY),
                 );
-                ui.weak("Os argumentos ficam em texto simples. Evite credenciais.");
+                ui.colored_label(
+                    muted(),
+                    t("Os argumentos ficam em texto simples. Evite credenciais."),
+                );
             }
         } else {
-            ui.colored_label(ACCENT, row.title());
+            ui.colored_label(accent(), row.title());
             ui.label(format!("{} · {}", row.transport, row.source));
-            ui.weak("Revise a origem antes de autorizar. Alterações suspendem o vínculo.");
+            ui.colored_label(
+                muted(),
+                t("Revise a origem antes de autorizar. Alterações suspendem o vínculo."),
+            );
         }
-        ui.label("Disponível para");
+        ui.label(t("Disponível para"));
         ui.horizontal_wrapped(|ui| {
             for (key, name) in PROVIDERS {
                 let mut checked = row.providers.iter().any(|p| p == key);
@@ -110,13 +119,16 @@ impl Editor {
                 }
             }
         });
-        ui.label("Aprovação automática");
+        ui.label(t("Aprovação automática"));
         ui.add(
             egui::TextEdit::singleline(&mut self.tools)
                 .desired_width(f32::INFINITY)
-                .hint_text("Ferramentas separadas por vírgulas"),
+                .hint_text(crate::theme::hint(t("Ferramentas separadas por vírgulas"))),
         );
-        ui.weak("Deixe em branco para seguir as permissões da CLI.");
+        ui.colored_label(
+            muted(),
+            t("Deixe em branco para seguir as permissões da CLI."),
+        );
     }
 }
 struct Health {
@@ -182,20 +194,20 @@ impl Terminal {
     }
     fn servers(&mut self, ui: &mut egui::Ui, home: &Path, project: &Path, db: &Store) {
         if !self.error.is_empty() {
-            ui.colored_label(Color32::LIGHT_RED, &self.error);
+            ui.colored_label(crate::theme::red(), &self.error);
         }
         if let Some(editor) = &mut self.editor {
             editor.draw(ui);
             let mut save = false;
             let mut cancel = false;
             ui.horizontal(|ui| {
-                save = ui.button("Salvar").clicked();
-                cancel = ui.button("Cancelar").clicked();
+                save = ui.button(t("Salvar")).clicked();
+                cancel = ui.button(t("Cancelar")).clicked();
             });
             if save {
                 match editor.value() {
                     Ok(row) if !editor.fixed && self.rows.iter().any(|r| r.name == row.name) => {
-                        self.error = "Já existe um servidor com esse nome.".into()
+                        self.error = t("Já existe um servidor com esse nome.").into()
                     }
                     Ok(row) => self.save(home, project, db, row, false),
                     Err(e) => self.error = e.to_string(),
@@ -207,7 +219,7 @@ impl Terminal {
             return;
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.button("+ Novo").clicked() {
+            if ui.button(t("+ Novo")).clicked() {
                 self.editor = Some(Editor::new(Entry::default(), false));
             }
             if ui.button("Figma Desktop").clicked() {
@@ -231,51 +243,54 @@ impl Terminal {
             }
         });
         ui.add_space(6.);
-        ui.strong("Neste projeto");
+        ui.strong(t("Neste projeto"));
         if self.rows.is_empty() {
-            ui.weak("Nenhum servidor vinculado.");
+            ui.colored_label(muted(), t("Nenhum servidor vinculado."));
         }
         for row in self.rows.clone() {
             ui.push_id(&row.name,|ui|{
                 ui.separator();
                 ui.strong(row.title());
                 let valid=row.resolve(&self.catalog).is_ok();
-                if !valid{ui.colored_label(Color32::LIGHT_RED,"Vínculo suspenso. Revise a origem.");}
-                else if row.providers.is_empty(){ui.weak("Nenhuma IA selecionada");}
-                else{ui.colored_label(ACCENT,row.providers.iter().map(|s|label(s)).collect::<Vec<_>>().join("  ·  "));}
+                if !valid{ui.colored_label(crate::theme::red(),t("Vínculo suspenso. Revise a origem."));}
+                else if row.providers.is_empty(){ui.colored_label(muted(), t("Nenhuma IA selecionada"));}
+                else{ui.colored_label(accent(),row.providers.iter().map(|s|label(s)).collect::<Vec<_>>().join("  ·  "));}
                 for (p,connected) in mcp::activity(project,&row.name){
-                    ui.colored_label(if connected{GREEN}else{MUTED},format!("{} · {}",label(&p),if connected{"MCP conectado"}else{"Sessão configurada"}));
+                    ui.colored_label(if connected{green()}else{muted()},format!("{} · {}",label(&p),if connected{t("MCP conectado")}else{t("Sessão configurada")}));
                 }
                 if let Some(h)=self.health.get(&row.name){
                     let time=stamp(h.at);
                     if let Some(tools)=&h.tools{
-                        ui.colored_label(GREEN,format!("Teste OK · {time} · {} ferramentas",tools.len()));
-                        ui.collapsing("Ferramentas",|ui|for t in tools{ui.monospace(t);});
-                    }else{ui.colored_label(Color32::LIGHT_RED,format!("Teste falhou · {time}"));}
+                        ui.colored_label(green(),format!("{} · {time} · {} {}",t("Teste OK"),tools.len(),t("ferramentas")));
+                        ui.collapsing(t("Ferramentas"),|ui|for tool in tools{ui.monospace(tool);});
+                    }else{ui.colored_label(crate::theme::red(),format!("{} · {time}",t("Teste falhou")));}
                 }
                 if self.confirm.as_ref()==Some(&row.name){
-                    ui.label("Remover o vínculo deste projeto?");
+                    ui.label(t("Remover o vínculo deste projeto?"));
                     ui.horizontal(|ui|{
-                        if ui.button("Remover").clicked(){self.save(home,project,db,row.clone(),true);}
-                        if ui.button("Cancelar").clicked(){self.confirm=None;}
+                        if ui.button(t("Remover")).clicked(){self.save(home,project,db,row.clone(),true);}
+                        if ui.button(t("Cancelar")).clicked(){self.confirm=None;}
                     });
                 }else{
                     ui.horizontal_wrapped(|ui|{
                         if self.pending.as_ref().is_some_and(|(r,_)|r==&row){ui.spinner();}
-                        if ui.add_enabled(valid&&self.pending.is_none(),egui::Button::new("Testar")).on_hover_text("Inicia o servidor e consulta as ferramentas, mesmo sem IA selecionada.").clicked(){self.test(row.clone(),project);}
-                        if ui.add_enabled(valid,egui::Button::new("Editar")).clicked(){self.editor=Some(Editor::new(row.clone(),true));}
-                        if ui.button("Excluir").clicked(){self.confirm=Some(row.name.clone());}
+                        if ui.add_enabled(valid&&self.pending.is_none(),egui::Button::new(t("Testar"))).on_hover_text(t("Inicia o servidor e consulta as ferramentas, mesmo sem IA selecionada.")).clicked(){self.test(row.clone(),project);}
+                        if ui.add_enabled(valid,egui::Button::new(t("Editar"))).clicked(){self.editor=Some(Editor::new(row.clone(),true));}
+                        if ui.button(t("Excluir")).clicked(){self.confirm=Some(row.name.clone());}
                     });
                 }
             });
         }
         ui.add_space(14.);
-        ui.strong("Detectados");
+        ui.strong(t("Detectados"));
         for warning in &self.catalog.errors {
-            ui.colored_label(Color32::LIGHT_RED, format!("Falha na leitura de {warning}"));
+            ui.colored_label(
+                crate::theme::red(),
+                format!("{} {warning}", t("Falha na leitura de")),
+            );
         }
         if self.catalog.entries.is_empty() {
-            ui.weak("Nenhuma configuração encontrada.");
+            ui.colored_label(muted(), t("Nenhuma configuração encontrada."));
         }
         for entry in self.catalog.entries.values() {
             let saved = self.rows.iter().find(|r| r.source == entry.source);
@@ -287,14 +302,14 @@ impl Terminal {
             ui.separator();
             ui.label(&entry.label);
             ui.horizontal_wrapped(|ui| {
-                ui.weak(format!("{} · {}", entry.origin, entry.transport));
+                ui.colored_label(muted(), format!("{} · {}", entry.origin, entry.transport));
                 if !self.catalog.supported(entry) {
-                    ui.weak("Somente inventário");
+                    ui.colored_label(muted(), t("Somente inventário"));
                 } else if ui
                     .button(if saved.is_some() {
-                        "Revisar"
+                        t("Revisar")
                     } else {
-                        "Vincular"
+                        t("Vincular")
                     })
                     .clicked()
                 {
@@ -323,11 +338,14 @@ impl Terminal {
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(8.);
             ui.horizontal(|ui| {
-                ui.heading("Terminal e MCP");
-                ui.weak(project.file_name().unwrap_or_default().to_string_lossy());
+                ui.heading(t("Terminal e MCP"));
+                ui.colored_label(
+                    muted(),
+                    project.file_name().unwrap_or_default().to_string_lossy(),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    close = ui.button("Voltar").clicked();
-                    if ui.button("Atualizar").clicked() {
+                    close = ui.button(t("Voltar")).clicked();
+                    if ui.button(t("Atualizar")).clicked() {
                         self.load(home, project, db);
                     }
                 });
@@ -343,12 +361,15 @@ impl Terminal {
                 });
             ui.add_space(8.);
             ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut self.filter, String::new(), "Todas");
+                ui.selectable_value(&mut self.filter, String::new(), t("Todas"));
                 for (k, name) in PROVIDERS {
                     ui.selectable_value(&mut self.filter, k.into(), name);
                 }
             });
-            ui.weak("Últimas 500 ações reportadas pelas CLIs do projeto");
+            ui.colored_label(
+                muted(),
+                t("Últimas 500 ações reportadas pelas CLIs do projeto"),
+            );
             ui.separator();
             egui::ScrollArea::vertical()
                 .stick_to_bottom(true)
@@ -361,9 +382,9 @@ impl Terminal {
                     {
                         any = true;
                         ui.horizontal_wrapped(|ui| {
-                            ui.weak(stamp(e["ts"].as_f64().unwrap_or_default()));
+                            ui.colored_label(muted(), stamp(e["ts"].as_f64().unwrap_or_default()));
                             ui.colored_label(
-                                ACCENT,
+                                accent(),
                                 label(e["warrior"].as_str().unwrap_or_default()),
                             );
                             ui.strong(e["tool"].as_str().unwrap_or_default());
@@ -378,7 +399,7 @@ impl Terminal {
                     }
                     if !any {
                         ui.add_space(20.);
-                        ui.weak("Nenhuma ação para exibir.");
+                        ui.colored_label(muted(), t("Nenhuma ação para exibir."));
                     }
                 });
         });

@@ -1,4 +1,7 @@
-use crate::{ACCENT, GREEN, MUTED};
+use crate::{
+    i18n::t,
+    theme::{accent, green, muted},
+};
 use eframe::egui::{self, Color32, RichText};
 use neural::{
     cli::PROVIDERS,
@@ -44,7 +47,7 @@ impl Drop for Balances {
 fn duration(seconds: f64) -> String {
     let m = (seconds / 60.).ceil() as u64;
     match m {
-        0 => "agora".into(),
+        0 => t("agora").into(),
         1..60 => format!("{m}m"),
         60..1440 => format!("{}h {:02}m", m / 60, m % 60),
         _ => format!("{}d {}h", m / 1440, m / 60 % 24),
@@ -53,10 +56,10 @@ fn duration(seconds: f64) -> String {
 fn period(m: Option<u32>) -> String {
     match m {
         Some(300) => "5h".into(),
-        Some(10080) => "Semanal".into(),
-        Some(1440) => "Diário".into(),
+        Some(10080) => t("Semanal").into(),
+        Some(1440) => t("Diário").into(),
         Some(v) => format!("{v}min"),
-        None => "Plano".into(),
+        None => t("Plano").into(),
     }
 }
 fn clock(t: f64) -> String {
@@ -69,15 +72,15 @@ fn clock(t: f64) -> String {
         .unwrap_or_default()
 }
 fn badge(s: State, active: u32) -> (&'static str, Color32, &'static str) {
-    let warn = Color32::from_rgb(245, 188, 85);
+    let warn = crate::theme::warn();
     match s {
-        State::Priority => ("↑", ACCENT, "Prioridade para tarefas de nível inicial"),
-        State::Available => ("✓", GREEN, "Disponível para o nível solicitado"),
-        State::Preserve if active > 0 => ("↓", warn, "Redistribuindo tarefas em execução"),
-        State::Preserve => ("↓", warn, "Preservando saldo até a renovação"),
-        State::Paused => ("Ⅱ", warn, "Pausa após limite da CLI"),
-        State::Empty => ("×", warn, "Saldo esgotado"),
-        State::Unknown => ("?", MUTED, "Sem saldo recente para orientar a rota"),
+        State::Priority => ("↑", accent(), t("Prioridade para tarefas de nível inicial")),
+        State::Available => ("✓", green(), t("Disponível para o nível solicitado")),
+        State::Preserve if active > 0 => ("↓", warn, t("Redistribuindo tarefas em execução")),
+        State::Preserve => ("↓", warn, t("Preservando saldo até a renovação")),
+        State::Paused => ("Ⅱ", warn, t("Pausa após limite da CLI")),
+        State::Empty => ("×", warn, t("Saldo esgotado")),
+        State::Unknown => ("?", muted(), t("Sem saldo recente para orientar a rota")),
     }
 }
 impl Balances {
@@ -147,7 +150,10 @@ impl Balances {
                 ui.style_mut()
                     .text_styles
                     .insert(egui::TextStyle::Small, egui::FontId::proportional(12.));
-                if ui.button("Saldos dos planos   ›").clicked() {
+                if ui
+                    .button(format!("{}   ›", t("Saldos dos planos")))
+                    .clicked()
+                {
                     self.open = true;
                 }
                 for ((name, label), reader) in PROVIDERS.into_iter().zip(&self.readers) {
@@ -176,9 +182,9 @@ impl Balances {
                                         ));
                                     } else {
                                         ui.small(if reader.pending.is_some() {
-                                            "Consultando"
+                                            t("Consultando")
                                         } else {
-                                            "Sem leitura atual"
+                                            t("Sem leitura atual")
                                         });
                                     }
                                 },
@@ -189,9 +195,9 @@ impl Balances {
                         egui::ProgressBar::new(cap.map_or(0., |c| c.left as f32 / 100.))
                             .desired_height(3.)
                             .fill(if cap.is_some_and(|c| c.margin < 0.) {
-                                Color32::from_rgb(245, 188, 85)
+                                crate::theme::warn()
                             } else {
-                                ACCENT
+                                accent()
                             }),
                     );
                     if response
@@ -218,7 +224,7 @@ impl Balances {
         }
         let preview = engine.preview(at);
         let mut open = self.open;
-        egui::Window::new("Saldos dos planos")
+        egui::Window::new(t("Saldos dos planos"))
             .open(&mut open)
             .collapsible(false)
             .default_size([530., 515.])
@@ -233,9 +239,9 @@ impl Balances {
             .insert(egui::TextStyle::Small, egui::FontId::proportional(12.));
         ui.spacing_mut().item_spacing.y = 5.;
         ui.horizontal(|ui| {
-            ui.label("Saldo disponível · horários locais");
+            ui.label(t("Saldo disponível · horários locais"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Atualizar").clicked() {
+                if ui.button(t("Atualizar")).clicked() {
                     for r in &mut self.readers {
                         r.next = 0.;
                     }
@@ -268,26 +274,33 @@ impl Balances {
                         .find(|(n, _)| key == *n)
                         .map_or("—", |p| p.1)
                 })
-                .unwrap_or("Pausa");
+                .unwrap_or(t("Pausa"));
             let mut detail = format!(
-                "Níveis {}–{} → {route}   ·   {} em execução",
+                "{} {}–{} → {route}   ·   {} {}",
+                t("Níveis"),
                 i * 3 + 1,
                 i * 3 + 3,
-                tier.active
+                tier.active,
+                t("em execução")
             );
             if tier.paused_until > at {
                 detail.push_str(&format!(
-                    "   ·   pausa por {}",
+                    "   ·   {} {}",
+                    t("pausa por"),
                     duration(tier.paused_until - at)
                 ));
             } else if let Some(c) = tier.capacity {
-                detail.push_str(&format!("   ·   margem {:+.1} p.p.", c.margin));
+                detail.push_str(&format!("   ·   {} {:+.1} p.p.", t("margem"), c.margin));
             }
-            ui.small(detail).on_hover_text("Saldo restante menos a reserva para chegar à renovação. A rota automática também considera tarefas em execução.");
+            ui.small(detail).on_hover_text(t("Saldo restante menos a reserva para chegar à renovação. A rota automática também considera tarefas em execução."));
+            if tier.paused_until > at && ui.button(t("Retirar pausa")).clicked() {
+                // The route follows memory. A failed write only brings the pause back after a restart.
+                let _ = engine.pause_until(i, 0.);
+            }
             if reader.failed {
                 ui.colored_label(
-                    Color32::LIGHT_RED,
-                    "Consulta indisponível. Nova tentativa automática.",
+                    crate::theme::red(),
+                    t("Consulta indisponível. Nova tentativa automática."),
                 );
             }
             for (ts, w) in self.book.lock().unwrap().rows(name) {
@@ -295,35 +308,37 @@ impl Balances {
                 let stale = at - ts >= if name == "claude" { 900. } else { 150. };
                 let mut row = format!("{}  {}", w.group, period(w.minutes));
                 if expired {
-                    row.push_str("   ·   aguardando renovação");
+                    row.push_str(&format!("   ·   {}", t("aguardando renovação")));
                 } else {
                     if let Some(left) = w.left {
                         row.push_str(&format!("   ·   {left:.1}%"));
                     } else {
-                        row.push_str("   ·   sem percentual");
+                        row.push_str(&format!("   ·   {}", t("sem percentual")));
                     }
                     if let Some(r) = w.reset {
                         row.push_str(&format!("   ·   {}  ({})", duration(r - at), clock(r)));
                     }
                 }
                 if stale {
-                    row.push_str("   ·   desatualizado");
+                    row.push_str(&format!("   ·   {}", t("desatualizado")));
                 }
                 ui.label(RichText::new(row.trim()).color(if stale || expired {
-                    MUTED
+                    muted()
                 } else {
-                    Color32::WHITE
+                    crate::theme::text()
                 }))
-                .on_hover_text(format!("Leitura de {}", clock(ts)));
+                .on_hover_text(format!("{} {}", t("Leitura de"), clock(ts)));
             }
             if let Some(stats) = &self.stats {
                 let (tokens, calls, verified) = stats.get(name).copied().unwrap_or_default();
                 ui.small(format!(
-                    "Neural em 24h   ·   {} tokens   ·   {verified}/{calls} chamadas verificadas",
-                    tokens.map_or("—".into(), |t| t.to_string())
+                    "{}   ·   {} tokens   ·   {verified}/{calls} {}",
+                    t("Neural em 24h"),
+                    tokens.map_or("—".into(), |n| n.to_string()),
+                    t("chamadas verificadas")
                 ));
             } else {
-                ui.small("Histórico indisponível");
+                ui.small(t("Histórico indisponível"));
             }
             ui.add_space(6.);
         }

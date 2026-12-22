@@ -1,5 +1,8 @@
-use crate::{ACCENT, GREEN, MUTED};
-use eframe::egui::{self, Color32, RichText};
+use crate::{
+    i18n::t,
+    theme::{accent, green, muted},
+};
+use eframe::egui::{self, RichText};
 use neural::{
     engine::Result,
     review::{Revision, Shadow},
@@ -34,7 +37,7 @@ impl ReviewPanel {
     pub fn open(event: &Value, root: PathBuf, profile: PathBuf) -> Result<Self> {
         let revision: Revision = serde_json::from_value(event.clone())?;
         if revision.files.is_empty() {
-            return Err("Não há arquivos alterados".into());
+            return Err(t("Não há arquivos alterados").into());
         }
         let mut panel = Self {
             run: event["run"].as_str().ok_or("Execução ausente")?.into(),
@@ -93,7 +96,7 @@ impl ReviewPanel {
                 Ok(Ok(Response::Diff(text))) => self.diff = text,
                 Ok(Ok(Response::Event(event))) => events.push(event),
                 Ok(Err(e)) => self.error = e.to_string(),
-                Err(_) => self.error = "A revisão foi interrompida.".into(),
+                Err(_) => self.error = t("A revisão foi interrompida.").into(),
             }
         }
     }
@@ -110,22 +113,22 @@ impl ReviewPanel {
         let idle = !self.busy() && !running;
         egui::SidePanel::right("review").default_width(430.).width_range(300.0..=780.0).show(ctx,|ui|{
             ui.horizontal(|ui|{
-                ui.heading("Revisão");
+                ui.heading(t("Revisão"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                    close=ui.add_enabled(!self.busy(),egui::Button::new("Fechar").frame(false)).clicked();
+                    close=ui.add_enabled(!self.busy(),egui::Button::new(t("Fechar")).frame(false)).clicked();
                     if self.busy(){ui.spinner();}
                 });
             });
             ui.separator();
             let files=&self.revision.files;
-            ui.colored_label(MUTED,format!("Arquivos alterados ({})",files.len()));
+            ui.colored_label(muted(),format!("{} ({})",t("Arquivos alterados"),files.len()));
             let mut picked=None;
             egui::ScrollArea::vertical().id_salt("files").max_height(170.).show_rows(ui,24.,files.len(),|ui,range|{
                 for i in range{
                     let file=&files[i];
-                    let stats=match (file.add,file.del){(Some(a),Some(d))=>format!("+{a}  −{d}"),_=>"Binário".into()};
+                    let stats=match (file.add,file.del){(Some(a),Some(d))=>format!("+{a}  −{d}"),_=>t("Binário").into()};
                     ui.horizontal(|ui|{
-                        ui.label(RichText::new(stats).monospace().color(MUTED));
+                        ui.label(RichText::new(stats).monospace().color(muted()));
                         if ui.add_enabled(!self.busy(),egui::SelectableLabel::new(i==self.selected,&file.path)).on_hover_text(&file.path).clicked(){picked=Some(i);}
                     });
                 }
@@ -135,22 +138,22 @@ impl ReviewPanel {
                 self.start(Operation::Show);
             }
             ui.separator();
-            if !self.error.is_empty(){ui.colored_label(Color32::LIGHT_RED,&self.error);}
+            if !self.error.is_empty(){ui.colored_label(crate::theme::red(),&self.error);}
             if let Some(event)=done{
                 let count=|key:&str|event[key].as_array().map_or(0,Vec::len);
-                ui.colored_label(ACCENT,format!("Restaurados: {}   Preservados: {}",count("restored"),count("kept")));
+                ui.colored_label(accent(),format!("{}: {}   {}: {}",t("Restaurados"),count("restored"),t("Preservados"),count("kept")));
                 for path in event["kept"].as_array().into_iter().flatten(){ui.label(path.as_str().unwrap_or(""));}
-                for err in event["errors"].as_array().into_iter().flatten(){ui.colored_label(Color32::LIGHT_RED,err.as_str().unwrap_or(""));}
+                for err in event["errors"].as_array().into_iter().flatten(){ui.colored_label(crate::theme::red(),err.as_str().unwrap_or(""));}
             }else if self.confirm{
-                ui.label("Desfazer todos os arquivos desta execução? Arquivos editados depois serão preservados.");
+                ui.label(t("Desfazer todos os arquivos desta execução? Arquivos editados depois serão preservados."));
                 ui.horizontal(|ui|{
-                    if ui.add_enabled(idle,egui::Button::new("Confirmar desfazer")).clicked(){self.start(Operation::Undo);}
-                    if ui.button("Cancelar").clicked(){self.confirm=false;}
+                    if ui.add_enabled(idle,egui::Button::new(t("Confirmar desfazer"))).clicked(){self.start(Operation::Undo);}
+                    if ui.button(t("Cancelar")).clicked(){self.confirm=false;}
                 });
             }else{
                 ui.horizontal(|ui|{
-                    if ui.add_enabled(idle&&!reviewed,egui::Button::new(if reviewed{"Mantidas"}else{"Manter alterações"})).clicked(){self.start(Operation::Keep);}
-                    if ui.add_enabled(idle,egui::Button::new("Desfazer…")).clicked(){self.confirm=true;}
+                    if ui.add_enabled(idle&&!reviewed,egui::Button::new(if reviewed{t("Mantidas")}else{t("Manter alterações")})).clicked(){self.start(Operation::Keep);}
+                    if ui.add_enabled(idle,egui::Button::new(t("Desfazer…"))).clicked(){self.confirm=true;}
                 });
             }
             ui.separator();
@@ -158,7 +161,7 @@ impl ReviewPanel {
             let lines:Vec<_>=self.diff.lines().collect();
             egui::ScrollArea::both().id_salt((&self.run,self.selected)).auto_shrink([false,false]).show_rows(ui,16.,lines.len(),|ui,range|{
                 for line in &lines[range]{
-                    let color=if line.starts_with('+'){GREEN}else if line.starts_with('-'){Color32::LIGHT_RED}else if line.starts_with("@@"){ACCENT}else{MUTED};
+                    let color=if line.starts_with('+'){green()}else if line.starts_with('-'){crate::theme::red()}else if line.starts_with("@@"){accent()}else{muted()};
                     ui.add(egui::Label::new(RichText::new(*line).monospace().size(13.).color(color)).extend().selectable(true));
                 }
             });

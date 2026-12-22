@@ -1,0 +1,280 @@
++   Nova conversa	+   New conversation	+   Nueva conversación
++ Novo	+ New	+ Nuevo
+A CLI executa qualquer comando sem perguntar. Use apenas em pastas descartáveis.	The CLI runs any command without asking. Use only in disposable folders.	La CLI ejecuta cualquier comando sin preguntar. Úsalo solo en carpetas desechables.
+A CLI decide quais comandos pode executar.	The CLI decides which commands it may run.	La CLI decide qué comandos puede ejecutar.
+A operação foi interrompida.	The operation was interrupted.	La operación se interrumpió.
+A revisão foi interrompida.	The review was interrupted.	La revisión se interrumpió.
+Abrir conversa	Open conversation	Abrir conversación
+Abrir pasta no Windows	Open folder in Windows	Abrir carpeta en Windows
+Adicionar servidor	Add server	Añadir servidor
+Agente	Agent	Agente
+Agentes	Agents	Agentes
+Agente disponível	Available agent	Agente disponible
+Agentes e modelos (avançado)	Agents and models (advanced)	Agentes y modelos (avanzado)
+Aguardando	Waiting	En espera
+Aguardando a integração de outra parte	Waiting for another part to be merged	Esperando la integración de otra parte
+Aguardando a pasta ficar livre	Waiting for the folder to be free	Esperando a que la carpeta quede libre
+Aguardando uma vaga	Waiting for a free slot	Esperando un lugar libre
+aguardando renovação	waiting for renewal	esperando renovación
+Ajuda	Help	Ayuda
+Alto	High	Alto
+Anexar	Attach	Adjuntar
+Anexar arquivos…	Attach files…	Adjuntar archivos…
+Anexos	Attachments	Adjuntos
+Aprovação automática	Automatic approval	Aprobación automática
+Argumentos em JSON	Arguments as JSON	Argumentos en JSON
+Arquivo	File	Archivo
+arquivos	files	archivos
+Arquivos alterados	Changed files	Archivos modificados
+Arraste para girar · Role para ampliar	Drag to rotate · Scroll to zoom	Arrastra para girar · Desplaza para ampliar
+As skills ligadas entram no pedido das três IAs e custam tokens em cada chamada.	Enabled skills are added to requests for all three AIs and cost tokens on every call.	Las skills activas se añaden a los pedidos de las tres IA y cuestan tokens en cada llamada.
+Atalhos	Shortcuts	Atajos
+Atualizar	Refresh	Actualizar
+Automático	Automatic	Automático
+Automático com proteção	Automatic with protection	Automático con protección
+Ações anteriores	Earlier actions	Acciones anteriores
+agora	now	ahora
+Baixo	Low	Bajo
+Binário	Binary	Binario
+Boas-vindas ao Neural	Welcome to Neural	Te damos la bienvenida a Neural
+Brain	Brain	Brain
+Buscar conversas	Search conversations	Buscar conversaciones
+Buscar…	Search…	Buscar…
+CLI ausente	CLI not found	CLI no encontrada
+Cada etapa recebe o resultado da anterior. level vai de 1 a 9 ou "auto". levels roda várias IAs em paralelo. role é a instrução da etapa.	Each step receives the previous result. level goes from 1 to 9 or "auto". levels runs several AIs in parallel. role is the instruction for the step.	Cada etapa recibe el resultado de la anterior. level va de 1 a 9 o "auto". levels ejecuta varias IA en paralelo. role es la instrucción de la etapa.
+Cancelado	Cancelled	Cancelado
+Cancelar	Cancel	Cancelar
+Catálogo	Catalog	Catálogo
+Centralizar	Center	Centrar
+Chamadas	Calls	Llamadas
+chamadas verificadas	verified calls	llamadas verificadas
+Claro	Light	Claro
+Colar	Paste	Pegar
+Colar imagem	Paste image	Pegar imagen
+Comando de instalação copiado. Revise antes de executar.	Install command copied. Review it before running.	Comando de instalación copiado. Revísalo antes de ejecutarlo.
+Comando de verificação	Verification command	Comando de verificación
+Comandos e conversas	Commands and conversations	Comandos y conversaciones
+Como instalar	How to install	Cómo instalar
+Concluídas	Completed	Completadas
+Concluído	Completed	Completado
+Conectado	Connected	Conectado
+Conectar	Connect	Conectar
+Conecte suas IAs e escolha a pasta do projeto.	Connect your AIs and choose the project folder.	Conecta tus IA y elige la carpeta del proyecto.
+Conexões	Connections	Conexiones
+Configurações	Settings	Configuración
+Confirmar desfazer	Confirm undo	Confirmar deshacer
+Conflitos	Conflicts	Conflictos
+Consulta indisponível. Nova tentativa automática.	Balance unavailable. It will retry automatically.	Consulta no disponible. Se reintentará automáticamente.
+Consultando	Checking	Consultando
+Continua do ponto em que parou, sem repetir as partes prontas.	Continues from where it stopped, without repeating finished parts.	Continúa donde se detuvo, sin repetir las partes terminadas.
+Continuar sessão	Continue session	Continuar sesión
+Copiar	Copy	Copiar
+Cria uma pasta com o histórico, os anexos e as configurações. Conclua as tarefas em execução antes.	Creates a folder with the history, attachments and settings. Finish running tasks first.	Crea una carpeta con el historial, los adjuntos y la configuración. Termina antes las tareas en ejecución.
+Criar ou editar modelos	Create or edit models	Crear o editar modelos
+Criar projeto	Create project	Crear proyecto
+Cópia de segurança	Backup	Copia de seguridad
+Dados	Data	Datos
+Deixe em branco para seguir as permissões da CLI.	Leave empty to follow the CLI permissions.	Déjalo vacío para seguir los permisos de la CLI.
+desatualizado	outdated	desactualizado
+Desconectado	Disconnected	Desconectado
+Descreva a tarefa…	Describe the task…	Describe la tarea…
+Desfazer todos os arquivos desta execução? Arquivos editados depois serão preservados.	Undo all files from this run? Files edited later will be kept.	¿Deshacer todos los archivos de esta ejecución? Los archivos editados después se conservarán.
+Desfazer…	Undo…	Deshacer…
+Detectados	Detected	Detectados
+Disponível	Available	Disponible
+Disponível para	Available to	Disponible para
+Disponível para o nível solicitado	Available for the requested level	Disponible para el nivel solicitado
+Dividir em partes	Split into parts	Dividir en partes
+Diário	Daily	Diario
+Duração mediana	Median duration	Duración mediana
+Duração p95	p95 duration	Duración p95
+Editar	Edit	Editar
+Editar servidor	Edit server	Editar servidor
+em cache	cached	en caché
+Em execução	Running	En ejecución
+em execução	running	en ejecución
+Enviar	Send	Enviar
+Enviar pedidos simples direto ao nível 1	Send simple requests straight to level 1	Enviar pedidos simples directo al nivel 1
+Escalado	Escalated	Escalado
+Escolha um agente ou deixe o Neural distribuir a tarefa.	Choose an agent or let Neural route the task.	Elige un agente o deja que Neural distribuya la tarea.
+Escolher outra pasta…	Choose another folder…	Elegir otra carpeta…
+Escolher pasta	Choose folder	Elegir carpeta
+Escolher projeto…	Choose project…	Elegir proyecto…
+Escreva uma tarefa por linha…	Write one task per line…	Escribe una tarea por línea…
+Escuro	Dark	Oscuro
+Esforço de cada agente	Effort of each agent	Esfuerzo de cada agente
+Esta tarefa começa quando a anterior deste projeto terminar.	This task starts when the previous one in this project ends.	Esta tarea empieza cuando termine la anterior de este proyecto.
+Estatísticas	Statistics	Estadísticas
+Estimativa se a primeira tentativa resolver.	Estimate if the first attempt succeeds.	Estimación si el primer intento lo resuelve.
+Etapa dispensada pela verificação	Step skipped by verification	Etapa omitida por la verificación
+Excluir	Delete	Eliminar
+Executável	Executable	Ejecutable
+Execução	Execution	Ejecución
+Execução atual	Current run	Ejecución actual
+Execução ausente	Missing run	Falta la ejecución
+Execuções	Runs	Ejecuciones
+Execuções verificadas	Verified runs	Ejecuciones verificadas
+Exibir	View	Ver
+Exportar…	Export…	Exportar…
+Falha	Failed	Error
+Falha na leitura de	Could not read	No se pudo leer
+Falha nos testes	Tests failed	Fallaron las pruebas
+Falhou na verificação	Verification failed	Falló la verificación
+Fechar	Close	Cerrar
+Fechar ou voltar	Close or go back	Cerrar o volver
+Ferramentas	Tools	Herramientas
+ferramentas	tools	herramientas
+Ferramentas separadas por vírgulas	Tools separated by commas	Herramientas separadas por comas
+Geral	General	General
+Histórico da versão anterior	History from the previous version	Historial de la versión anterior
+Histórico indisponível	History unavailable	Historial no disponible
+IA	AI	IA
+IA sem saldo no nível	AI without quota at level	IA sin saldo en el nivel
+Idioma	Language	Idioma
+Igual ao Windows	Same as Windows	Igual que Windows
+Inicia o servidor e consulta as ferramentas, mesmo sem IA selecionada.	Starts the server and lists its tools, even when no AI is selected.	Inicia el servidor y consulta sus herramientas, incluso sin una IA seleccionada.
+Instalada	Installed	Instalada
+Instaladas	Installed	Instaladas
+Instalar	Install	Instalar
+Instalar de um endereço do GitHub	Install from a GitHub address	Instalar desde una dirección de GitHub
+Integração da parte	Merge of part	Integración de la parte
+Interrompido	Interrupted	Interrumpido
+Já existe um servidor com esse nome.	A server with this name already exists.	Ya existe un servidor con ese nombre.
+Leitura de	Read at	Leído el
+Limite de caracteres por tentativa (0 desliga)	Character limit per attempt (0 turns it off)	Límite de caracteres por intento (0 lo desactiva)
+Lista	List	Lista
+Login necessário	Sign-in required	Inicio de sesión necesario
+MCP conectado	MCP connected	MCP conectado
+Manter alterações	Keep changes	Conservar cambios
+Mantidas	Kept	Conservados
+margem	margin	margen
+Modelo padrão	Default model	Modelo predeterminado
+Modelos	Models	Modelos
+Máximo	Maximum	Máximo
+Máximo de partes por plano	Maximum parts per plan	Máximo de partes por plan
+Médio	Medium	Medio
+Na fila	Queued	En cola
+Nenhum servidor vinculado.	No linked server.	Ningún servidor vinculado.
+Nenhuma IA selecionada	No AI selected	Ninguna IA seleccionada
+Nenhuma ação para exibir.	No actions to show.	No hay acciones para mostrar.
+Nenhuma configuração encontrada.	No configuration found.	No se encontró ninguna configuración.
+Nenhuma execução neste projeto	No runs in this project	Ninguna ejecución en este proyecto
+Nenhuma pasta escolhida ainda.	No folder chosen yet.	Aún no hay carpeta elegida.
+Neste projeto	In this project	En este proyecto
+Neural em 24h	Neural in 24h	Neural en 24 h
+Nome	Name	Nombre
+Nova conversa	New conversation	Nueva conversación
+Não há arquivos alterados	No changed files	No hay archivos modificados
+Não há imagem na área de transferência.	There is no image on the clipboard.	No hay ninguna imagen en el portapapeles.
+Não instalado	Not installed	No instalado
+Níveis	Levels	Niveles
+Nível	Level	Nivel
+O orquestrador divide a tarefa e as partes rodam em paralelo.	The orchestrator splits the task and the parts run in parallel.	El orquestador divide la tarea y las partes se ejecutan en paralelo.
+O orquestrador dá uma nota de 1 a 9 para a tarefa. Se um agente não resolver, a tarefa sobe para o próximo com o motivo da falha.	The orchestrator rates the task from 1 to 9. If an agent cannot solve it, the next one receives the task and the reason.	El orquestador puntúa la tarea del 1 al 9. Si un agente no la resuelve, pasa al siguiente con el motivo del fallo.
+O perfil do Neural não está disponível.	The Neural profile is not available.	El perfil de Neural no está disponible.
+O Neural já está aberto com este perfil	Neural is already open with this profile	Neural ya está abierto con este perfil
+Orquestrador	Orchestrator	Orquestador
+Os agentes leem o projeto e não alteram arquivos.	Agents read the project and do not change files.	Los agentes leen el proyecto y no modifican archivos.
+Os agentes poderão alterar arquivos do projeto.	Agents may change files in the project.	Los agentes podrán modificar archivos del proyecto.
+Os argumentos devem ser uma lista JSON de textos.	Arguments must be a JSON list of texts.	Los argumentos deben ser una lista JSON de textos.
+Os argumentos ficam em texto simples. Evite credenciais.	Arguments are stored as plain text. Avoid credentials.	Los argumentos se guardan como texto simple. Evita credenciales.
+Os argumentos que cada agente passa para a sua CLI. Para trocar o modelo de um nível, edite aqui.	The arguments each agent passes to its CLI. Edit here to change the model of a level.	Los argumentos que cada agente pasa a su CLI. Edita aquí para cambiar el modelo de un nivel.
+Para restaurar uma cópia, use neural-cli --restore CÓPIA PASTA-NOVA.	To restore a backup, use neural-cli --restore BACKUP NEW-FOLDER.	Para restaurar una copia, usa neural-cli --restore COPIA CARPETA-NUEVA.
+Parar	Stop	Detener
+Parcial	Partial	Parcial
+Parte	Part	Parte
+Pasta do projeto	Project folder	Carpeta del proyecto
+Pasta indisponível	Folder unavailable	Carpeta no disponible
+Pausa	Paused	Pausa
+Pausa após limite da CLI	Paused after the CLI limit	Pausa tras el límite de la CLI
+Pausa de uma IA sem saldo (min)	Pause for an AI without quota (min)	Pausa de una IA sin saldo (min)
+pausa por	paused for	pausa de
+Percurso da tarefa	Task route	Recorrido de la tarea
+Permissão inicial das conversas	Initial permission for conversations	Permiso inicial de las conversaciones
+Permitir edições	Allow edits	Permitir ediciones
+Planejar	Plan	Planificar
+Plano	Plan	Plan
+Precisa de você	Needs you	Te necesita
+Preservados	Kept	Conservados
+Preservando saldo até a renovação	Saving quota until renewal	Conservando saldo hasta la renovación
+Prioridade para tarefas de nível inicial	Priority for entry-level tasks	Prioridad para tareas de nivel inicial
+Projetos recentes	Recent projects	Proyectos recientes
+Recebido de	Received from	Recibido de
+Recentes	Recent	Recientes
+Recortar	Cut	Cortar
+Rede completa	Full network	Red completa
+Redistribuindo tarefas em execução	Rebalancing running tasks	Redistribuyendo tareas en ejecución
+Reduzir movimento	Reduce motion	Reducir movimiento
+Regressões detectadas	Regressions detected	Regresiones detectadas
+Remover	Remove	Quitar
+Remover anexo	Remove attachment	Quitar adjunto
+Remover apenas da lista	Remove from the list only	Quitar solo de la lista
+Remover o vínculo deste projeto?	Remove the link from this project?	¿Quitar el vínculo de este proyecto?
+Restaurados	Restored	Restaurados
+Retirar pausa	Clear pause	Quitar pausa
+Retomar	Resume	Reanudar
+Reutilizar classificações	Reuse classifications	Reutilizar clasificaciones
+Revisando	Reviewing	Revisando
+Revisar	Review	Revisar
+Revisar alterações	Review changes	Revisar cambios
+Revise a origem antes de autorizar. Alterações suspendem o vínculo.	Review the source before authorizing. Changes suspend the link.	Revisa el origen antes de autorizar. Los cambios suspenden el vínculo.
+Revisão	Review	Revisión
+Revisão indisponível.	Review unavailable.	Revisión no disponible.
+Roda no projeto antes e depois de cada tarefa. Se um teste quebrar, a tarefa sobe de nível. Use {junit} para informar onde o comando deve gravar um relatório JUnit.	Runs in the project before and after each task. If a test breaks, the task moves up a level. Use {junit} for the path where the command should write a JUnit report.	Se ejecuta en el proyecto antes y después de cada tarea. Si una prueba falla, la tarea sube de nivel. Usa {junit} para indicar dónde debe guardar el comando un informe JUnit.
+Sair	Exit	Salir
+Saldo disponível · horários locais	Available quota · local times	Saldo disponible · hora local
+Saldo esgotado	No quota left	Saldo agotado
+Saldo restante menos a reserva para chegar à renovação. A rota automática também considera tarefas em execução.	Remaining quota minus the reserve needed until renewal. Automatic routing also considers running tasks.	Saldo restante menos la reserva necesaria hasta la renovación. La ruta automática también considera las tareas en ejecución.
+Saldos dos planos	Plan balances	Saldos de los planes
+Salvar	Save	Guardar
+Salvo.	Saved.	Guardado.
+Selecionar agente	Select agent	Seleccionar agente
+Sem leitura atual	No current reading	Sin lectura actual
+Sem resposta	No response	Sin respuesta
+Sem restrições	No restrictions	Sin restricciones
+Sem saldo	No quota	Sin saldo
+Sem saldo recente para orientar a rota	No recent balance to guide the route	Sin saldo reciente para orientar la ruta
+Sem verificação	Not verified	Sin verificación
+sem percentual	no percentage	sin porcentaje
+Semanal	Weekly	Semanal
+Sessão configurada	Session configured	Sesión configurada
+Skill instalada e desligada. Ligue quando fizer sentido para o projeto.	Skill installed and turned off. Turn it on when it suits the project.	Skill instalada y desactivada. Actívala cuando convenga al proyecto.
+Skills	Skills	Skills
+Somente inventário	Inventory only	Solo inventario
+Sucesso	Success	Éxito
+Tamanho do mapa do graphify (caracteres)	graphify map size (characters)	Tamaño del mapa de graphify (caracteres)
+Tarefas ao mesmo tempo	Tasks at the same time	Tareas simultáneas
+Tarefas por nível	Tasks by level	Tareas por nivel
+Tema	Theme	Tema
+Tempo máximo da classificação (s)	Classification time limit (s)	Tiempo máximo de la clasificación (s)
+Tempo máximo por agente (s)	Time limit per agent (s)	Tiempo máximo por agente (s)
+Tempo médio	Average time	Tiempo medio
+Tentativa	Attempt	Intento
+Tentativas por execução	Attempts per run	Intentos por ejecución
+Terminal e MCP	Terminal and MCP	Terminal y MCP
+Testar	Test	Probar
+Teste OK	Test OK	Prueba OK
+Teste falhou	Test failed	Prueba fallida
+Testes passaram	Tests passed	Pruebas superadas
+Tirar da fila	Remove from queue	Quitar de la cola
+Todas	All	Todas
+Tokens	Tokens	Tokens
+Tokens do orquestrador	Orchestrator tokens	Tokens del orquestador
+Tokens economizados	Tokens saved	Tokens ahorrados
+Tokens em cache	Cached tokens	Tokens en caché
+Tokens por dia	Tokens per day	Tokens por día
+Tokens por execução verificada	Tokens per verified run	Tokens por ejecución verificada
+Trabalhando	Working	Trabajando
+Traz conversas, anexos e revisões. O perfil de origem é apenas lido e a importação pode ser repetida.	Brings conversations, attachments and reviews. The source profile is only read and the import can be repeated.	Trae conversaciones, adjuntos y revisiones. El perfil de origen solo se lee y la importación puede repetirse.
+Uma tarefa por linha	One task per line	Una tarea por línea
+Usar o mapa do graphify quando existir	Use the graphify map when it exists	Usar el mapa de graphify cuando exista
+Verificando	Checking	Comprobando
+Verificar agora	Check now	Comprobar ahora
+Verificação aprovada	Verification passed	Verificación aprobada
+Verificação reprovada	Verification failed	Verificación fallida
+Vincular	Link	Vincular
+Voltar	Back	Volver
+Você	You	Tú
+Vínculo suspenso. Revise a origem.	Link suspended. Review the source.	Vínculo suspendido. Revisa el origen.
+{n} conversas importadas.	{n} conversations imported.	{n} conversaciones importadas.
+Últimas 500 ações reportadas pelas CLIs do projeto	Last 500 actions reported by the project CLIs	Últimas 500 acciones reportadas por las CLI del proyecto
