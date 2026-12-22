@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod balances;
 mod brain_view;
 mod review_panel;
 mod workspace;
@@ -20,6 +21,26 @@ const MUTED: Color32 = Color32::from_rgb(190, 193, 206);
 const GREEN: Color32 = Color32::from_rgb(103, 210, 140);
 
 fn main() -> eframe::Result {
+    if std::env::args().nth(1).as_deref() == Some("--statusline") {
+        if neural::usage::claude::statusline().is_err() {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if std::env::args().nth(1).as_deref() == Some("--check-balances") {
+        for (key, label) in cli::PROVIDERS {
+            match neural::usage::read(key, &AtomicBool::new(false)) {
+                Ok(sample) => println!(
+                    "{}: {} windows, {} with percentages",
+                    label,
+                    sample.windows.len(),
+                    sample.windows.iter().filter(|w| w.left.is_some()).count()
+                ),
+                Err(error) => eprintln!("{label}: {error}"),
+            }
+        }
+        return Ok(());
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280., 820.])
@@ -38,6 +59,7 @@ struct Desktop {
     results: mpsc::Receiver<(usize, Health)>,
     cancel: Arc<AtomicBool>,
     folder: Option<PathBuf>,
+    balances: balances::Balances,
     workspace: Option<workspace::Workspace>,
     projects: neural::projects::Projects,
     recent: bool,
@@ -148,6 +170,7 @@ impl Desktop {
             results: mpsc::channel().1,
             cancel: Arc::default(),
             folder: None,
+            balances: Default::default(),
             workspace: None,
             projects: Default::default(),
             recent: false,
@@ -311,7 +334,9 @@ impl Desktop {
             )
             .clicked()
         };
-        if !self.health.contains(&Health::Checking) && button(ui, 390., 168., "Verificar agora") {
+        if (!self.health.contains(&Health::Checking) && self.balances.ready())
+            && button(ui, 390., 168., "Verificar agora")
+        {
             self.check(ui.ctx());
         }
         for (i, (_, name)) in PROVIDERS.iter().enumerate() {
@@ -467,12 +492,18 @@ impl eframe::App for Desktop {
         for (i, status) in self.results.try_iter() {
             self.health[i] = status;
         }
+        let show_balances = self.smoke && std::env::var_os("NEURAL_SMOKE_BALANCES").is_some();
+        if !self.smoke || show_balances {
+            self.balances.tick(ctx);
+        }
         if let Some(ws) = &mut self.workspace {
+            self.balances.open |= show_balances;
+
             if ws.busy() && ctx.input(|i| i.viewport().close_requested()) {
                 ws.cancel();
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
-            if ws.ui(ctx) {
+            if ws.ui(ctx, &mut self.balances) {
                 self.workspace = None;
             }
         } else {
@@ -485,7 +516,7 @@ impl eframe::App for Desktop {
         }
         if self.smoke {
             ctx.request_repaint_after(Duration::from_millis(200));
-            if !self.health.contains(&Health::Checking)
+            if (!self.health.contains(&Health::Checking) && self.balances.ready())
                 || self.start.elapsed() > Duration::from_secs(65)
             {
                 if let Some(file) = std::env::var_os("NEURAL_SMOKE_SCREENSHOT") {

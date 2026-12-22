@@ -19,7 +19,7 @@ pub fn defaults() -> Value {
     serde_json::from_str(include_str!("../../config.json")).expect("bundled config")
 }
 
-fn strip(key: &str) -> bool {
+pub(crate) fn strip(key: &str) -> bool {
     let k = key.to_ascii_uppercase();
     if matches!(
         k.as_str(),
@@ -118,6 +118,21 @@ pub fn run(
     stream(cmd, input, timeout, cancel, |_| {})
 }
 
+pub fn terminate(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if let Some(root) = env::var_os("SystemRoot") {
+            let _ = Command::new(PathBuf::from(root).join("System32/taskkill.exe"))
+                .creation_flags(0x08000000)
+                .args(["/PID", &child.id().to_string(), "/T", "/F"])
+                .output();
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 pub fn stream(
     mut cmd: Command,
     input: Vec<u8>,
@@ -166,18 +181,7 @@ pub fn stream(
                 });
             }
         } else if cancel.load(Ordering::Relaxed) || start.elapsed() >= timeout {
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                if let Some(root) = env::var_os("SystemRoot") {
-                    let _ = Command::new(PathBuf::from(root).join("System32/taskkill.exe"))
-                        .creation_flags(0x08000000)
-                        .args(["/PID", &child.id().to_string(), "/T", "/F"])
-                        .output();
-                }
-            }
-            let _ = child.kill();
-            let _ = child.wait();
+            terminate(&mut child);
             return Err(if cancel.load(Ordering::Relaxed) {
                 io::ErrorKind::Interrupted
             } else {

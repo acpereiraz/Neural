@@ -224,14 +224,16 @@ impl Workspace {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
-    pub fn ui(&mut self, ctx: &egui::Context) -> bool {
+    pub fn ui(&mut self, ctx: &egui::Context, balances: &mut crate::balances::Balances) -> bool {
+        self.engine.usage = balances.book.clone();
+        balances.dialog(ctx, &self.engine, &self.db);
         self.tick(ctx);
         let busy = self.busy();
         let mut leave = false;
         let mut select = None;
         egui::SidePanel::left("navigation")
             .default_width(246.)
-            .width_range(200.0..=380.0)
+            .width_range(230.0..=380.0)
             .show(ctx, |ui| {
                 ui.add_space(12.);
                 ui.heading("Neural");
@@ -267,7 +269,7 @@ impl Workspace {
                 .on_hover_text(self.folder.display().to_string());
                 ui.add_space(8.);
                 egui::ScrollArea::vertical()
-                    .max_height((ui.available_height() - 65.).max(80.))
+                    .max_height((ui.available_height() - 240.).max(80.))
                     .show_rows(ui, 26., self.history.len(), |ui, rows| {
                         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                         for row in rows {
@@ -315,6 +317,7 @@ impl Workspace {
                         ));
                         ui.label("Core local");
                     });
+                    balances.sidebar(ui, &self.engine);
                     if ui.toggle_value(&mut self.terminal, "Terminal").clicked() {
                         self.show_brain = false;
                     }

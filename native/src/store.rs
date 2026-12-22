@@ -3,6 +3,7 @@ use serde_json::Value;
 use std::{path::Path, time::Duration};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+pub type UsageTotals = std::collections::HashMap<String, (Option<u64>, u64, u64)>;
 pub struct Store(Connection);
 
 impl Store {
@@ -55,6 +56,18 @@ impl Store {
         let id = tx.last_insert_rowid();
         tx.commit()?;
         Ok(id)
+    }
+    pub fn daily_usage(&self, at: f64) -> Result<UsageTotals> {
+        let mut stmt=self.0.prepare("WITH day AS (SELECT seq,run,type,json_extract(body,'$.warrior') AS provider,json_extract(body,'$.tokens') AS tokens,json_extract(body,'$.attempt') AS attempt,json_extract(body,'$.ok') AS ok,json_extract(body,'$.status') AS status FROM events WHERE type IN ('result','classified','planned','verify','run_end') AND json_extract(body,'$.ts') BETWEEN ? AND ?),
+        latest AS (SELECT *,row_number() OVER(PARTITION BY run,type ORDER BY seq DESC) AS pos FROM day WHERE type IN ('verify','run_end'))
+        SELECT d.provider,sum(d.tokens),sum(d.type='result'),sum(CASE WHEN d.type='result' AND v.ok=1 AND v.attempt=d.attempt AND e.status='ok' THEN 1 ELSE 0 END)
+        FROM day d LEFT JOIN latest v ON v.run=d.run AND v.type='verify' AND v.pos=1 LEFT JOIN latest e ON e.run=d.run AND e.type='run_end' AND e.pos=1
+        WHERE d.provider IS NOT NULL AND d.type IN ('result','classified','planned') GROUP BY d.provider")?;
+        Ok(stmt
+            .query_map([at - 86400., at], |r| {
+                Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
+            })?
+            .collect::<rusqlite::Result<_>>()?)
     }
     pub fn history(&self, folder: &Path) -> Result<Vec<Value>> {
         let mut stmt=self.0.prepare("SELECT body FROM events WHERE type IN ('task','plan_start') AND json_extract(body,'$.cwd')=? AND json_extract(body,'$.parent') IS NULL ORDER BY seq DESC")?;

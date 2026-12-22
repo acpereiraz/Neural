@@ -39,6 +39,7 @@ fn simple(task: &str) -> bool {
 pub struct Engine {
     pub config: Arc<Value>,
     pub home: PathBuf,
+    pub usage: Arc<Mutex<crate::usage::Book>>,
     pub tiers: Arc<Mutex<[Tier; 3]>>,
 }
 pub struct Request {
@@ -80,7 +81,16 @@ impl Engine {
             home,
             config: Arc::new(config),
             tiers: Arc::default(),
+            usage: Arc::default(),
         }
+    }
+    pub fn preview(&self, at: f64) -> crate::usage::Preview {
+        let mut snapshot = *self.tiers.lock().unwrap();
+        self.usage
+            .lock()
+            .unwrap()
+            .apply(&self.config, &mut snapshot, at);
+        crate::usage::Preview::new(snapshot, at)
     }
     fn pause(&self, i: usize) {
         self.tiers.lock().unwrap()[i].paused_until = now()
@@ -102,16 +112,18 @@ impl Engine {
             .iter()
             .position(|t| t["warrior"] == orch["warrior"])
             .ok_or("Orquestrador desconhecido")?;
-        let snapshot = *self.tiers.lock().unwrap();
+        let snapshot = self.preview(now()).tiers;
         let start = Instant::now();
         let mut level = None;
         let mut spent = None;
+        let mut classifier = None;
         if snapshot[index].paused_until <= now()
             && let Some(route) = routing::route(1 + index as u8 * 3, now(), &snapshot)
         {
             let selected = (route.level - 1) as usize / 3;
             let tier = &tiers[selected];
             let provider = tier["warrior"].as_str().ok_or("Provedor inválido")?;
+            classifier = Some(provider);
             let args = strings(if selected == index {
                 &orch["args"]
             } else {
@@ -145,7 +157,7 @@ impl Engine {
             }
         }
         let level = level.unwrap_or(5);
-        log.emit(json!({"type":"classified","level":level,"tokens":spent,"ms":start.elapsed().as_millis()}))?;
+        log.emit(json!({"type":"classified","warrior":classifier,"level":level,"tokens":spent,"ms":start.elapsed().as_millis()}))?;
         Ok(level)
     }
 
@@ -231,6 +243,7 @@ impl Engine {
             }
             let (guard, reason) = {
                 let mut tiers = self.tiers.lock().unwrap();
+                self.usage.lock().unwrap().apply(cfg, &mut tiers, now());
                 let mut reason = None;
                 if req.level.is_none() && req.resume.is_none() {
                     let Some(route) = routing::route(level, now(), &tiers) else {
@@ -297,6 +310,7 @@ impl Engine {
             let start = Instant::now();
             let mut log_error = None;
             let result = call.invoke(&prompt, cancel, |e| {
+                self.usage.lock().unwrap().observe(&e, now());
                 if let Err(err) = log.emit(e) {
                     log_error = Some(err);
                 }

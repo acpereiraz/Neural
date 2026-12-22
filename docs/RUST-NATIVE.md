@@ -11,7 +11,7 @@ Na pasta native, execute `cargo test --locked` para testes isolados. Com o Pytho
 | Área | Evidência inicial | Falta para substituir a V2 |
 |---|---|---|
 | Desktop | Janela nativa, boas-vindas, relevo estático, projetos recentes, diagnóstico assíncrono e abertura do login das CLIs | Validar login interativo, menus, temas, idiomas, atalhos e acessibilidade |
-| Roteamento | Comparação de 31.104 cenários de seleção e justificativa, regras de reserva | Leituras reais de saldo, cooldown, reservas concorrentes e painel |
+| Roteamento | Comparação de 31.104 cenários de seleção e justificativa, consulta real dos três saldos, painel e reservas por tentativa | Validar concorrência entre planos, persistência de pausas e retomada |
 | Armazenamento | Leitura e gravação de eventos SQLite v1 e reabertura da conversa por pasta testadas em perfil temporário | Cópia validada dos perfis, backup, importação antiga, fila, retomada e anexos |
 | Agentes | Diagnóstico das três CLIs, streaming, cancelamento, seleção manual e automática, escalonamento e bloqueios simulados | Validar sessões e permissões com os binários reais, estratégias, integração paralela e verificação de testes |
 | Terminal e MCP | Ações da conversa atual, com seis gravações da V2 verificadas | Terminal de todo o projeto, descoberta, seleção por projeto, aprovação, isolamento e telemetria |
@@ -40,3 +40,12 @@ A câmera projeta o relevo da V2 em perspectiva. A malha usa 120 por 72 vértice
 Clique em um nome ou nó para escolher um agente. Arraste para girar e use a roda do mouse para ampliar. Um clique duplo restaura o enquadramento. As setas esquerda e direita alternam agentes e Esc retorna à conversa. O inspetor exibe as tentativas, a etapa anterior, as ações, o consumo e a verificação quando há dados. O indicador usa um ponto e o nome do estado. A opção Reduzir movimento interrompe as animações. A visualização em lista também aparece automaticamente quando o gráfico tem menos de 430 por 300 pontos disponíveis.
 
 Para conferir a renderização, o modo --smoke aceita NEURAL_SMOKE_WORKSPACE com uma pasta temporária que contenha project e profile. O perfil pode ter um histórico de teste criado pela V2 para essa pasta. Defina NEURAL_SMOKE_BRAIN como all ou current e NEURAL_SMOKE_SCREENSHOT como um caminho PNG. O teste abre a conversa mais recente desse perfil e consulta o estado das CLIs sem enviar tarefas.
+## Planos e roteamento
+
+Na pasta native, execute `cargo build --locked --bins` para gerar `neural.exe` e `neural-probe.exe`. Mantenha os dois na mesma pasta. O auxiliar Rust precisa do subsistema de console do Windows para consultar Claude em uma sessão privada. O aplicativo gráfico cria esse processo sem janela, limita a consulta a 18 segundos e não altera o arquivo de configurações do usuário. O auxiliar usa uma StatusLine temporária e só envia Enter após reconhecer a descrição do comando local `/usage`. Uma solicitação de login ou confiança exige intervenção fora da consulta.
+
+Use `target/debug/neural.exe --check-balances` para contar janelas das três CLIs sem imprimir o saldo nem enviar tarefas. No teste local, Agy retornou quatro janelas, Claude e Codex retornaram duas cada. Para conferir o painel em um projeto de teste, combine `NEURAL_SMOKE_BALANCES=1` com as opções de captura acima.
+
+Agy usa `usage --json`. Codex consulta `account/rateLimits/read` via app-server. Ambos atualizam a cada minuto e deixam de orientar a distribuição após 150 segundos. Claude lê a cada cinco segundos o arquivo compatível com a V2 em `~/.neural/claude-limits.json`. O console atualiza a cada cinco minutos, com nova tentativa após 30 segundos em caso de falha e validade de 15 minutos. As renovações podem antecipar a consulta. As falhas mantêm a leitura anterior no detalhe. Uma janela já renovada deixa de orientar a rota.
+
+O painel, a classificação e a seleção automática usam a mesma função de roteamento. A margem considera a janela mais restritiva aplicável ao modelo, a reserva mínima de cinco pontos percentuais e até 35 pontos adicionais proporcionais ao tempo restante. A atividade de cada nível também influencia a decisão. O painel separa essa cota dos tokens informados pelas chamadas locais em 24 horas. A contagem de chamadas verificadas exige correspondência entre a tentativa, a última verificação bem-sucedida e a conclusão da execução.

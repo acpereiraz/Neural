@@ -7,3 +7,4 @@ pub mod protocol;
 pub mod review;
 pub mod routing;
 pub mod store;
+pub mod usage;
