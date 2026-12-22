@@ -297,6 +297,10 @@ The installer is unsigned, so Windows may warn on first run.
 
 ---
 
+### 5. Native app in Rust (preview)
+
+`native/` contains the desktop app, the core and the command line rewritten in Rust. It needs neither Python nor Electron and keeps its own profile. Run `native/package.ps1` to build the portable package. See [docs/RUST-NATIVE.md](docs/RUST-NATIVE.md) for what was tested and the known limits.
+
 ## Commands
 
 | Command | What it does |
