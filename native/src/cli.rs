@@ -83,20 +83,52 @@ pub struct Output {
     pub stdout: String,
     pub stderr: String,
 }
-fn capture(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<io::Result<String>> {
+fn capture(
+    pipe: impl Read + Send + 'static,
+    stdout: bool,
+    tx: std::sync::mpsc::SyncSender<(bool, io::Result<Vec<u8>>)>,
+) {
+    use std::io::{BufRead, BufReader};
     thread::spawn(move || {
-        let mut data = Vec::new();
-        pipe.read_to_end(&mut data)?;
-        Ok(String::from_utf8_lossy(&data).into_owned())
-    })
+        let mut reader = BufReader::new(pipe);
+        loop {
+            let mut data = Vec::new();
+            match reader.read_until(b'\n', &mut data) {
+                Ok(0) => break,
+                Ok(_) => {
+                    if tx.send((stdout, Ok(data))).is_err() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.send((stdout, Err(e)));
+                    break;
+                }
+            }
+        }
+    });
 }
 
 pub fn run(
-    mut cmd: Command,
+    cmd: Command,
     input: Vec<u8>,
     timeout: Duration,
     cancel: &AtomicBool,
 ) -> io::Result<Output> {
+    stream(cmd, input, timeout, cancel, |_| {})
+}
+
+pub fn stream(
+    mut cmd: Command,
+    input: Vec<u8>,
+    timeout: Duration,
+    cancel: &AtomicBool,
+    mut live: impl FnMut(&str),
+) -> io::Result<Output> {
+    use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+    if cancel.load(Ordering::Relaxed) {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -104,14 +136,36 @@ pub fn run(
         .spawn()?;
     let mut stdin = child.stdin.take().unwrap();
     let writer = thread::spawn(move || stdin.write_all(&input));
-    let out = capture(child.stdout.take().unwrap());
-    let err = capture(child.stderr.take().unwrap());
+    let (tx, rx) = sync_channel(128);
+    capture(child.stdout.take().unwrap(), true, tx.clone());
+    capture(child.stderr.take().unwrap(), false, tx);
     let start = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
+    let mut exited = None;
+    let mut stdout = String::new();
+    let mut stderr = String::new();
+    let mut disconnected = false;
+    let mut failure = None;
+    loop {
+        if exited.is_none()
+            && let Some(status) = child.try_wait()?
+        {
+            exited = Some((status, Instant::now()));
         }
-        if cancel.load(Ordering::Relaxed) || start.elapsed() >= timeout {
+        if let Some((status, ended)) = exited {
+            if disconnected || ended.elapsed() >= Duration::from_secs(5) {
+                if let Some(e) = failure {
+                    return Err(e);
+                }
+                if status.success() && writer.is_finished() {
+                    writer.join().map_err(|_| io::Error::other("stdin"))??;
+                }
+                return Ok(Output {
+                    success: status.success(),
+                    stdout,
+                    stderr,
+                });
+            }
+        } else if cancel.load(Ordering::Relaxed) || start.elapsed() >= timeout {
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;
@@ -131,16 +185,26 @@ pub fn run(
             }
             .into());
         }
-        thread::sleep(Duration::from_millis(40));
-    };
-    if status.success() {
-        writer.join().map_err(|_| io::Error::other("stdin"))??;
+
+        if disconnected {
+            thread::sleep(Duration::from_millis(25));
+            continue;
+        }
+        match rx.recv_timeout(Duration::from_millis(25)) {
+            Ok((out, Ok(bytes))) => {
+                let line = String::from_utf8_lossy(&bytes);
+                if out {
+                    live(line.trim_end());
+                    stdout.push_str(&line);
+                } else {
+                    stderr.push_str(&line);
+                }
+            }
+            Ok((_, Err(e))) => failure = Some(e),
+            Err(RecvTimeoutError::Disconnected) => disconnected = true,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
     }
-    Ok(Output {
-        success: status.success(),
-        stdout: out.join().map_err(|_| io::Error::other("stdout"))??,
-        stderr: err.join().map_err(|_| io::Error::other("stderr"))??,
-    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

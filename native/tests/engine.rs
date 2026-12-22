@@ -1,0 +1,112 @@
+use neural::{
+    cli,
+    engine::{Engine, Request},
+    store::Store,
+};
+use serde_json::{Value, json};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+
+fn setup(replies: [&str; 3]) -> (tempfile::TempDir, Engine, Request) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path().join("projeto com espaços");
+    std::fs::create_dir(&folder).unwrap();
+    let mut cfg = cli::defaults();
+    let script = std::path::absolute("../tests/fake_cli.py").unwrap();
+    for (name, reply) in ["gemini", "chatgpt", "claude"].into_iter().zip(replies) {
+        cfg["warriors"][name] = json!({"cmd":["python",script,name,reply,"reply:{\"level\": 2}"]});
+    }
+    // The classifier runs with the same read-only checks as a real CLI.
+    let shim = temp.path().join("fixture.cmd");
+    std::fs::write(
+        &shim,
+        r#"@echo off
+if "%~1"=="--version" (echo 1.2.3 & exit /b 0)
+if "%~1"=="--help" (echo --mode plan accept-edits & exit /b 0)
+python %*
+"#,
+    )
+    .unwrap();
+    let agy = &mut cfg["warriors"]["gemini"];
+    agy["cmd"][0] = json!(shim);
+    agy["version"] = json!(["agy", "--version"]);
+    agy["permissions"] = json!({"plan":["--mode","plan"],"edits":["--mode","accept-edits"]});
+    let engine = Engine::new(temp.path().join("profile"), cfg);
+    let req = Request {
+        task: "Crie um site".into(),
+        folder,
+        permission: "edits".into(),
+        level: None,
+        resume: None,
+    };
+    (temp, engine, req)
+}
+fn execute(engine: &Engine, req: &Request) -> Vec<Value> {
+    let mut events = Vec::new();
+    engine
+        .execute(req, &AtomicBool::new(false), |e| events.push(e))
+        .unwrap();
+    assert!(engine.tiers.lock().unwrap().iter().all(|t| t.active == 0));
+    events
+}
+#[test]
+#[ignore = "uses the V2 Python CLI test double"]
+fn handoff_and_history() {
+    let (_dir, engine, req) = setup([
+        "reply:ESCALAR: 6 difícil",
+        "reply:ESCALAR: 9 precisa revisão",
+        "reply:feito",
+    ]);
+    let events = execute(&engine, &req);
+    let levels: Vec<_> = events
+        .iter()
+        .filter(|e| e["type"] == "dispatch")
+        .map(|e| e["level"].as_u64().unwrap())
+        .collect();
+    assert_eq!(levels, [2, 6, 9], "{events:?}");
+    assert_eq!(events.last().unwrap()["answer"], "feito");
+    let saved = Store::readonly(&engine.home.join("neural.db"))
+        .unwrap()
+        .events(0, 100)
+        .unwrap();
+    assert_eq!(
+        events,
+        saved.into_iter().map(|(_, e)| e).collect::<Vec<_>>()
+    );
+}
+#[test]
+#[ignore = "uses the V2 Python CLI test double"]
+fn quota_and_block() {
+    let (_dir, engine, mut req) =
+        setup(["fail:429", "reply:BLOQUEADO: Qual pasta?", "reply:errado"]);
+    req.task = "Liste os arquivos".into();
+    let events = execute(&engine, &req);
+    let last = events.last().unwrap();
+    assert_eq!(last["status"], "blocked", "{events:?}");
+    assert_eq!(last["answer"], "Qual pasta?");
+    assert_eq!(last["attempts"], 2);
+    let events = execute(&engine, &req);
+    assert_eq!(
+        events.iter().find(|e| e["type"] == "dispatch").unwrap()["routing"]["reason"],
+        "quota"
+    );
+}
+#[test]
+#[ignore = "uses a Python subprocess as a streaming test double"]
+fn live_before_exit_and_cancellation() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut cmd = cli::command("python").unwrap();
+    cmd.current_dir(temp.path()).args([
+        "-u",
+        "-c",
+        "import time; print('streaming'); time.sleep(30)",
+    ]);
+    let cancel = AtomicBool::new(false);
+    let result = cli::stream(cmd, Vec::new(), Duration::from_secs(5), &cancel, |line| {
+        assert_eq!(line, "streaming");
+        cancel.store(true, Ordering::Relaxed);
+    });
+    assert!(matches!(result,Err(e) if e.kind()==std::io::ErrorKind::Interrupted));
+}
