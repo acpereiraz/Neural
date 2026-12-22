@@ -12,6 +12,13 @@ use std::{
 pub const PERMISSIONS: [&str; 4] = ["plan", "edits", "auto", "bypass"];
 static LOCK: Mutex<()> = Mutex::new(());
 
+pub fn home() -> PathBuf {
+    std::env::var_os("APPDATA")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Neural Rust Preview")
+}
 pub fn write(path: &Path, data: &[u8]) -> Result<()> {
     let dir = path.parent().ok_or("Pasta inválida")?;
     fs::create_dir_all(dir)?;
