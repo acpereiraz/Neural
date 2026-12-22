@@ -16,14 +16,14 @@ Para capturar uma tela, defina `NEURAL_SMOKE_SCREENSHOT` com o caminho de um PNG
 |---|---|---|
 | Desktop | Mesma página da V2. Boas-vindas, conversa, dez abas de configurações, Terminal e MCP, saldos, tema claro e espanhol foram comparados com o Electron em 1440 por 900 | O login interativo, o leitor de tela e o arraste da janela com o mouse não foram validados. Os botões da janela são desenhados pela página, então o menu de encaixe do Windows 11 não aparece ao passar o mouse |
 | Roteamento | Comparação de 31.104 cenários com a V2, consulta real dos três saldos, pausas persistentes e retirada manual da pausa | |
-| Orquestração | Modelos de uma ou várias etapas, divisão em partes paralelas com cópias isoladas, integração, agente para conflitos, verificação com base anterior e retomada, com CLIs simuladas. Tarefas simples e classificação com Claude e Agy reais | Codex, partes paralelas e retomada não foram executados com as CLIs reais |
+| Orquestração | Modelos de uma ou várias etapas, divisão em partes paralelas com cópias isoladas, integração, agente para conflitos, verificação com base anterior e retomada, com CLIs simuladas. Com Claude e Agy reais, pela interface: classificação automática, três projetos ao mesmo tempo, plano em duas partes paralelas, parar, retomar, continuar, revisar e desfazer | O Codex estava sem cota no teste real. Só a troca para outra IA foi conferida. Os modelos dupla, ataque-defesa e conselho só rodaram com CLIs simuladas |
 | Armazenamento | Eventos SQLite v1, fila que sobrevive ao reinício, anexos, backup, restauração e importação da V2 a partir de cópia | |
 | Terminal e MCP | Ações do projeto, descoberta, seleção por projeto, aprovação e teste de servidores | |
 | Brain | Mesma cena em three.js da V2 | O desempenho não foi medido |
 | Linha de comando | `neural-cli` com as opções da V2 | |
 | Distribuição | Pacote portátil Windows x64, aberto a partir de uma pasta limpa | Não há instalador nem assinatura digital. Exige o WebView2, que vem com o Windows 11 e com o Edge no Windows 10 |
 
-A troca do aplicativo padrão depende de paridade comprovada. A prévia deve usar perfil próprio e importar somente cópias. A V2 precisa continuar disponível para comparação e retorno.
+O app em Rust é a versão principal do Neural. Ele usa perfil próprio e importa somente cópias. A V2 continua no repositório para comparação e retorno.
 
 
 ## Conversas da prévia Rust

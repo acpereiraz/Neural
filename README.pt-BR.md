@@ -10,10 +10,12 @@
 Gemini, ChatGPT e Claude trabalhando como uma equipe, pagos pelas assinaturas que você já tem.
 
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
-[![Zero dependências](https://img.shields.io/badge/depend%C3%AAncias-zero%20(stdlib)-success)](neural.py)
+[![Feito em Rust](https://img.shields.io/badge/feito%20em-Rust-CE422B)](native/)
+[![Windows x64](https://img.shields.io/badge/plataforma-Windows%20x64-0078D4)](#instalação)
 [![Gemini × ChatGPT × Claude](https://img.shields.io/badge/Gemini%20%C3%97%20ChatGPT%20%C3%97%20Claude-um%20c%C3%A9rebro-8A2BE2)](#como-funciona)
-[![Testes](https://img.shields.io/badge/testes-140%20passando-brightgreen)](tests/)
+[![Testes](https://img.shields.io/badge/testes-51%20passando-brightgreen)](native/tests/)
+
+**O Neural agora é um app nativo em Rust.** Um executável de 11 MB para o app e outro para a linha de comando, sem Python, Node.js nem Electron. [O que mudou](#feito-em-rust)
 
 [English](README.md) · **Português**
 
@@ -148,8 +150,8 @@ aquela IA sem repassar o erro como "motivo". Em caso de cota, a IA fica em pausa
 
 ### Modelos de orquestração
 
-O `strategy` define *como* a equipe trabalha numa tarefa. Escolha no `config.json` (`strategy`), na linha de
-comando (`--strategy NOME`), no seletor do chat ou na aba Configurações. Os modelos ficam em `strategies`:
+O `strategy` define *como* a equipe trabalha numa tarefa. Escolha na linha de comando (`--strategy NOME`),
+no seletor do chat ou em Configurações. Os modelos ficam em `strategies`:
 
 | Modelo | O que faz |
 |---|---|
@@ -160,7 +162,7 @@ comando (`--strategy NOME`), no seletor do chat ou na aba Configurações. Os mo
 | `conselho` | Carbon + Sol + Sonnet respondem em paralelo, sem editar; o Opus julga. É o mais caro |
 
 Cada etapa recebe o resultado da anterior, e a execução para na primeira etapa que falhar. Para criar o seu,
-adicione em `strategies` (ou pela aba Configurações; o JSON é validado antes de salvar). Cada etapa tem
+use Configurações, Orquestração (o JSON é validado antes de salvar). Cada etapa tem
 `name`, `level` (1-9 ou `"auto"`) ou `levels` (lista, para rodar em paralelo) e, opcionalmente, `role`:
 
 ```json
@@ -174,21 +176,22 @@ adicione em `strategies` (ou pela aba Configurações; o JSON é validado antes 
 ```
 
 ```bash
-python neural.py "refatore utils.py" --strategy dupla
+neural-cli "refatore utils.py" --strategy dupla
 ```
 
 ### Multitarefa
 
 ```bash
 # três tarefas, cada uma classificada e roteada para a sua IA, ao mesmo tempo
-python neural.py "documente utils.py" "crie testes para parser.py" "revise o README"
+neural-cli "documente utils.py" "crie testes para parser.py" "revise o README"
 
 # uma tarefa grande: o orquestrador divide em subtarefas independentes e roda em paralelo
-python neural.py --plan "adicione login, recuperação de senha e página de perfil"
+neural-cli --plan "adicione login, recuperação de senha e página de perfil"
 ```
 
 Até `max_parallel` execuções rodam juntas (3 por padrão); o resto espera na fila. No `--plan`, o
-orquestrador gera no máximo `plan_max_subtasks` partes que não mexem nos mesmos arquivos.
+orquestrador gera no máximo `plan_max_subtasks` partes. Cada uma edita a própria cópia do projeto, e o Neural
+junta tudo no final. Um plano interrompido continua com `--resume ID` ou pelo botão Retomar.
 
 ### Skills
 
@@ -201,7 +204,7 @@ Arquivos `SKILL.md` injetados nas três IAs, para que todas sigam as mesmas regr
   Apache-2.0), `security-audit` (Cloudflare, MIT), `hallmark` (Nutlope, MIT) e `anatomy` (wheresryan22, MIT):
   19 entradas no total. **`security-audit`, `hallmark` e `anatomy` são grandes e custam muitos tokens por
   chamada**; a página avisa antes de você ligar.
-- Na aba Skills da live view você instala qualquer `SKILL.md` por URL do GitHub. Ela chega **desligada**, e a
+- Em Configurações, Skills, você instala qualquer `SKILL.md` por URL do GitHub. Ela chega **desligada**, e a
   página mostra quantos tokens ela custa por chamada antes de você ligar.
 
 ### graphify (opcional)
@@ -213,51 +216,33 @@ mapa do projeto (até `graphify_max_chars`). O agente explora menos e gasta meno
 uv tool install graphifyy
 ```
 
-### Live view
+### O app
 
-```bash
-python neural.py --serve        # abre em http://127.0.0.1:8765
-```
+Abra o `neural.exe`. Ele mostra as conversas de cada projeto, a revisão das mudanças e o Cérebro 3D. A interface
+respeita `prefers-reduced-motion`.
 
-Um painel de controle com o cérebro 3D ao fundo. O design segue a skill impeccable: contido, sem cara de
-template de IA, com efeitos sutis (e respeito a `prefers-reduced-motion`).
-
-- **Números no topo:** tokens gastos, tokens economizados, execuções, sucesso e agentes ativos. Vêm só do
-  `neural.db`: a Demo nunca entra na conta.
-- **Equipes:** um cartão por IA, com a tarefa que cada agente está fazendo agora.
-- **Execuções:** a lista de runs, com sub-runs paralelos e de plano.
-- **Chat:** mande tarefas escolhendo o modo (uma tarefa, plano ou várias), o modelo de orquestração, o nível
-  e a pasta do projeto.
-- **Abas:** Ao vivo, Estatísticas, Configurações e Skills.
-- **Idiomas:** Português, English e Español, detectado automaticamente, com seletor no cabeçalho.
-- **Demo:** simula uma execução sem gastar cota.
-- **H:** modo foco, esconde os painéis e deixa só o cérebro.
-
-O three.js vem de CDN: a página precisa de internet na primeira carga.
+- **Conversas:** mande uma tarefa, continue com o mesmo agente, anexe arquivos, pare ou retome um plano.
+- **Revisão:** veja o diff e os testes de cada execução, marque como revisada ou desfaça. Desfazer preserva edições posteriores.
+- **Cérebro:** o caminho de cada tarefa pelos nove agentes, ao vivo ou pelo histórico.
+- **Saldo dos planos:** quanto resta em cada assinatura e quando renova.
+- **Terminal e MCP:** o que os agentes estão fazendo e quais servidores MCP podem usar em cada projeto.
+- **Uso:** tokens gastos e economizados, taxa de sucesso e gasto por dia.
+- **Idiomas:** Português, English e Español, com temas claro e escuro.
 
 ---
 
 ## Instalação
 
-Requisitos: **Python 3.10+** e pelo menos uma das assinaturas. Sem o Gemini, a classificação cai no nível 5
-e o resto funciona.
+Requisitos: **Windows 10 ou 11 (x64)** e pelo menos uma das assinaturas. O app usa o WebView2, que vem com o
+Windows 11 e com o Microsoft Edge no Windows 10. O Git é necessário para revisar, desfazer e rodar partes em
+paralelo. Sem o Gemini, outra IA ou o nível 5 cobre a classificação, e o resto funciona.
 
 ### 1. Os três CLIs
-
-**Windows (PowerShell)**
 
 ```powershell
 irm https://antigravity.google/cli/install.ps1 | iex   # Gemini (Antigravity CLI: agy)
 npm install -g @openai/codex                           # ChatGPT (precisa de Node.js)
 irm https://claude.ai/install.ps1 | iex                # Claude Code
-```
-
-**macOS / Linux**
-
-```bash
-curl -fsSL https://antigravity.google/cli/install.sh | bash
-npm install -g @openai/codex
-curl -fsSL https://claude.ai/install.sh | bash
 ```
 
 ### 2. Login com a assinatura, não com chave
@@ -270,51 +255,68 @@ curl -fsSL https://claude.ai/install.sh | bash
 
 > O Gemini entra pelo Antigravity CLI porque o Gemini CLI não aceita mais contas individuais.
 
-### 3. Clonar e conferir
+### 3. Compilar e abrir
 
-```bash
-git clone https://github.com/acpereiraz/neural
-cd neural
-python neural.py --doctor
-```
-
-O `--doctor` confere, IA por IA, se o CLI está instalado e logado, e diz o comando de login do que faltar.
-
-### 4. App para Windows (opcional)
-
-A interface com o Cérebro 3D, a revisão de alterações e as Configurações roda num app Electron (precisa de Node.js):
+Para compilar, instale o [Rust](https://rustup.rs) 1.92 ou mais novo e o Visual Studio C++ Build Tools:
 
 ```powershell
-npm install
-npm start          # abre o app a partir do código
-npm run dist       # gera dist/Neural Setup 0.3.1.exe
+git clone https://github.com/acpereiraz/neural
+cd neural
+powershell -ExecutionPolicy Bypass -File native/package.ps1
 ```
 
-O instalador não é assinado, então o Windows pode avisar na primeira execução.
+O pacote fica em `dist/Neural-native-0.1.0-x64.zip`. Extraia os três executáveis na mesma pasta, abra o
+`neural.exe` ou confira os CLIs no terminal:
+
+```powershell
+neural-cli --doctor
+```
+
+O `--doctor` confere, IA por IA, se o CLI está instalado e logado. Os executáveis não são assinados, então o
+Windows pode avisar na primeira execução.
+
+> Os instaladores da página de Releases até a 0.3.1 são da versão anterior, em Electron.
+
+### 4. Trazer o histórico da 0.3.1 (opcional)
+
+Feche os dois apps e execute `neural-cli --import "$env:APPDATA\Neural"`. O perfil antigo é apenas lido.
 
 ---
 
-### 5. App nativo em Rust (prévia)
+## Feito em Rust
 
-`native/` contém o app, o núcleo e a linha de comando reescritos em Rust. Mostra a mesma interface do Electron pelo WebView2 do Windows. Dispensa Python e Electron e usa um perfil próprio. Execute `native/package.ps1` para gerar o pacote portátil. Veja em [docs/RUST-NATIVE.md](docs/RUST-NATIVE.md) o que foi testado e os limites conhecidos.
+O núcleo, a linha de comando, o servidor local e a janela foram reescritos em Rust, em [`native/`](native/).
+
+- A interface é a mesma. O app mostra o [`view.html`](view.html) pelo WebView2 do Windows, servido pelo núcleo em
+  Rust em `127.0.0.1`.
+- Foi testado com tarefas reais no Gemini e no Claude: classificação automática, planos em paralelo, parar e
+  retomar, continuar, revisar e desfazer. O ChatGPT estava sem cota nesse teste, então só a troca para outra IA foi
+  conferida.
+- O roteamento foi comparado com a versão em Python em 31.104 cenários.
+
+A versão anterior, em Python e Electron (`neural.py` e `app/`), continua no repositório como referência dos testes.
+Veja em [docs/RUST-NATIVE.md](docs/RUST-NATIVE.md) o que foi testado e os limites conhecidos.
+
+---
 
 ## Comandos
 
 | Comando | O que faz |
 |---|---|
-| `python neural.py "tarefa"` | Classifica, roteia e resolve na pasta atual |
-| `python neural.py "tarefa" --cwd C:\projeto` | Os agentes leem e editam arquivos nessa pasta |
-| `python neural.py "tarefa" --level 7` | Pula a classificação (uma chamada a menos) |
-| `python neural.py "t1" "t2" "t3"` | Várias tarefas em paralelo |
-| `python neural.py --plan "tarefa grande"` | Divide em subtarefas independentes e roda em paralelo |
-| `python neural.py "tarefa" --strategy dupla` | Escolhe o modelo de orquestração |
-| `python neural.py --serve [--port 8765]` | Live view com chat |
-| `python neural.py --doctor` | Instalação e login dos 3 CLIs (o e-mail aparece mascarado) |
-| `npm run test:desktop` | Teste isolado do Electron com 10 mil eventos, sem tarefas nos provedores |
-| `python neural.py --backup-to DEST` | Exporta o perfil local sem execuções pendentes para uma pasta nova |
-| `python neural.py --restore BACKUP DEST` | Confere os arquivos exportados e restaura em uma pasta nova |
-| `python neural.py --stats` | Tokens por IA, taxa de sucesso, níveis, economia, gasto por dia |
-| `python -m unittest discover -s tests` | 140 testes com um CLI falso, sem gastar cota |
+| `neural-cli "tarefa"` | Classifica, roteia e resolve na pasta atual |
+| `neural-cli "tarefa" --cwd C:\projeto` | Os agentes leem e editam arquivos nessa pasta |
+| `neural-cli "tarefa" --level 7` | Pula a classificação (uma chamada a menos) |
+| `neural-cli "t1" "t2" "t3"` | Várias tarefas em paralelo |
+| `neural-cli --plan "tarefa grande"` | Divide em subtarefas independentes e roda em paralelo |
+| `neural-cli "tarefa" --strategy dupla` | Escolhe o modelo de orquestração |
+| `neural-cli --doctor` | Instalação e login dos 3 CLIs (o e-mail aparece mascarado) |
+| `neural-cli --backup-to DEST` | Exporta o perfil local sem execuções pendentes para uma pasta nova |
+| `neural-cli --restore BACKUP DEST` | Confere os arquivos exportados e restaura em uma pasta nova |
+| `neural-cli --stats` | Tokens por IA, taxa de sucesso, níveis, economia, gasto por dia |
+| `neural-cli --resume ID` | Continua um plano interrompido |
+| `neural-cli "tarefa" --estimate` | Estima os tokens sem executar |
+| `neural-cli --import PASTA` | Traz o histórico de um perfil anterior |
+| `cargo test --locked` (em `native/`) | Testes com um CLI falso, sem gastar cota |
 
 O código de saída é `0` quando resolve e `1` quando todas as tentativas falham.
 
@@ -322,7 +324,7 @@ O código de saída é `0` quando resolve e `1` quando todas as tentativas falha
 
 ## Recuperação do perfil e verificação
 
-Feche o Neural e defina `NEURAL_HOME` como a pasta do perfil que contém `neural.db` antes de usar os comandos de backup. Por padrão, o CLI usa a pasta do repositório. Escolha um destino fora do perfil. Proteja as exportações, pois contêm pedidos, anexos, preferências, configurações e snapshots do Git. A restauração confere os hashes SHA-256 e a integridade do SQLite. O perfil original e os arquivos do projeto permanecem intactos. Caminhos absolutos de conversas antigas continuam apontando para os locais originais.
+Feche o Neural antes de usar os comandos de backup. O app e o `neural-cli` usam o mesmo perfil, em `%APPDATA%\Neural Rust Preview`. Defina `NEURAL_HOME` ou use `--home` para outro. Escolha um destino fora do perfil. Proteja as exportações, pois contêm pedidos, anexos, preferências, configurações e snapshots do Git. A restauração confere os hashes SHA-256 e a integridade do SQLite. O perfil original e os arquivos do projeto permanecem intactos. Caminhos absolutos de conversas antigas continuam apontando para os locais originais.
 
 Para resultados estruturados, configure `verify_cmd` com um comando como `pytest --junitxml="{junit}"`. O Neural substitui o marcador pelo caminho de um relatório temporário e compara os testes antes e depois de cada tentativa. Se um teste ativo desaparecer ou for ignorado, a verificação falha. Marcar uma revisão como revisada registra a decisão. As mudanças já estão na pasta.
 
@@ -338,22 +340,23 @@ Com a janela visível, o Neural consulta [Agy](https://antigravity.google/docs/c
 
 O roteamento mantém o nível de complexidade ou sobe na hierarquia, desconta carga simultânea e explica trocas na conversa. Um saldo confirmado de 0% exclui a IA da seleção automática. Sem alternativa elegível, a execução termina com aviso de cota. Leituras vencidas ou ausentes mantêm a ordem normal. Níveis explícitos e sessões retomadas não são redistribuídos pelo saldo. No terminal, o Claude depende da última leitura local da StatusLine.
 
-**StatusLine opcional.** Para atualizar as janelas de 5 horas e 7 dias também durante suas sessões interativas, adapte o trecho abaixo no [statusLine do Claude Code](https://code.claude.com/docs/en/statusline), usando o caminho absoluto do script. Se já usa outra barra, preserve o comando existente e encaminhe uma cópia do JSON de entrada ao script.
+**StatusLine opcional.** Para atualizar as janelas de 5 horas e 7 dias também durante suas sessões interativas, adapte o trecho abaixo no [statusLine do Claude Code](https://code.claude.com/docs/en/statusline), usando o caminho absoluto do `neural.exe`. Se já usa outra barra, preserve o comando existente e encaminhe uma cópia do JSON de entrada ao Neural.
 
 ```json
 {
   "statusLine": {
     "type": "command",
-    "command": "python \"D:/Projects/Neural/plan_usage.py\""
+    "command": "\"C:/Apps/Neural/neural.exe\" --statusline"
   }
 }
 ```
 
-O script grava apenas limites normalizados e horário em `~/.neural/claude-limits.json`. Os percentuais expiram após 15 minutos. Use a mesma conta no terminal e no Neural. O exemplo pressupõe que `python` esteja no PATH.
+O Neural grava apenas limites normalizados e horário em `~/.neural/claude-limits.json`. Os percentuais expiram após 15 minutos. Use a mesma conta no terminal e no Neural.
 
 ## Configuração
 
-`config.json` traz os padrões. O que você muda pela página vai para `config.local.json` (fora do git), e só
+`config.json` traz os padrões e vai embutido nos executáveis. O que você muda em Configurações vai para o
+`config.local.json` do perfil, e só
 são aceitas chaves que já existem no padrão, com o mesmo tipo.
 
 | Chave | Padrão | Para quê |
@@ -369,7 +372,7 @@ são aceitas chaves que já existem no padrão, com o mesmo tipo.
 | `strategy` / `strategies` | `hierarquia` / ver arquivo | Modelo de orquestração ativo e os disponíveis |
 | `tiers[].agents[].args` | ver arquivo | Modelo e flags de cada um dos 9 agentes |
 
-Quer outro critério de nota? Edite [`rubrica.md`](rubrica.md). Ela é texto puro.
+Quer outro critério de nota? Edite [`rubrica.md`](rubrica.md), que é texto puro, e compile de novo.
 
 ---
 
@@ -378,14 +381,15 @@ Quer outro critério de nota? Edite [`rubrica.md`](rubrica.md). Ela é texto pur
 - **Sem cobrança por API.** Antes de chamar os CLIs, o Neural remove do ambiente as variáveis que fariam
   algum deles cobrar por API, Vertex ou proxy: `ANTHROPIC_*`, `OPENAI_*`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`,
   `GOOGLE_CLOUD_*` e afins.
-- **Servidor só local.** A live view escuta em `127.0.0.1`. Todo `POST` exige um token por sessão embutido na
-  página e um `Host` local: outro site aberto no seu navegador não consegue mandar tarefas.
+- **Servidor só local.** A página do app fala com o núcleo em Rust em `127.0.0.1`. Todo `POST` exige um token por
+  sessão embutido na página e um `Host` local: outro site aberto no seu navegador não consegue mandar tarefas.
+- **Só pastas que você escolheu.** O app aceita tarefas apenas em projetos escolhidos no seletor de pastas do Windows.
 - **Skills só do GitHub.** A instalação aceita apenas `github.com/.../blob/...` ou `raw.githubusercontent.com`,
   com nome validado e limite de tamanho.
 - **Seu texto fica em casa.** `neural.db` contém o texto das tarefas e está no `.gitignore`. Não publique.
 
-Permissões dos agentes: Gemini e Claude editam arquivos sem pedir confirmação; o Codex roda comandos dentro
-do sandbox `workspace-write`. Use `--cwd` num repositório git limpo, para revisar e desfazer o que mudarem.
+Permissões dos agentes: o modo padrão aceita edições de arquivos sem pedir confirmação, e o Codex roda comandos
+dentro do sandbox `workspace-write`. Você pode escolher outro modo em Configurações ou com `--permission`. Use `--cwd` num repositório git limpo, para revisar e desfazer o que mudarem.
 
 ---
 
@@ -396,11 +400,11 @@ do sandbox `workspace-write`. Use `--cwd` num repositório git limpo, para revis
 - **Escalar custa.** Cada degrau é uma chamada nova, com o pedágio fixo da tabela lá em cima.
 - **A nota é a opinião de um modelo.** O Hydrogen pode errar o nível. O escalonamento conserta para cima;
   para baixo, ninguém conserta, e você paga um Claude onde bastava um Gemini.
-- **`--plan` não junta as partes.** As respostas voltam lado a lado. Se o orquestrador dividir mal, duas
-  partes podem precisar uma da outra.
-- **Nomes de modelo e flags de CLI mudam.** Quando mudarem, o conserto é no `config.json`, não no código.
+- **`--plan` depende de uma boa divisão.** Cada parte trabalha na própria cópia e o Neural junta as mudanças. Um
+  agente resolve os conflitos, mas, se o orquestrador dividir mal, duas partes ainda podem precisar uma da outra.
+- **Nomes de modelo e flags de CLI mudam.** Quando mudarem, o conserto é em Configurações ou no `config.json`, não no código.
 - **No Windows, o prompt do `agy` vai como argumento**, limitado a ~32 mil caracteres.
-- **A live view precisa de internet** para baixar o three.js uma vez.
+- **Só Windows por enquanto.** O app nativo foi testado no Windows 10. Não é assinado nem tem instalador.
 - **Os termos de uso de cada plano continuam valendo.** O Neural só chama os CLIs oficiais; ele não amplia
   a cota de ninguém.
 
@@ -409,7 +413,7 @@ do sandbox `workspace-write`. Use `--cwd` num repositório git limpo, para revis
 ## FAQ
 
 **`agy` não encontrado logo após instalar?**
-Abra um terminal novo: o PATH só é atualizado em sessões novas. Confira com `python neural.py --doctor`.
+Abra um terminal novo: o PATH só é atualizado em sessões novas. Confira com `neural-cli --doctor`.
 
 **Preciso das três assinaturas?**
 Não. Com uma só, o Neural roteia, escala até onde dá e pula o resto. Fica menos "equipe" e mais "um
@@ -428,11 +432,11 @@ O Neural responde "todas as IAs restantes estão sem cota no momento" e sai com 
 trabalho; milagre ainda não está no roadmap.
 
 **Os testes gastam minha cota?**
-Não. Os 140 testes usam `tests/fake_cli.py`, um CLI falso que finge ser cada IA, inclusive quando ela
+Não. Os testes que chamam uma IA usam `tests/fake_cli.py`, um CLI falso que finge ser cada IA, inclusive quando ela
 trava, estoura a cota ou deixa um processo neto segurando o pipe.
 
 **Posso trocar os modelos?**
-Sim: `tiers[].agents[].args` no `config.json`. Só não chame o Haiku de Opus; a live view não vai perceber,
+Sim, em Configurações, Agentes e modelos. Só não chame o Haiku de Opus; o app não vai perceber,
 mas a sua fatura de cota vai.
 
 **Por que não usar as APIs, que são mais simples?**
@@ -443,20 +447,22 @@ Porque API cobra por token, e você já paga uma mensalidade. O Neural existe pa
 ## Anatomia
 
 ```
-neural.py          orquestrador, CLI, servidor da live view (um arquivo, só stdlib)
-view.html          o painel ao vivo, o cérebro 3D e o chat (three.js via CDN)
+native/src/        núcleo, neural-cli, servidor local e janela, em Rust
+native/tests/      testes, incluindo a comparação com a versão em Python
+view.html          a interface: conversas, revisão, configurações e o cérebro 3D
+vendor/            fontes e three.js, embutidos no executável
 rubrica.md         critério de nota 1-9 do orquestrador
 config.json        CLIs, 9 agentes, modelos de orquestração, timeouts e padrões
 skills/            neural-core + hub.json com a curadoria
-tests/             140 testes e o CLI falso
+neural.py, app/    versão anterior em Python e Electron, mantida como referência
 ```
 
 Cada passo vira uma linha na tabela `events` do `neural.db` (`task` → `classified` → `dispatch` → `result` … → `run_end`), que
-alimenta a live view e o `--stats`.
+alimenta o app e o `--stats`.
 
 ## Roteiro
 
-O que falta, as ideias e o plano até o app instalável para Windows (Electron) estão no [documento de design técnico](docs/TDD.md).
+As ideias e o projeto original estão no [documento de design técnico](docs/TDD.md).
 
 ## Licença
 
