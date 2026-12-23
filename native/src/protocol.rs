@@ -265,9 +265,10 @@ pub fn decode(spec: &Value, success: bool, out: &str, err: &str) -> Reply {
                 .flatten()
                 .filter_map(|v| v["display_name"].as_str().or_else(|| v["action"].as_str()))
                 .collect();
-            if text.trim().is_empty() && !denied.is_empty() {
+            // A denied action ends the turn, so the text is only what came before it.
+            if !denied.is_empty() && !BLOCKED.is_match(&text) && !ESCALATE.is_match(&text) {
                 text = format!(
-                    "ESCALAR: o CLI negou permissão para {} (o modo sem terminal não pergunta)",
+                    "ESCALAR: o CLI negou permissão para {} (o modo sem terminal não pergunta)\n{text}",
                     denied.join(", ")
                 );
             }
@@ -300,6 +301,19 @@ pub fn decode(spec: &Value, success: bool, out: &str, err: &str) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_denied_action_is_not_a_finished_task() {
+        let reply = |text: &str, denied: Value| {
+            let line = json!({"event":"result","result":{"status":"SUCCESS","response":text,"denied_actions":denied}});
+            decode(&json!({"json":"response"}), true, &line.to_string(), "")
+        };
+        let denied = json!([{"action":"command","display_name":"Bash"}]);
+        let waiting = reply("I'm waiting for the research subagent.", denied.clone());
+        assert_eq!(waiting.status, "escalate");
+        assert!(waiting.text.contains("Bash") && waiting.text.contains("subagent"));
+        assert_eq!(reply("BLOQUEADO: Qual pasta?", denied).status, "blocked");
+        assert_eq!(reply("Pronto", json!([])).status, "ok");
+    }
     #[test]
     fn decisions() {
         assert_eq!(status(true, "**BLOQUEADO: acesso", ""), "blocked");
