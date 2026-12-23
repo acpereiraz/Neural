@@ -7,8 +7,13 @@
 
 ### Changed
 - All tests run with `cargo test` and no longer need Python.
+- New default agents: ChatGPT Luna, Terra and Sol take levels 1 to 3, Gemini Hydrogen takes 4 to 6 and Claude keeps
+  7 to 9. Luna classifies the tasks. Profiles that define their own `tiers` or `orchestrator` keep them.
+- In the default permission mode, Claude can run test commands. They run without a sandbox.
 
 ### Fixed
+- A Gemini turn that ended on a denied action is no longer marked as done. The task goes to the next AI.
+- Gemini receives the list of project files, because it cannot list them in the default mode.
 - The offline message no longer tells you to run the old Python server.
 
 ## 0.4.0 - 2026-12-22

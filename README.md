@@ -53,31 +53,42 @@ they are orders of magnitude, not a benchmark.
 The lesson that guided the whole project: **the savings come from making fewer calls**, not from squeezing
 the prompt.
 
-**2. Classifying is cheap, and sometimes free.** ~10.4k tokens and ~4.5 s per task on Hydrogen. The same task
-again hits the cache and costs **0**.
+**2. Classifying is cheap, and sometimes free.** About 16k tokens per task on Luna, most of them cached: around
+US$0.0004 at API prices. The same task again hits the cache and costs **0**.
 
-**3. The rubric gets the size of the problem right.** Real classification of 6 tasks:
+**3. The rubric gets the size of the problem right.** Real classification of 6 tasks, the same level in two runs:
 
 | Task | Level | Who takes it |
 |---|:---:|---|
-| List the `.py` files | 1 | Gemini Hydrogen |
-| Rename variable `x` in `utils.py` | 1 | Gemini Hydrogen |
-| Script that turns a CSV into a bar chart | 2 | Gemini Carbon |
-| JWT auth on an existing Flask API, with tests | 5 | ChatGPT Sol |
-| Django monolith → microservices with queues and observability | 7 | Claude Haiku |
+| List the `.py` files | 1 | ChatGPT Luna |
+| Rename a variable in `utils.py` | 2 | ChatGPT Terra |
+| Script that turns a CSV into a bar chart | 2 | ChatGPT Terra |
+| JWT auth on an existing Flask API, with tests | 3 | ChatGPT Sol |
+| Django monolith → microservices with queues and observability | 9 | Claude Opus |
 | Compiler for a new language, with optimizer and GC | 9 | Claude Opus |
 
-**4. Without triage, the cost disappears.** A trivial task with `--strategy economia` went straight to Gemini
-Hydrogen, answered in ~5 s using 10,207 tokens and **no triage cost**. In another run, with `agy` missing from
-the PATH, Neural skipped Gemini (status `missing`) and ChatGPT Terra answered in ~4 s using 4,513 tokens.
+**4. It costs less than one strong model for everything, but does not always use fewer tokens.** We ran 12 small
+Python tasks with hidden checks, from a question to a cron parser. Cost is what the same tokens would cost at API
+prices in December 2026. Subscriptions do not publish how they count quota, so it is only an approximation.
+
+| Who did the 12 tasks | Correct | Cost per round | Tokens per round |
+|---|:---:|---:|---:|
+| **Neural** | 24 of 24 | US$0.53 | 1.40M |
+| Neural before this change | 10 of 12 | US$4.63 | 1.50M |
+| Only ChatGPT Sol | 20 of 20 | US$0.62 | 1.44M |
+| Only Claude Sonnet | 12 of 12 | US$2.17 | 1.97M |
+| Only Claude Opus | 12 of 12 | US$3.38 | 1.20M |
+| Only Gemini Hydrogen | 9 of 12 | US$0.70 | 0.55M |
+| Only ChatGPT Luna | 18 of 20 | US$0.03 | 1.23M |
+
+- Against Opus alone it cost 84% less, with 17% **more** tokens. Against Sol alone, only 14% less.
+- The models were chosen from the first 8 tasks. The other 4 were new, and the result held on them.
+- Each task ran once or twice, and none reached Claude or needed to escalate. Large projects were not measured.
 
 **5. Escalation with a ceiling.** At most **4 attempts** per task. An earlier design could reach 8.
 
 **6. A timeout that actually kills.** On Windows, killing only the npm `.cmd` shim left `node` alive, editing
 files and holding the pipe. The old code hung for **30 s**; now it kills the whole process tree in **~2 s**.
-
-> **What we have not measured yet:** end-to-end savings against a baseline (for example, "send everything to
-> Opus"). That number does not exist, so we won't invent a percentage.
 
 ---
 
@@ -92,7 +103,7 @@ the cheap one can't cope.
 | Before | With Neural |
 |---|---|
 | You pick the AI by gut feeling | The orchestrator scores the task from 1 to 9 with a rubric |
-| Opus to list files | Hydrogen to list files, Opus for the compiler |
+| Opus to list files | Luna to list files, Opus for the compiler |
 | Failed? You copy the error to another AI | The task climbs by itself, carrying only the failure reason |
 | Claude quota ran out mid-afternoon | The AI without quota is skipped and paused, no call wasted |
 | One task at a time | Several in parallel, or one big task split into parts |
@@ -106,10 +117,10 @@ the cheap one can't cope.
 flowchart TD
     T["Task"] --> C{"Classification cache?"}
     C -- "yes (0 tokens)" --> L["Level 1-9"]
-    C -- "no" --> O["Orchestrator: Gemini Hydrogen + rubrica.md"]
+    C -- "no" --> O["Orchestrator: ChatGPT Luna + rubrica.md"]
     O --> L
-    L -->|"1-3"| A["ANGEL · Gemini<br/>Hydrogen · Carbon · Neon"]
-    L -->|"4-6"| R["ARCHANGEL · ChatGPT<br/>Terra · Sol · Astra"]
+    L -->|"1-3"| A["ANGEL · ChatGPT<br/>Luna · Terra · Sol"]
+    L -->|"4-6"| R["ARCHANGEL · Gemini<br/>Hydrogen Low · Medium · High"]
     L -->|"7-9"| S["SERAPH · Claude<br/>Haiku · Sonnet · Opus"]
     A -- "failed, empty or ESCALAR:" --> R
     R -- "failed, empty or ESCALAR:" --> S
@@ -117,7 +128,7 @@ flowchart TD
     A & R & S & X --> OK["Answer"]
 ```
 
-**Classification.** The orchestrator is the cheapest model (Gemini Hydrogen). It reads
+**Classification.** The orchestrator is a very cheap model (ChatGPT Luna). It reads
 [`rubrica.md`](rubrica.md) and returns `{"level": N}`. It runs outside your project, so it doesn't go reading
 files for nothing. If it returns nothing usable, the task goes to level 5 and escalation fixes it if needed.
 
@@ -125,18 +136,18 @@ files for nothing. If it returns nothing usable, the task goes to level 5 and es
 
 | Level | Tier | AI | Agent | Model / setting |
 |:---:|---|---|---|---|
-| 1 | Angel | Gemini | Hydrogen | `gemini-4-hydrogen-low` |
-| 2 | Angel | Gemini | Carbon | `gemini-4-carbon-medium` |
-| 3 | Angel | Gemini | Neon | `gemini-4-neon-high` |
-| 4 | Archangel | ChatGPT | Terra | `gpt-6.1-terra`, effort low |
-| 5 | Archangel | ChatGPT | Sol | `gpt-6.2-sol`, effort medium |
-| 6 | Archangel | ChatGPT | Astra | `gpt-6.2-astra`, effort high |
+| 1 | Angel | ChatGPT | Luna | `gpt-6-luna`, effort medium |
+| 2 | Angel | ChatGPT | Terra | `gpt-6.1-terra`, effort low |
+| 3 | Angel | ChatGPT | Sol | `gpt-6.2-sol`, effort medium |
+| 4 | Archangel | Gemini | Hydrogen Low | `gemini-4-hydrogen-low` |
+| 5 | Archangel | Gemini | Hydrogen Medium | `gemini-4-hydrogen-medium` |
+| 6 | Archangel | Gemini | Hydrogen High | `gemini-4-hydrogen-high` |
 | 7 | Seraph | Claude | Haiku | `--model haiku` |
 | 8 | Seraph | Claude | Sonnet | `--model sonnet` |
 | 9 | Seraph | Claude | Opus | `--model opus` |
 
 **Escalation at the same strength.** If the agent fails, returns empty, or answers `ESCALAR: <reason>`, the
-task jumps to the **next AI at the same strength**: Carbon → Sol → Sonnet (and Neon → Astra → Opus). On Claude,
+task jumps to the **next AI at the same strength**: Terra → Hydrogen Medium → Sonnet (and Sol → Hydrogen High → Opus). On Claude,
 the last chance is Opus. The next AI receives only the failure reason, not the whole output: it doesn't redo
 the diagnosis or pay for it.
 
@@ -157,10 +168,10 @@ selector or in Settings. The models live in `strategies`:
 | Model | What it does |
 |---|---|
 | `hierarquia` (default) | The original: score 1 to 9, the right AI, climbs if it fails |
-| `economia` | Always starts at Hydrogen, no triage: doesn't pay for classification |
+| `economia` | Always starts at Luna, no triage: doesn't pay for classification |
 | `dupla` | The executor does it, Claude Sonnet reviews, fixes and runs the tests |
 | `ataque-defesa` | The builder builds, the attacker (Sol) tries to break it, the defender (Sonnet) fixes it |
-| `conselho` | Carbon + Sol + Sonnet answer in parallel without editing; Opus judges. The most expensive |
+| `conselho` | Sol + Hydrogen Medium + Sonnet answer in parallel without editing; Opus judges. The most expensive |
 
 Each step receives the previous step's result, and the run stops at the first step that fails. To write your
 own, use Settings, Orchestration (the JSON is validated before saving). Each step has
@@ -390,8 +401,9 @@ Want a different scoring criterion? Edit [`rubrica.md`](rubrica.md), which is pl
   `raw.githubusercontent.com`, with a validated name and a size limit.
 - **Your text stays home.** `neural.db` contains the task text and is in `.gitignore`. Don't publish it.
 
-Agent permissions: the default mode accepts file edits without asking for confirmation, and Codex runs commands inside
-the `workspace-write` sandbox. You can pick another mode in Settings or with `--permission`. Use `--cwd` on a clean git repository, so you can review and undo what they change.
+Agent permissions: the default mode accepts file edits without asking for confirmation, Codex runs commands inside
+the `workspace-write` sandbox, and Claude can run only test commands (`pytest`, `unittest`, `npm test`, `cargo test`,
+`go test`, `dotnet test`). Those tests run your project's code **without a sandbox**. Gemini runs no commands. You can pick another mode in Settings or with `--permission`. Use `--cwd` on a clean git repository, so you can review and undo what they change.
 
 ---
 
@@ -400,7 +412,7 @@ the `workspace-write` sandbox. You can pick another mode in Settings or with `--
 - **Classification isn't free.** Without cache and without `--level`, each task pays ~10.4k extra tokens.
   For a single trivial task, going straight to one CLI is cheaper.
 - **Escalating costs.** Each step is a new call, with the fixed toll from the table above.
-- **The score is a model's opinion.** Hydrogen can get the level wrong. Escalation fixes it upward; downward,
+- **The score is a model's opinion.** Luna can get the level wrong. Escalation fixes it upward; downward,
   nobody fixes it, and you pay for a Claude where a Gemini would do.
 - **`--plan` depends on a good split.** Each part works on its own copy and Neural merges the changes. An agent
   resolves conflicts, but if the orchestrator splits badly, two parts may still need each other.
