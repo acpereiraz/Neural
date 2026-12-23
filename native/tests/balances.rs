@@ -25,8 +25,8 @@ fn preview_and_dispatch_ignore_stale_or_unrelated_quota() {
     let e = Engine::new(Default::default(), cli::defaults());
     let mut b = e.usage.lock().unwrap();
     for (name, group, left) in [
-        ("gemini", "Gemini Models", 0.),
-        ("chatgpt", "codex", 92.),
+        ("chatgpt", "codex", 0.),
+        ("gemini", "Gemini Models", 92.),
         ("claude", "", 50.),
     ] {
         b.merge(

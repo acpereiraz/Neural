@@ -111,7 +111,7 @@
       ],
       "permissions": {
         "plan": ["--permission-mode", "plan"],
-        "edits": ["--permission-mode", "acceptEdits"],
+        "edits": ["--permission-mode", "acceptEdits", "--allowedTools", "Bash(python -m unittest:*),Bash(python -m pytest:*),Bash(pytest:*),Bash(npm test:*),Bash(npm run test:*),Bash(cargo test:*),Bash(go test:*),Bash(dotnet test:*)"],
         "auto": ["--permission-mode", "auto"],
         "bypass": ["--permission-mode", "bypassPermissions"]
       },
@@ -125,10 +125,12 @@
   },
   "permission": "edits",
   "orchestrator": {
-    "warrior": "gemini",
+    "warrior": "chatgpt",
     "args": [
-      "--model",
-      "gemini-4-hydrogen-low"
+      "-m",
+      "gpt-6-luna",
+      "-c",
+      "model_reasoning_effort=low"
     ]
   },
   "timeout_seconds": 1800,
@@ -157,7 +159,7 @@
       ]
     },
     "economia": {
-      "description": "Sem triagem: começa sempre no Hydrogen e só sobe se falhar. Não paga a classificação.",
+      "description": "Sem triagem: começa sempre no Luna e só sobe se falhar. Não paga a classificação.",
       "steps": [
         {
           "name": "Executor",
@@ -189,7 +191,7 @@
         },
         {
           "name": "Atacante",
-          "level": 5,
+          "level": 3,
           "role": "ATACANTE. Tente quebrar o que a etapa anterior fez: entradas inválidas, segurança, casos de borda. Não corrija nada: liste só as falhas que você provou, com como reproduzir."
         },
         {
@@ -205,7 +207,7 @@
         {
           "name": "Conselho",
           "levels": [
-            2,
+            3,
             5,
             8
           ],
@@ -222,38 +224,16 @@
   "tiers": [
     {
       "name": "Anjo",
-      "warrior": "gemini",
-      "agents": [
-        {
-          "name": "Hydrogen",
-          "effort": "low",
-          "args": [
-            "--model",
-            "gemini-4-hydrogen-low"
-          ]
-        },
-        {
-          "name": "Carbon",
-          "effort": "medium",
-          "args": [
-            "--model",
-            "gemini-4-carbon-medium"
-          ]
-        },
-        {
-          "name": "Neon",
-          "effort": "high",
-          "args": [
-            "--model",
-            "gemini-4-neon-high"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "Arcanjo",
       "warrior": "chatgpt",
       "agents": [
+        {
+          "name": "Luna",
+          "effort": "medium",
+          "args": [
+            "-m",
+            "gpt-6-luna"
+          ]
+        },
         {
           "name": "Terra",
           "effort": "low",
@@ -269,13 +249,35 @@
             "-m",
             "gpt-6.2-sol"
           ]
+        }
+      ]
+    },
+    {
+      "name": "Arcanjo",
+      "warrior": "gemini",
+      "agents": [
+        {
+          "name": "Hydrogen Low",
+          "effort": "low",
+          "args": [
+            "--model",
+            "gemini-4-hydrogen-low"
+          ]
         },
         {
-          "name": "Astra",
+          "name": "Hydrogen Medium",
+          "effort": "medium",
+          "args": [
+            "--model",
+            "gemini-4-hydrogen-medium"
+          ]
+        },
+        {
+          "name": "Hydrogen High",
           "effort": "high",
           "args": [
-            "-m",
-            "gpt-6.2-astra"
+            "--model",
+            "gemini-4-hydrogen-high"
           ]
         }
       ]

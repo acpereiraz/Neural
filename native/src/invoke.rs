@@ -124,7 +124,8 @@ impl Invocation<'_> {
         let result = cli::run(help, vec![], Duration::from_secs(10), cancel)?;
         let text = format!("{}\n{}", result.stdout, result.stderr);
         if !result.success
-            || permissions.iter().any(|flag| {
+            // Rules such as Bash(cargo test:*) are values that no help text lists.
+            || permissions.iter().filter(|p| !p.contains('(')).any(|flag| {
                 !text
                     .split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
                     .any(|s| s == flag)

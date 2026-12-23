@@ -32,11 +32,63 @@ pub fn now() -> f64 {
 const WORKER: &str = "Você faz parte de uma equipe de IAs. Se a tarefa estiver além da sua capacidade, responda apenas com uma linha 'ESCALAR: <nível 1-9 que ela exige> <motivo>'. Se só o usuário pode destravar (uma decisão, senha, acesso ou arquivo que não existe), não adivinhe: responda apenas com uma linha 'BLOQUEADO: <a pergunta para o usuário>'. Ao terminar, diga em uma linha o que você verificou. Responda no idioma em que a tarefa foi escrita.\n\nTAREFA:\n";
 const NO_COMMANDS: &str = "Neste modo você não pode executar comandos de terminal: qualquer tentativa encerra sua vez. Use só as ferramentas de ler, buscar e editar arquivos. O Neural roda a verificação depois. Se um comando for indispensável para a tarefa, escale.\n\n";
 /// Agy ends the whole turn when it asks for a command without a terminal to approve it.
-fn limits(provider: &str, permission: &str) -> &'static str {
-    match (provider, permission) {
-        ("gemini", "edits" | "auto") => NO_COMMANDS,
-        _ => "",
+/// It also has no tool to list or search files, so it gets their names.
+fn limits(provider: &str, permission: &str, root: &Path) -> String {
+    if provider != "gemini" || !matches!(permission, "edits" | "auto") {
+        return String::new();
     }
+    let files = listing(root);
+    if files.is_empty() {
+        return NO_COMMANDS.into();
+    }
+    format!(
+        "{NO_COMMANDS}ARQUIVOS DO PROJETO:\n{}\n\n",
+        files.join("\n")
+    )
+}
+/// Files nearest to the root first.
+// shortcut: 300 names and a fixed list of ignored folders, use .gitignore if large projects need it
+fn listing(root: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    let mut folders = std::collections::VecDeque::from([root.to_owned()]);
+    while let Some(folder) = folders.pop_front() {
+        let mut entries: Vec<_> = std::fs::read_dir(&folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(info) = entry.path().symlink_metadata() else {
+                continue;
+            };
+            if name.starts_with('.') || crate::review::link(&info) {
+                continue;
+            }
+            if info.is_dir() {
+                if ![
+                    "node_modules",
+                    "target",
+                    "dist",
+                    "build",
+                    "venv",
+                    "__pycache__",
+                ]
+                .contains(&name.as_str())
+                {
+                    folders.push_back(entry.path());
+                }
+            } else if let Ok(path) = entry.path().strip_prefix(root) {
+                files.push(path.to_string_lossy().replace('\\', "/"));
+                if files.len() == 300 {
+                    files.push("… (há mais arquivos)".into());
+                    return files;
+                }
+            }
+        }
+    }
+    files
 }
 static SIMPLE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^\W*(liste|listar|list|mostre|mostrar|show|qual|quais|what|which|o que|explique|explain|renomeie|rename|conte|count|encontre|find|procure|search|leia|read|resuma|summari[sz]e|traduza|translate|responda|answer|rode|run|execute|verifique|check|onde|where|como|how|diga|say|imprima|print)\b").unwrap()
@@ -604,7 +656,7 @@ impl Job<'_, '_> {
                 &spec["effort"][agent["effort"].as_str().unwrap_or("")],
             )?);
             let count = |s: &str| s.chars().count() as u64;
-            let limits = limits(provider, self.permission);
+            let limits = limits(provider, self.permission, run.work.root());
             let mut prompt = format!("{rules}{context}{limits}{WORKER}{}{handoff}", run.task);
             let budget = cfg["prompt_max_chars"].as_u64().unwrap_or(0);
             let mut map = count(&context);

@@ -16,15 +16,16 @@ fn setup(replies: [&str; 3]) -> (tempfile::TempDir, Engine, Request) {
     std::fs::create_dir(&folder).unwrap();
     let mut cfg = cli::defaults();
     let script = common::fake_cli();
-    for (name, reply) in ["gemini", "chatgpt", "claude"].into_iter().zip(replies) {
+    for (name, reply) in ["chatgpt", "gemini", "claude"].into_iter().zip(replies) {
         cfg["warriors"][name] = json!({"cmd":[script,name,reply,"reply:{\"level\": 2}"]});
     }
     // The classifier runs with the same read-only checks as a real CLI.
     let shim = common::shim(temp.path());
-    let agy = &mut cfg["warriors"]["gemini"];
-    agy["cmd"][0] = json!(shim);
-    agy["version"] = json!(["agy", "--version"]);
-    agy["permissions"] = json!({"plan":["--mode","plan"],"edits":["--mode","accept-edits"]});
+    let orchestrator = &mut cfg["warriors"]["chatgpt"];
+    orchestrator["cmd"][0] = json!(shim);
+    orchestrator["version"] = json!(["codex", "--version"]);
+    orchestrator["permissions"] =
+        json!({"plan":["-s","read-only"],"edits":["-s","workspace-write"]});
     let engine = Engine::new(temp.path().join("profile"), cfg);
     let req = Request {
         task: "Crie um site".into(),
@@ -86,16 +87,21 @@ fn quota_and_block() {
 #[test]
 fn only_agy_is_told_that_commands_are_denied() {
     let (_dir, engine, mut req) = setup(["", "", ""]);
+    std::fs::create_dir_all(req.folder.join("node_modules/dep")).unwrap();
+    std::fs::create_dir(req.folder.join("src")).unwrap();
+    for file in ["src/app.js", ".env", "node_modules/dep/index.js"] {
+        std::fs::write(req.folder.join(file), "").unwrap();
+    }
     let mut cfg = (*engine.config).clone();
     for name in ["gemini", "chatgpt", "claude"] {
         cfg["warriors"][name] = json!({"cmd":[common::fake_cli(),"echo"]});
     }
     let engine = engine.with_config(cfg);
     for (level, permission, told) in [
-        (1, "edits", true),
-        (1, "auto", true),
-        (1, "bypass", false),
-        (4, "edits", false),
+        (4, "edits", true),
+        (4, "auto", true),
+        (4, "bypass", false),
+        (1, "edits", false),
         (7, "edits", false),
     ] {
         req.level = Some(level);
@@ -107,6 +113,11 @@ fn only_agy_is_told_that_commands_are_denied() {
             prompt.contains("não pode executar comandos"),
             told,
             "{level} {permission}"
+        );
+        // Agy cannot list files. Hidden and generated ones stay out.
+        assert_eq!(
+            prompt.contains("ARQUIVOS DO PROJETO:\nsrc/app.js\n\n"),
+            told
         );
     }
 }

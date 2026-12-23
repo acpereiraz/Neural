@@ -10,7 +10,7 @@ pub fn fake_cli() -> PathBuf {
 pub fn shim(dir: &Path) -> PathBuf {
     let shim = dir.join("fixture.cmd");
     let text = format!(
-        "@echo off\r\nif \"%~1\"==\"--version\" (echo 1.2.3& exit /b 0)\r\nif \"%~1\"==\"--help\" (echo --mode plan accept-edits& exit /b 0)\r\n\"{}\" %*\r\n",
+        "@echo off\r\nif \"%~1\"==\"--version\" (echo 1.2.3& exit /b 0)\r\nif \"%~1\"==\"--help\" (echo --mode plan accept-edits -s read-only workspace-write& exit /b 0)\r\n\"{}\" %*\r\n",
         fake_cli().display()
     );
     std::fs::write(&shim, text).unwrap();

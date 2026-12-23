@@ -34,8 +34,12 @@ impl Fixture {
         let shim = common::shim(temp.path());
         let answer = format!("file:{}", answer.display());
         let mut cfg = cli::defaults();
-        for (name, reply) in ["gemini", "chatgpt", "claude"].into_iter().zip(replies) {
+        for (name, reply) in ["chatgpt", "gemini", "claude"].into_iter().zip(replies) {
             cfg["warriors"][name] = json!({"cmd":[shim,name,reply,answer],"version":[name,"--version"],"permissions":{"plan":["--mode","plan"],"edits":["--mode","accept-edits"]}});
+            if name == "chatgpt" {
+                cfg["warriors"][name]["permissions"] =
+                    json!({"plan":["-s","read-only"],"edits":["-s","workspace-write"]});
+            }
         }
         Self { temp, folder, cfg }
     }
@@ -213,7 +217,7 @@ fn models_pass_results_and_resume_at_the_next_step() {
     let mut first = levels(&events);
     assert_eq!(first.pop(), Some(9));
     first.sort();
-    assert_eq!(first, [2, 5, 8]);
+    assert_eq!(first, [3, 5, 8]);
     assert!(
         kind(&events, "task")[3]["task"]
             .as_str()
@@ -396,8 +400,8 @@ fn statistics_and_estimates_use_recorded_costs() {
     let f = Fixture::new([OK; 3], OK);
     f.record(&[
         json!({"run":"a","ts":now(),"type":"classified","level":2,"tokens":100}),
-        json!({"run":"a","ts":now(),"type":"result","warrior":"gemini","level":2,"attempt":1,"status":"escalate","tokens":300,"ms":10}),
-        json!({"run":"a","ts":now(),"type":"result","warrior":"chatgpt","level":5,"attempt":2,"status":"ok","tokens":600,"ms":30}),
+        json!({"run":"a","ts":now(),"type":"result","warrior":"chatgpt","level":2,"attempt":1,"status":"escalate","tokens":300,"ms":10}),
+        json!({"run":"a","ts":now(),"type":"result","warrior":"gemini","level":5,"attempt":2,"status":"ok","tokens":600,"ms":30}),
         json!({"run":"a","ts":now(),"type":"verify","ok":true,"regressions":[]}),
         json!({"run":"a","ts":now(),"type":"run_end","status":"ok","attempts":2,"ms":40}),
         json!({"run":"b","ts":now(),"type":"classified","level":1,"triaged":true,"tokens":0}),
