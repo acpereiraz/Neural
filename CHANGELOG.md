@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Removed
+- The previous Python and Electron version and its design documents. The last source is in the `v0.4.0` tag.
+
+### Changed
+- All tests run with `cargo test` and no longer need Python.
+
+### Fixed
+- The offline message no longer tells you to run the old Python server.
+
 ## 0.4.0 - 2026-12-22
 
 ### Changed

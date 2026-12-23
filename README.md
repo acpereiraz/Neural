@@ -294,10 +294,10 @@ The core, the command line, the local server and the window were rewritten in Ru
   by the Rust core on `127.0.0.1`.
 - It was tested with real tasks on Gemini and Claude: automatic classification, parallel plans, stop and resume,
   continue, review and undo. ChatGPT was out of quota during that test, so only the switch to another AI was checked.
-- The routing was compared with the Python version in 31,104 scenarios.
+- The routing gives the same answers as the previous version in 31,104 scenarios.
 
-The previous version in Python and Electron (`neural.py` and `app/`) stays in the repository as the reference for the
-tests. See [docs/RUST-NATIVE.md](docs/RUST-NATIVE.md) (Portuguese) for what was tested and the known limits.
+The previous version, in Python and Electron, is no longer part of this branch. Its last source is in the
+[`v0.4.0` tag](https://github.com/acpereiraz/Neural/tree/v0.4.0). See [docs/RUST-NATIVE.md](docs/RUST-NATIVE.md) (Portuguese) for what was tested and the known limits.
 
 ---
 
@@ -434,8 +434,8 @@ Neural answers "all remaining AIs are out of quota right now" and exits with cod
 miracles aren't on the roadmap yet.
 
 **Do the tests spend my quota?**
-No. The tests that call an AI use `tests/fake_cli.py`, a fake CLI that pretends to be each AI, including when it hangs,
-runs out of quota or leaves a grandchild process holding the pipe.
+No. The tests that call an AI use [`fake_cli.rs`](native/examples/fake_cli.rs), a fake CLI that pretends to be each AI,
+including when it hangs or runs out of quota.
 
 **Can I swap the models?**
 Yes, in Settings, Agents and models. Just don't call Haiku "Opus"; the app won't notice, but
@@ -450,21 +450,16 @@ Because APIs charge per token, and you already pay a monthly fee. Neural exists 
 
 ```
 native/src/        core, neural-cli, local server and window, in Rust
-native/tests/      tests, including the comparison with the Python version
+native/tests/      tests, with a fake CLI in native/examples/
 view.html          the interface: conversations, review, settings and the 3D brain
 vendor/            fonts and three.js, bundled into the executable
 rubrica.md         the orchestrator's 1-9 scoring criterion
 config.json        CLIs, 9 agents, orchestration models, timeouts and defaults
 skills/            neural-core + hub.json with the curated list
-neural.py, app/    previous version in Python and Electron, kept as reference
 ```
 
 Each step becomes a row in the `events` table of `neural.db` (`task` → `classified` → `dispatch` → `result` … → `run_end`),
 which feeds the app and `--stats`.
-
-## Roadmap
-
-The original ideas and design are in the [technical design document](docs/TDD.md) (Portuguese).
 
 ## License
 

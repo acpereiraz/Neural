@@ -1,3 +1,4 @@
+mod common;
 use neural::{
     cli,
     engine::{Engine, Request},
@@ -14,21 +15,12 @@ fn setup(replies: [&str; 3]) -> (tempfile::TempDir, Engine, Request) {
     let folder = temp.path().join("projeto com espaços");
     std::fs::create_dir(&folder).unwrap();
     let mut cfg = cli::defaults();
-    let script = std::path::absolute("../tests/fake_cli.py").unwrap();
+    let script = common::fake_cli();
     for (name, reply) in ["gemini", "chatgpt", "claude"].into_iter().zip(replies) {
-        cfg["warriors"][name] = json!({"cmd":["python",script,name,reply,"reply:{\"level\": 2}"]});
+        cfg["warriors"][name] = json!({"cmd":[script,name,reply,"reply:{\"level\": 2}"]});
     }
     // The classifier runs with the same read-only checks as a real CLI.
-    let shim = temp.path().join("fixture.cmd");
-    std::fs::write(
-        &shim,
-        r#"@echo off
-if "%~1"=="--version" (echo 1.2.3 & exit /b 0)
-if "%~1"=="--help" (echo --mode plan accept-edits & exit /b 0)
-python %*
-"#,
-    )
-    .unwrap();
+    let shim = common::shim(temp.path());
     let agy = &mut cfg["warriors"]["gemini"];
     agy["cmd"][0] = json!(shim);
     agy["version"] = json!(["agy", "--version"]);
@@ -52,7 +44,6 @@ fn execute(engine: &Engine, req: &Request) -> Vec<Value> {
     events
 }
 #[test]
-#[ignore = "uses the V2 Python CLI test double"]
 fn handoff_and_history() {
     let (_dir, engine, req) = setup([
         "reply:ESCALAR: 6 difícil",
@@ -77,7 +68,6 @@ fn handoff_and_history() {
     );
 }
 #[test]
-#[ignore = "uses the V2 Python CLI test double"]
 fn quota_and_block() {
     let (_dir, engine, mut req) =
         setup(["fail:429", "reply:BLOQUEADO: Qual pasta?", "reply:errado"]);
@@ -94,12 +84,11 @@ fn quota_and_block() {
     );
 }
 #[test]
-#[ignore = "uses Python to echo the prompt"]
 fn only_agy_is_told_that_commands_are_denied() {
     let (_dir, engine, mut req) = setup(["", "", ""]);
     let mut cfg = (*engine.config).clone();
     for name in ["gemini", "chatgpt", "claude"] {
-        cfg["warriors"][name] = json!({"cmd":["python","-c","import sys;sys.stdout.buffer.write(sys.stdin.buffer.read())"]});
+        cfg["warriors"][name] = json!({"cmd":[common::fake_cli(),"echo"]});
     }
     let engine = engine.with_config(cfg);
     for (level, permission, told) in [
@@ -122,15 +111,10 @@ fn only_agy_is_told_that_commands_are_denied() {
     }
 }
 #[test]
-#[ignore = "uses a Python subprocess as a streaming test double"]
 fn live_before_exit_and_cancellation() {
     let temp = tempfile::tempdir().unwrap();
-    let mut cmd = cli::command("python").unwrap();
-    cmd.current_dir(temp.path()).args([
-        "-u",
-        "-c",
-        "import time; print('streaming'); time.sleep(30)",
-    ]);
+    let mut cmd = cli::command(common::fake_cli().to_str().unwrap()).unwrap();
+    cmd.current_dir(temp.path()).arg("stream");
     let cancel = AtomicBool::new(false);
     let result = cli::stream(cmd, Vec::new(), Duration::from_secs(5), &cancel, |line| {
         assert_eq!(line, "streaming");
@@ -140,7 +124,6 @@ fn live_before_exit_and_cancellation() {
 }
 
 #[test]
-#[ignore = "uses the V2 Python CLI test double"]
 fn native_edit_can_be_reviewed_and_undone() {
     use neural::review::{Revision, Shadow};
     let (_dir, engine, mut req) = setup(["reply:ok", "reply:ok", "reply:ok"]);

@@ -7,7 +7,7 @@
 <title>Neural</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2317181d'/%3E%3Cg transform='translate(12 14.5) scale(.625)'%3E%3Cpath fill='%23aaafff' d='M0 0h15v56H0zm49 0h15v56H49z'/%3E%3Cpath fill='%23858ddd' d='M0 0h16l48 56H48z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
-  /* ===== Neural V2 (docs/TDD-V2.md): grafite, ação principal em lilás, três painéis ===== */
+  /* ===== Neural V2: grafite, ação principal em lilás, três painéis ===== */
   :root { color-scheme: dark;
     --t-xs:12px; --t-sm:14px; --t-md:16px; --t-lg:19px; --t-xl:23px; --t-2xl:28px;  /* escala 1,2: hierarquia por peso e cor, não só tamanho */
     --r-xs:6px; --r-sm:8px; --r-md:12px; --r-lg:16px;  /* chip · controle · cartão · janela */
@@ -485,7 +485,7 @@
   .cp { font-size:var(--t-xs); padding:3px 8px; border-radius:var(--r-xs); background:var(--surface-2); border:1px solid var(--line-2); color:var(--dim); cursor:pointer; }
   .cp:hover { color:var(--ink); }
 
-  /* ---- adaptativo (TDD-V2 §5): menos espaço recolhe a navegação; a revisão abre em largura integral ---- */
+  /* ---- adaptativo: menos espaço recolhe a navegação; a revisão abre em largura integral ---- */
   @media (max-width: 1439px) { :root { --navw:250px; --agentw:240px; } }
   @media (max-width: 1199px) {
     :root { --navw:0px; }
@@ -907,7 +907,7 @@ const I18N = {
     cwd: "Pasta do projeto", mode: "Modo", strategy: "Modelo de orquestração", level_pick: "Nível",
     mode_single: "Uma tarefa", mode_plan: "Plano: dividir em partes", mode_multi: "Várias: uma por linha",
     lvl_auto: "nível auto", send: "Enviar", queued: "Na fila. Acompanhe no cérebro.",
-    offline: "Servidor fora do ar: rode python neural.py --serve",
+    offline: "Servidor fora do ar: feche e abra o Neural",
     st_idle: "livre", st_thinking: "pensando", st_working: "trabalhando", st_ok: "ok", st_fail: "falhou", st_escalate: "escalou",
     st_error: "erro", st_timeout: "tempo esgotado", st_quota: "sem cota", st_auth: "sem login", st_missing: "não instalada", st_partial: "parcial", st_interrupted: "interrompida",
     orch: "Orquestrador", orch_meta: "classifica de 1 a 9", level: "nível", auto: "auto", step: "Etapa",
@@ -979,7 +979,7 @@ const I18N = {
     cwd: "Project folder", mode: "Mode", strategy: "Orchestration model", level_pick: "Level",
     mode_single: "One task", mode_plan: "Plan: split into parts", mode_multi: "Several: one per line",
     lvl_auto: "auto level", send: "Send", queued: "Queued. Watch it in the brain.",
-    offline: "Server is down: run python neural.py --serve",
+    offline: "Server is down: close and reopen Neural",
     st_idle: "idle", st_thinking: "thinking", st_working: "working", st_ok: "ok", st_fail: "failed", st_escalate: "escalated",
     st_error: "error", st_timeout: "timed out", st_quota: "out of quota", st_auth: "not logged in", st_missing: "not installed", st_partial: "partial", st_interrupted: "interrupted",
     orch: "Orchestrator", orch_meta: "grades 1 to 9", level: "level", auto: "auto", step: "Step",
@@ -1051,7 +1051,7 @@ const I18N = {
     cwd: "Carpeta del proyecto", mode: "Modo", strategy: "Modelo de orquestación", level_pick: "Nivel",
     mode_single: "Una tarea", mode_plan: "Plan: dividir en partes", mode_multi: "Varias: una por línea",
     lvl_auto: "nivel auto", send: "Enviar", queued: "En cola. Síguelo en el cerebro.",
-    offline: "Servidor caído: ejecuta python neural.py --serve",
+    offline: "Servidor caído: cierra y vuelve a abrir Neural",
     st_idle: "libre", st_thinking: "pensando", st_working: "trabajando", st_ok: "ok", st_fail: "falló", st_escalate: "escaló",
     st_error: "error", st_timeout: "tiempo agotado", st_quota: "sin cuota", st_auth: "sin sesión", st_missing: "no instalada", st_partial: "parcial", st_interrupted: "interrumpida",
     orch: "Orquestador", orch_meta: "clasifica de 1 a 9", level: "nivel", auto: "auto", step: "Etapa",
@@ -1101,7 +1101,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const trName = (pre, n) => I18N[lang][pre + n] || n;  // nomes e descrições dos modelos embutidos
 const stName = s => t("st_" + s) === "st_" + s ? s : t("st_" + s);
 
-// ================= cena: malha neural com o percurso da execução (TDD-V2 §8, Figura 2) =================
+// ================= cena: malha neural com o percurso da execução =================
 const $ = id => document.getElementById(id);
 const host = $("scene");
 const scene = new THREE.Scene();
@@ -2297,7 +2297,7 @@ async function post(path, body) {
 }
 function formMsg(text, ok) { $("formmsg").textContent = text; $("formmsg").className = ok ? "okmsg" : "errmsg"; }
 // Projetos: pastas vinculadas, guardadas neste computador. No app, o seletor nativo de pastas.
-// shortcut: lista no localStorage, sem histórico separado por projeto; vira tabela no SQLite com P-01..P-04 do TDD
+// shortcut: lista no localStorage, sem histórico separado por projeto; vira tabela no SQLite
 let pendingFolder = "";
 const desktopProjects = window.neural?.projectState?.();
 if (desktopProjects) {
@@ -3101,7 +3101,7 @@ function applyLang() {
   if ($("settings").open) setView(view);
 }
 $("lang").onchange = () => { lang = $("lang").value; localStorage.setItem("neural.lang", lang); applyLang(); };
-// Demo local: o fluxo da Figura 2 do TDD-V2 (Neon escala, Astra implementa, Sonnet revisa). Sem servidor e sem gastar cota.
+// Demo local: Neon escala, Astra implementa, Sonnet revisa. Sem servidor e sem gastar cota.
 $("demo").onclick = () => {
   if ($("settings").open) $("settings").close();  // a demo acontece na conversa, atrás da janela
   const tag = Math.random() * 1e4 | 0, A = "demo" + tag, now = () => Date.now() / 1000;

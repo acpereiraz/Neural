@@ -111,7 +111,7 @@ fn only_the_page_can_use_the_api() {
         .call()
         .unwrap();
     assert!(script.content_type().contains("javascript"));
-    for path in ["vendor/../view.html", "vendor/%2e%2e/neural.py", "other"] {
+    for path in ["vendor/../view.html", "vendor/%2e%2e/config.json", "other"] {
         assert_eq!(app.get(path).0, 404);
     }
     assert_eq!(app.post("task", json!([])).0, 400);

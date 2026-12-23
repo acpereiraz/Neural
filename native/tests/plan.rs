@@ -1,3 +1,4 @@
+mod common;
 use neural::{
     cli,
     engine::{Engine, Mode, Request, now},
@@ -27,24 +28,14 @@ impl Fixture {
         let folder = temp.path().join("projeto com espaços");
         std::fs::create_dir(&folder).unwrap();
         let folder = dunce::canonicalize(folder).unwrap();
-        // A small launcher keeps JSON out of the batch file's argument parser.
+        // A file keeps JSON out of the batch file's argument parser.
         let answer = temp.path().join("orchestrator.txt");
         std::fs::write(&answer, orchestrator).unwrap();
-        let launcher = temp.path().join("launcher.py");
-        std::fs::write(
-            &launcher,
-            format!(
-                "import runpy,sys\nsys.argv[3:3]=[open({:?},encoding='utf-8').read()]\nrunpy.run_path({:?},run_name='__main__')\n",
-                answer,
-                std::path::absolute("../tests/fake_cli.py").unwrap()
-            ),
-        )
-        .unwrap();
-        let shim = temp.path().join("fixture.cmd");
-        std::fs::write(&shim, "@echo off\r\nif \"%~1\"==\"--version\" (echo 1.2.3& exit /b 0)\r\nif \"%~1\"==\"--help\" (echo --mode plan accept-edits& exit /b 0)\r\npython %*\r\n").unwrap();
+        let shim = common::shim(temp.path());
+        let answer = format!("file:{}", answer.display());
         let mut cfg = cli::defaults();
         for (name, reply) in ["gemini", "chatgpt", "claude"].into_iter().zip(replies) {
-            cfg["warriors"][name] = json!({"cmd":[shim,launcher,name,reply],"version":[name,"--version"],"permissions":{"plan":["--mode","plan"],"edits":["--mode","accept-edits"]}});
+            cfg["warriors"][name] = json!({"cmd":[shim,name,reply,answer],"version":[name,"--version"],"permissions":{"plan":["--mode","plan"],"edits":["--mode","accept-edits"]}});
         }
         Self { temp, folder, cfg }
     }
@@ -101,7 +92,6 @@ fn plan_reply(parts: Value) -> String {
 }
 
 #[test]
-#[ignore = "uses the V2 Python CLI test double"]
 fn parts_work_in_isolated_copies_and_merge() {
     let plan = plan_reply(
         json!([{"task":"@write a.txt A","level":1},{"task":"@write b.txt B","level":4},{"task":"@write c.txt C","level":9}]),
@@ -143,7 +133,7 @@ fn parts_work_in_isolated_copies_and_merge() {
 
     // Only the failed part runs again.
     let old = events[0]["run"].as_str().unwrap().to_owned();
-    f.cfg["warriors"]["claude"]["cmd"][3] = json!(OK);
+    f.cfg["warriors"]["claude"]["cmd"][2] = json!(OK);
     let events = f.run(&f.request("", Mode::Resume(old.clone())));
     assert_eq!(levels(&events), [9], "{events:#?}");
     assert_eq!(f.read("c.txt"), "C\n");
@@ -158,7 +148,6 @@ fn parts_work_in_isolated_copies_and_merge() {
 }
 
 #[test]
-#[ignore = "uses the V2 Python CLI test double"]
 fn conflicts_are_resolved_by_an_agent() {
     let plan = plan_reply(
         json!([{"task":"@write f.txt A","level":1},{"task":"@write f.txt B","level":1}]),
@@ -175,7 +164,6 @@ fn conflicts_are_resolved_by_an_agent() {
 }
 
 #[test]
-#[ignore = "uses the V2 Python CLI test double"]
 fn dependencies_wait_and_failures_stop_dependents() {
     let plan =
         plan_reply(json!([{"task":"backend","level":4},{"task":"frontend","level":7,"after":[1]}]));
@@ -193,7 +181,7 @@ fn dependencies_wait_and_failures_stop_dependents() {
     let front = kind(&events, "task")[1]["task"].as_str().unwrap();
     assert!(front.contains("JÁ FEITO ANTES") && front.contains("[1] backend\nfeito"));
     for name in ["gemini", "chatgpt", "claude"] {
-        f.cfg["warriors"][name]["cmd"][3] = json!("fail");
+        f.cfg["warriors"][name]["cmd"][2] = json!("fail");
     }
     std::fs::write(
         f.temp.path().join("orchestrator.txt"),
@@ -211,7 +199,6 @@ fn dependencies_wait_and_failures_stop_dependents() {
 }
 
 #[test]
-#[ignore = "uses the V2 Python CLI test double"]
 fn models_pass_results_and_resume_at_the_next_step() {
     let mut f = Fixture::new([OK; 3], r#"reply:{"level": 2}"#);
     let mut req = f.request("Crie algo", Mode::Single);
@@ -250,7 +237,6 @@ fn models_pass_results_and_resume_at_the_next_step() {
 }
 
 #[test]
-#[ignore = "uses the V2 Python CLI test double"]
 fn verification_stops_a_false_success() {
     let mut f = Fixture::new([OK; 3], r#"reply:{"level": 1}"#);
     f.cfg["verify_cmd"] = json!("if exist quebrado.txt (echo FAILED t::x& exit /b 1)");
@@ -329,7 +315,6 @@ fn until(what: &str, check: impl Fn() -> bool) {
     }
 }
 #[test]
-#[ignore = "uses the V2 Python CLI test double"]
 fn queue_survives_restart_and_runs_projects_in_parallel() {
     let f = Fixture::new([OK, "sleep1", OK], OK);
     let other = f.temp.path().join("outro");
@@ -389,7 +374,6 @@ fn queue_survives_restart_and_runs_projects_in_parallel() {
 }
 
 #[test]
-#[ignore = "uses the V2 Python CLI test double"]
 fn cancelling_a_plan_stops_every_part() {
     let plan = plan_reply(json!([{"task":"um","level":4},{"task":"dois","level":4}]));
     let f = Fixture::new([OK, "sleep", OK], &plan);

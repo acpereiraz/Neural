@@ -11,7 +11,7 @@ fn provider_recordings() {
         ("chatgpt", "codex-0.176.0-stream", 4690, 27776),
         ("claude", "claude-2.1.154-stream", 6141, 21570),
     ] {
-        let dir = Path::new("../tests/contracts").join(name).join(version);
+        let dir = Path::new("tests/contracts").join(name).join(version);
         let out = fs::read_to_string(dir.join("out")).unwrap();
         let err = fs::read_to_string(dir.join("err")).unwrap();
         let reply = protocol::decode(&config["warriors"][name], true, &out, &err);

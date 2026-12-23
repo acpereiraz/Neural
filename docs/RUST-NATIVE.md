@@ -1,14 +1,14 @@
 # Neural desktop em Rust
 
-A referência de comportamento é a V2 do commit 939b71d. A interface é a mesma página da V2, `view.html`, incorporada ao executável. Uma janela em Rust exibe essa página com o WebView2 do Windows, e um servidor em Rust em 127.0.0.1 atende às mesmas rotas do core em Python. O aplicativo também incorpora a configuração padrão e o SQLite. Agy, Codex e Claude permanecem integrações externas com as assinaturas locais.
+A referência de comportamento é a V2, em Python e Electron, no commit 939b71d. O último código dela está na [tag `v0.4.0`](https://github.com/acpereiraz/Neural/tree/v0.4.0). A interface é a mesma página da V2, `view.html`, incorporada ao executável. Uma janela em Rust exibe essa página com o WebView2 do Windows, e um servidor em Rust em 127.0.0.1 atende às mesmas rotas do core em Python. O aplicativo também incorpora a configuração padrão e o SQLite. Agy, Codex e Claude permanecem integrações externas com as assinaturas locais.
 
-O código fica em `native/src`: `server.rs` tem as rotas, `main.rs` e `window.rs` têm a janela, e `bridge.js` substitui o preload do Electron e desenha os botões da janela. Uma mudança em `view.html` vale para a V2 e para o app em Rust.
+O código fica em `native/src`: `server.rs` tem as rotas, `main.rs` e `window.rs` têm a janela, e `bridge.js` substitui o preload do Electron e desenha os botões da janela.
 
 ## Como validar
 
-Na pasta native, execute `cargo test --locked` para testes isolados. Com o Python de desenvolvimento instalado, `cargo test --locked -- --include-ignored` compara as decisões com a V2 e troca eventos em um banco temporário criado pelo core original. O executável dispensa o Python.
+Na pasta native, execute `cargo test --locked`. Os testes usam uma CLI falsa em Rust, `examples/fake_cli.rs`, e não gastam cota. As respostas de roteamento da V2 estão gravadas em `tests/routing.txt`.
 
-Para capturar uma tela, defina `NEURAL_SMOKE_SCREENSHOT` com o caminho de um PNG e execute `neural.exe`. `NEURAL_SMOKE_JS` roda um trecho na página antes da captura, `NEURAL_SMOKE_MS` define a espera e `NEURAL_HOME` escolhe um perfil de teste. O Electron aceita as mesmas variáveis de script e espera em `npm run smoke`, o que permite comparar as duas telas.
+Para capturar uma tela, defina `NEURAL_SMOKE_SCREENSHOT` com o caminho de um PNG e execute `neural.exe`. `NEURAL_SMOKE_JS` roda um trecho na página antes da captura, `NEURAL_SMOKE_MS` define a espera e `NEURAL_HOME` escolhe um perfil de teste.
 
 ## Critérios de paridade
 
@@ -23,7 +23,7 @@ Para capturar uma tela, defina `NEURAL_SMOKE_SCREENSHOT` com o caminho de um PNG
 | Linha de comando | `neural-cli` com as opções da V2 | |
 | Distribuição | Pacote portátil Windows x64, aberto a partir de uma pasta limpa | Não há instalador nem assinatura digital. Exige o WebView2, que vem com o Windows 11 e com o Edge no Windows 10 |
 
-O app em Rust é a versão principal do Neural. Ele usa perfil próprio e importa somente cópias. A V2 continua no repositório para comparação e retorno.
+O app em Rust é a versão principal do Neural. Ele usa perfil próprio e importa somente cópias.
 
 
 ## Conversas da prévia Rust

@@ -293,10 +293,10 @@ O núcleo, a linha de comando, o servidor local e a janela foram reescritos em R
 - Foi testado com tarefas reais no Gemini e no Claude: classificação automática, planos em paralelo, parar e
   retomar, continuar, revisar e desfazer. O ChatGPT estava sem cota nesse teste, então só a troca para outra IA foi
   conferida.
-- O roteamento foi comparado com a versão em Python em 31.104 cenários.
+- O roteamento dá as mesmas respostas da versão anterior em 31.104 cenários.
 
-A versão anterior, em Python e Electron (`neural.py` e `app/`), continua no repositório como referência dos testes.
-Veja em [docs/RUST-NATIVE.md](docs/RUST-NATIVE.md) o que foi testado e os limites conhecidos.
+A versão anterior, em Python e Electron, não faz mais parte desta branch. O último código dela está na
+[tag `v0.4.0`](https://github.com/acpereiraz/Neural/tree/v0.4.0). Veja em [docs/RUST-NATIVE.md](docs/RUST-NATIVE.md) o que foi testado e os limites conhecidos.
 
 ---
 
@@ -433,8 +433,8 @@ O Neural responde "todas as IAs restantes estão sem cota no momento" e sai com 
 trabalho; milagre ainda não está no roadmap.
 
 **Os testes gastam minha cota?**
-Não. Os testes que chamam uma IA usam `tests/fake_cli.py`, um CLI falso que finge ser cada IA, inclusive quando ela
-trava, estoura a cota ou deixa um processo neto segurando o pipe.
+Não. Os testes que chamam uma IA usam o [`fake_cli.rs`](native/examples/fake_cli.rs), um CLI falso que finge ser cada
+IA, inclusive quando ela trava ou estoura a cota.
 
 **Posso trocar os modelos?**
 Sim, em Configurações, Agentes e modelos. Só não chame o Haiku de Opus; o app não vai perceber,
@@ -449,21 +449,16 @@ Porque API cobra por token, e você já paga uma mensalidade. O Neural existe pa
 
 ```
 native/src/        núcleo, neural-cli, servidor local e janela, em Rust
-native/tests/      testes, incluindo a comparação com a versão em Python
+native/tests/      testes, com um CLI falso em native/examples/
 view.html          a interface: conversas, revisão, configurações e o cérebro 3D
 vendor/            fontes e three.js, embutidos no executável
 rubrica.md         critério de nota 1-9 do orquestrador
 config.json        CLIs, 9 agentes, modelos de orquestração, timeouts e padrões
 skills/            neural-core + hub.json com a curadoria
-neural.py, app/    versão anterior em Python e Electron, mantida como referência
 ```
 
 Cada passo vira uma linha na tabela `events` do `neural.db` (`task` → `classified` → `dispatch` → `result` … → `run_end`), que
 alimenta o app e o `--stats`.
-
-## Roteiro
-
-As ideias e o projeto original estão no [documento de design técnico](docs/TDD.md).
 
 ## Licença
 
