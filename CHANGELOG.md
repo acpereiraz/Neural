@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 - 2026-12-23
 
 ### Removed
 - The previous Python and Electron version and its design documents. The last source is in the `v0.4.0` tag.

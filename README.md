@@ -270,7 +270,7 @@ irm https://claude.ai/install.ps1 | iex                # Claude Code
 
 ### 3. Download and open
 
-Download `Neural-native-0.4.0-x64.zip` from the [latest release](https://github.com/acpereiraz/Neural/releases/latest).
+Download `Neural-native-0.4.1-x64.zip` from the [latest release](https://github.com/acpereiraz/Neural/releases/latest).
 Extract the three executables into the same folder and open `neural.exe`. They are unsigned, so Windows may warn on
 first run.
 
