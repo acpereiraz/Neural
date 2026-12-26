@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.2 - 2026-12-25
+
+### Fixed
+- The conversation and the Brain show the AI that really classifies the task. They still said Gemini after the change to ChatGPT Luna.
+- The longer agent names no longer cover each other in the Brain.
+
+### Changed
+- The README screenshots show the current agents.
+
 ## 0.4.1 - 2026-12-23
 
 ### Removed
